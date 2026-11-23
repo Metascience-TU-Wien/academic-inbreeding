@@ -73,13 +73,17 @@ article-author and affiliation data. Outputs are `author_affiliations.csv`,
 | `early_affiliation_method` | `first_n_publications` or `first_n_years`; default `first_n_publications` | How the early affiliation window is selected. |
 | `first_affiliation_year_count` | Positive integer; `2` | Early-year window size. |
 | `min_publication_history_years` | Nonnegative integer or null; `null` | Optional minimum publication-history duration. No minimum by default. |
+| `inbreeding_detection_method` | `existing` or `institution_publication_share`; `existing` | Inbreeding classification rule. |
+| `institution_publication_share_threshold` | Number in `(0, 1)`; `0.10` | Strict minimum share for an institution to qualify under the publication-share rule. |
+| `min_qualifying_institutions` | Positive integer; `2` | Minimum qualifying institutions for a profile to be classified as not inbred. |
 | `max_workers` | Positive integer; `3` | Worker processes. |
 | `[mobility.outputs].directory` | Path; required | Output directory. |
 
-Classification uses publication-affiliation histories rather than a doctoral
-institution-only rule. The exact processing, including parent organizations and
-multiple profiles, is implemented in `acib.mobility.inbreeding` and its input
-preparation. Mobility's inbreeding proxy is consumed by regression.
+The `institution_publication_share` rule counts publications with one or two
+distinct institutions. An institution qualifies only when its share is strictly
+above the configured threshold; a profile is classified as inbred when fewer
+than `min_qualifying_institutions` qualify. The `existing` rule remains the
+default. Mobility's inbreeding proxy is consumed by regression.
 
 ## Regression
 
