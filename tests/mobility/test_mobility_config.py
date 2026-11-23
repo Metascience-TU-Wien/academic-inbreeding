@@ -80,7 +80,28 @@ def test_mobility_resolves_inputs_from_canonical_owners(tmp_path: Path) -> None:
     assert config.first_affiliation_publication_count == 3
     assert config.first_affiliation_year_count == 2
     assert config.min_publication_history_years == 0
+    assert config.inbreeding_detection_method == "existing"
+    assert config.institution_publication_share_threshold == 0.10
+    assert config.min_qualifying_institutions == 2
     assert config.max_workers == 5
+
+
+def test_mobility_loads_optional_institution_share_settings(tmp_path: Path) -> None:
+    config_path = tmp_path / "pipeline.toml"
+    write_pipeline_config(
+        config_path,
+        mobility_options=(
+            'inbreeding_detection_method = "institution_publication_share"\n'
+            "institution_publication_share_threshold = 0.15\n"
+            "min_qualifying_institutions = 3"
+        ),
+    )
+
+    config = load_mobility_config(config_path)
+
+    assert config.inbreeding_detection_method == "institution_publication_share"
+    assert config.institution_publication_share_threshold == 0.15
+    assert config.min_qualifying_institutions == 3
 
 
 def test_mobility_relative_paths_ignore_current_working_directory(

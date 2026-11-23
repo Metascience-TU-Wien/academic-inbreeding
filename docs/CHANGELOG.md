@@ -2,8 +2,18 @@
 
 ## Unreleased
 
+[v0.11.0] – 2026-11-23
+
+Added
+
+- Optional institution-publication-share inbreeding classification, configurable
+  by share threshold and minimum number of qualifying institutions. The existing
+  classification remains the default.
+
 Fixed
 
+- Prevented duplicate mobility summaries by mapping selected author-ID aliases
+  to one canonical profile ID.
 - Removed a test that required the user-configurable `config/pipeline_v2.toml`
   file to exist in CI.
 

@@ -115,6 +115,9 @@ def compute_mobility(inputs: MobilityInputs, config: MobilityConfig) -> Inbreedi
         early_affiliation_method=config.early_affiliation_method,
         first_affiliation_year_count=config.first_affiliation_year_count,
         min_publication_history_years=config.min_publication_history_years,
+        inbreeding_detection_method=config.inbreeding_detection_method,
+        institution_publication_share_threshold=config.institution_publication_share_threshold,
+        min_qualifying_institutions=config.min_qualifying_institutions,
         max_workers=config.max_workers,
     )
     output_frames = (

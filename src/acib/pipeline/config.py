@@ -355,10 +355,21 @@ def load_mobility_config(path: str | Path) -> MobilityConfig:
     merge_professors = section.get("enable_coaffiliated_professor_merge", False)
     title_pattern = section.get("professor_title_pattern", "prof")
     method = section.get("early_affiliation_method", "first_n_publications")
+    inbreeding_method = section.get("inbreeding_detection_method", "existing")
+    share_threshold = section.get("institution_publication_share_threshold", 0.10)
+    min_qualifying = _positive_integer(section, "min_qualifying_institutions", 2)
     if not isinstance(detect, bool) or not isinstance(merge_professors, bool):
         raise TypeError("Mobility detection and professor-merge options must be TOML booleans")
     if not isinstance(title_pattern, str) or not isinstance(method, str):
         raise TypeError("Mobility title pattern and early-affiliation method must be strings")
+    if not isinstance(inbreeding_method, str):
+        raise TypeError("Mobility inbreeding_detection_method must be a string")
+    if (
+        not isinstance(share_threshold, (int, float))
+        or isinstance(share_threshold, bool)
+        or not 0 < share_threshold < 1
+    ):
+        raise ValueError("institution_publication_share_threshold must be between 0 and 1")
     outputs_section = section.get("outputs")
     if not isinstance(outputs_section, dict):
         raise KeyError("Missing required [mobility.outputs] table")
@@ -381,6 +392,9 @@ def load_mobility_config(path: str | Path) -> MobilityConfig:
             section, "first_affiliation_publication_count", 3
         ),
         early_affiliation_method=method,
+        inbreeding_detection_method=inbreeding_method,
+        institution_publication_share_threshold=float(share_threshold),
+        min_qualifying_institutions=min_qualifying,
         first_affiliation_year_count=_positive_integer(section, "first_affiliation_year_count", 2),
         min_publication_history_years=min_history,
         max_workers=_positive_integer(section, "max_workers", 3),

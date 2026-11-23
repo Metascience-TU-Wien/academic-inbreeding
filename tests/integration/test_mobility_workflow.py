@@ -12,8 +12,12 @@ from acib.mobility.input import load_mobility_inputs
 from acib.mobility.workflow import compute_mobility, run_mobility
 
 
+@pytest.mark.parametrize(
+    "inbreeding_method",
+    ["existing", "institution_publication_share"],
+)
 def test_mobility_runs_independently_and_writes_only_configured_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inbreeding_method: str
 ) -> None:
     author_path = tmp_path / "selection.csv"
     metadata_path = tmp_path / "resolved.csv"
@@ -102,6 +106,7 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
         enable_university_affiliation_inbreeding_detection=True,
         enable_coaffiliated_professor_merge=True,
         first_affiliation_publication_count=1,
+        inbreeding_detection_method=inbreeding_method,
         max_workers=1,
     )
 
@@ -130,6 +135,12 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     summary = pd.read_csv(outputs.author_inbreeding_proxy)
     assert summary.loc[0, "sc_id"] == 1
     assert summary.loc[0, "title"] == "Full Prof."
+    expected_method = (
+        "institution_publication_share"
+        if inbreeding_method == "institution_publication_share"
+        else "university_first_publication_affiliation"
+    )
+    assert summary.loc[0, "inbreeding_detection_method"] == expected_method
     articles_output = pd.read_csv(outputs.author_articles)
     assert articles_output["eid"].tolist() == ["paper-1", "paper-2"]
     assert articles_output["author_ids"].tolist() == [1001, 1001]

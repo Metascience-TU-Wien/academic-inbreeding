@@ -117,21 +117,21 @@ def test_reliable_researcher_gender_filters_incompatible_asjc_candidate() -> Non
     authors, clusters = selection_inputs(
         [
             candidate(
-                "16422030900",
+                "880001",
                 name="muller, sandra",
                 given="josef s",
                 codes="2600",
                 subjects='[{"area":"General Mathematics","code":2600}]',
             ),
             candidate(
-                "57211463559",
+                "880006",
                 name="muller, sandra",
                 given="sandra",
                 codes="2600",
                 subjects='[{"area":"General Mathematics","code":2600}]',
             ),
             candidate(
-                "57217827401",
+                "880007",
                 name="muller, sandra",
                 given="sandra",
                 codes="2600",
@@ -141,9 +141,9 @@ def test_reliable_researcher_gender_filters_incompatible_asjc_candidate() -> Non
     )
     selection, scores = select_final_author(authors, clusters, sc_id="68920")
     assert selection.status == "assigned_by_profile_asjc"
-    assert selection.selected_author_ids == ["57211463559"]
+    assert selection.selected_author_ids == ["880006"]
     assert selection.scopus_asjc_codes == [2600]
-    male_math = scores.loc[scores["author_ids"].map(lambda ids: ids == ["16422030900"])].iloc[0]
+    male_math = scores.loc[scores["author_ids"].map(lambda ids: ids == ["880001"])].iloc[0]
     assert not male_math["gender_compatible"]
 
 
@@ -338,14 +338,14 @@ def test_parent_overlap_can_assign_unique_profile_and_maps_specific_child_to_par
     authors, clusters = selection_inputs(
         [
             candidate(
-                "56614799600",
+                "880002",
                 name="zauner, michal",
                 given="m",
                 codes="2100,2207,2209",
                 subjects='[{"area":"Modeling and Simulation","code":2611}]',
             ),
             candidate(
-                "57224912910",
+                "880010",
                 name="zauner, michal",
                 given="michal",
                 codes="2100,2207,2209",
@@ -359,8 +359,8 @@ def test_parent_overlap_can_assign_unique_profile_and_maps_specific_child_to_par
     )
     selection, scores = select_final_author(authors, clusters, sc_id="10835")
     assert selection.status == "assigned_by_profile_asjc"
-    assert selection.selected_author_ids == ["57224912910"]
-    selected = scores.loc[scores["author_ids"].map(lambda ids: ids == ["57224912910"])].iloc[0]
+    assert selection.selected_author_ids == ["880010"]
+    selected = scores.loc[scores["author_ids"].map(lambda ids: ids == ["880010"])].iloc[0]
     assert selected["inferred_code_overlap_count"] == 0
     assert selected["overlap_codes"] == [2200]
 
@@ -444,13 +444,13 @@ def test_single_cluster_assignment_and_possible_cluster_scopus_codes() -> None:
     authors, clusters = selection_inputs(
         [
             candidate(
-                "57082685500",
+                "880003",
                 name="selg, manul",
                 given="manuel",
                 subjects='[{"area":"Plant Science","code":1110}]',
             ),
             candidate(
-                "57217943868",
+                "880008",
                 name="selg, manul",
                 given="manuel",
                 subjects='[{"area":"Arts and Humanities (all)","code":1200}]',
