@@ -66,6 +66,9 @@ class MobilityConfig:
     :param first_affiliation_publication_count: Number of early publications
         considered by the publication-count method.
     :param early_affiliation_method: Early-affiliation estimation method.
+    :param inbreeding_detection_method: Selected inbreeding classification rule.
+    :param institution_publication_share_threshold: Strict institution-share cutoff.
+    :param min_qualifying_institutions: Minimum institutions above the cutoff.
     :param first_affiliation_year_count: Number of years in the early window.
     :param min_publication_history_years: Optional minimum history length.
     :param max_workers: Maximum preprocessing/analysis worker processes.
@@ -81,6 +84,9 @@ class MobilityConfig:
     professor_title_pattern: str = "prof"
     first_affiliation_publication_count: int = 3
     early_affiliation_method: str = "first_n_publications"
+    inbreeding_detection_method: str = "existing"
+    institution_publication_share_threshold: float = 0.10
+    min_qualifying_institutions: int = 2
     first_affiliation_year_count: int = 2
     min_publication_history_years: int | None = None
     max_workers: int = 3
@@ -94,6 +100,18 @@ class MobilityConfig:
             raise ValueError(
                 "early_affiliation_method must be 'first_n_publications' or 'first_n_years'"
             )
+        if self.inbreeding_detection_method not in {
+            "existing",
+            "institution_publication_share",
+        }:
+            raise ValueError(
+                "inbreeding_detection_method must be 'existing' or "
+                "'institution_publication_share'"
+            )
+        if not 0 < self.institution_publication_share_threshold < 1:
+            raise ValueError("institution_publication_share_threshold must be between 0 and 1")
+        if self.min_qualifying_institutions < 1:
+            raise ValueError("min_qualifying_institutions must be at least one")
         if self.first_affiliation_publication_count < 1:
             raise ValueError("first_affiliation_publication_count must be at least one")
         if self.first_affiliation_year_count < 1:

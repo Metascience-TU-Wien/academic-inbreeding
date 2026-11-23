@@ -145,6 +145,9 @@ _WORKER_FIRST_AFFILIATION_PUBLICATION_COUNT = 3
 _WORKER_EARLY_AFFILIATION_METHOD = "first_n_publications"
 _WORKER_FIRST_AFFILIATION_YEAR_COUNT = 2
 _WORKER_MIN_PUBLICATION_HISTORY_YEARS: int | None = None
+_WORKER_INBREEDING_DETECTION_METHOD = "existing"
+_WORKER_INSTITUTION_PUBLICATION_SHARE_THRESHOLD = 0.10
+_WORKER_MIN_QUALIFYING_INSTITUTIONS = 2
 
 _MAX_PLAUSIBLE_PUBLICATION_HISTORY_YEARS = 70
 _PUBLICATION_EVENT_KEY_COLUMN = "publication_event_key"
@@ -223,6 +226,9 @@ def analyze_academic_inbreeding(
     early_affiliation_method: str = EARLY_AFFILIATION_FIRST_N_PUBLICATIONS,
     first_affiliation_year_count: int = 2,
     min_publication_history_years: int | None = None,
+    inbreeding_detection_method: str = "existing",
+    institution_publication_share_threshold: float = 0.10,
+    min_qualifying_institutions: int = 2,
     max_workers: int = 3,
 ) -> InbreedingResult:
     """Prepare mobility evidence and classify resolved academic profiles.
@@ -238,6 +244,10 @@ def analyze_academic_inbreeding(
         first_affiliation_year_count=first_affiliation_year_count,
         min_publication_history_years=min_publication_history_years,
     )
+    if inbreeding_detection_method not in {"existing", "institution_publication_share"}:
+        raise ValueError("Unsupported inbreeding_detection_method")
+    if not 0 < institution_publication_share_threshold < 1 or min_qualifying_institutions < 1:
+        raise ValueError("Invalid institution publication-share options")
     article_author_df, normalized_affiliations = process_input_data(
         author_affiliations=author_affiliations,
         articles=articles,
@@ -255,6 +265,9 @@ def analyze_academic_inbreeding(
         early_affiliation_method=early_affiliation_method,
         first_affiliation_year_count=first_affiliation_year_count,
         min_publication_history_years=min_publication_history_years,
+        inbreeding_detection_method=inbreeding_detection_method,
+        institution_publication_share_threshold=institution_publication_share_threshold,
+        min_qualifying_institutions=min_qualifying_institutions,
         max_workers=max_workers,
     )
     return InbreedingResult(
@@ -274,6 +287,9 @@ def analyze_authors(
     early_affiliation_method: str = EARLY_AFFILIATION_FIRST_N_PUBLICATIONS,
     first_affiliation_year_count: int = 2,
     min_publication_history_years: int | None = None,
+    inbreeding_detection_method: str = "existing",
+    institution_publication_share_threshold: float = 0.10,
+    min_qualifying_institutions: int = 2,
     max_workers: int = 1,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Build affiliation histories and inbreeding proxy rows.
@@ -288,7 +304,7 @@ def analyze_authors(
     :param min_publication_history_years: Optional minimum history required.
     :param max_workers: Maximum analysis worker processes.
     :return: Affiliation-history and author-summary frames.
-    :raises ValueError: If early-affiliation options are invalid.
+    :raises ValueError: If options are invalid or researcher summaries are duplicated.
     """
     validate_early_affiliation_parameters(
         early_affiliation_method=early_affiliation_method,
@@ -320,13 +336,19 @@ def analyze_authors(
             early_affiliation_method=early_affiliation_method,
             first_affiliation_year_count=first_affiliation_year_count,
             min_publication_history_years=min_publication_history_years,
+            inbreeding_detection_method=inbreeding_detection_method,
+            institution_publication_share_threshold=institution_publication_share_threshold,
+            min_qualifying_institutions=min_qualifying_institutions,
         )
         _logger.info(
             "Finished academic inbreeding author analysis",
             author_summary_rows=len(author_rows),
             affiliation_rows=len(affiliation_rows),
         )
-        return pd.DataFrame(affiliation_rows), pd.DataFrame(author_rows)
+        affiliation_history = pd.DataFrame(affiliation_rows)
+        author_summary = pd.DataFrame(author_rows)
+        validate_unique_researcher_summaries(author_summary)
+        return affiliation_history, author_summary
 
     author_id_chunks = split_author_ids(author_ids=author_ids, max_workers=max_workers)
     _logger.info(
@@ -346,6 +368,9 @@ def analyze_authors(
             early_affiliation_method,
             first_affiliation_year_count,
             min_publication_history_years,
+            inbreeding_detection_method,
+            institution_publication_share_threshold,
+            min_qualifying_institutions,
         ),
     ) as executor:
         chunk_results = process_author_chunks_bounded(
@@ -364,7 +389,23 @@ def analyze_authors(
         author_summary_rows=len(author_rows),
         affiliation_rows=len(affiliation_rows),
     )
-    return pd.DataFrame(affiliation_rows), pd.DataFrame(author_rows)
+    affiliation_history = pd.DataFrame(affiliation_rows)
+    author_summary = pd.DataFrame(author_rows)
+    validate_unique_researcher_summaries(author_summary)
+    return affiliation_history, author_summary
+
+
+def validate_unique_researcher_summaries(author_summary: pd.DataFrame) -> None:
+    """Reject multiple mobility summary rows for the same researcher.
+
+    :param author_summary: Per-researcher mobility summary records.
+    :raises ValueError: If a nonmissing researcher ID occurs more than once.
+    """
+    if RESEARCHER_ID_COLUMN_NAME not in author_summary:
+        return
+    researcher_ids = author_summary[RESEARCHER_ID_COLUMN_NAME].dropna()
+    if researcher_ids.duplicated().any():
+        raise ValueError("Mobility author summary must contain at most one row per sc_id.")
 
 
 def initialize_inbreeding_worker(
@@ -375,6 +416,9 @@ def initialize_inbreeding_worker(
     early_affiliation_method: str,
     first_affiliation_year_count: int,
     min_publication_history_years: int | None,
+    inbreeding_detection_method: str,
+    institution_publication_share_threshold: float,
+    min_qualifying_institutions: int,
 ) -> None:
     """Set process-local inputs and options used by chunk workers.
 
@@ -393,6 +437,9 @@ def initialize_inbreeding_worker(
     global _WORKER_EARLY_AFFILIATION_METHOD
     global _WORKER_FIRST_AFFILIATION_YEAR_COUNT
     global _WORKER_MIN_PUBLICATION_HISTORY_YEARS
+    global _WORKER_INBREEDING_DETECTION_METHOD
+    global _WORKER_INSTITUTION_PUBLICATION_SHARE_THRESHOLD
+    global _WORKER_MIN_QUALIFYING_INSTITUTIONS
     _WORKER_RESOLVED_AUTHORS = resolved_authors
     _WORKER_AFFILIATION_METADATA = affiliation_metadata
     _WORKER_ENABLE_UNIVERSITY_AFFILIATION_INBREEDING_DETECTION = (
@@ -402,6 +449,9 @@ def initialize_inbreeding_worker(
     _WORKER_EARLY_AFFILIATION_METHOD = early_affiliation_method
     _WORKER_FIRST_AFFILIATION_YEAR_COUNT = first_affiliation_year_count
     _WORKER_MIN_PUBLICATION_HISTORY_YEARS = min_publication_history_years
+    _WORKER_INBREEDING_DETECTION_METHOD = inbreeding_detection_method
+    _WORKER_INSTITUTION_PUBLICATION_SHARE_THRESHOLD = institution_publication_share_threshold
+    _WORKER_MIN_QUALIFYING_INSTITUTIONS = min_qualifying_institutions
 
 
 def analyze_author_chunk_worker(
@@ -426,6 +476,9 @@ def analyze_author_chunk_worker(
         early_affiliation_method=_WORKER_EARLY_AFFILIATION_METHOD,
         first_affiliation_year_count=_WORKER_FIRST_AFFILIATION_YEAR_COUNT,
         min_publication_history_years=_WORKER_MIN_PUBLICATION_HISTORY_YEARS,
+        inbreeding_detection_method=_WORKER_INBREEDING_DETECTION_METHOD,
+        institution_publication_share_threshold=_WORKER_INSTITUTION_PUBLICATION_SHARE_THRESHOLD,
+        min_qualifying_institutions=_WORKER_MIN_QUALIFYING_INSTITUTIONS,
     )
 
 
@@ -516,6 +569,9 @@ def analyze_author_chunk(
     early_affiliation_method: str,
     first_affiliation_year_count: int,
     min_publication_history_years: int | None,
+    inbreeding_detection_method: str = "existing",
+    institution_publication_share_threshold: float = 0.10,
+    min_qualifying_institutions: int = 2,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     affiliation_rows: list[dict[str, Any]] = []
     author_rows: list[dict[str, Any]] = []
@@ -543,6 +599,9 @@ def analyze_author_chunk(
                     early_affiliation_method=early_affiliation_method,
                     first_affiliation_year_count=first_affiliation_year_count,
                     min_publication_history_years=min_publication_history_years,
+                    inbreeding_detection_method=inbreeding_detection_method,
+                    institution_publication_share_threshold=institution_publication_share_threshold,
+                    min_qualifying_institutions=min_qualifying_institutions,
                 )
             )
             affiliation_rows.extend(
@@ -597,30 +656,20 @@ def build_affiliation_metadata(affiliations: pd.DataFrame) -> pd.DataFrame:
 
 
 def prepare_resolved_authors(resolved_authors: pd.DataFrame) -> pd.DataFrame:
-    """Expand resolved profiles into numeric mobility author identifiers.
+    """Use one canonical mobility ID for each resolved author profile.
 
     :param resolved_authors: Selected author profile rows.
-    :return: Deduplicated records keyed by numeric mobility author ID.
+    :return: Records keyed only by numeric mobility profile ID.
     :raises KeyError: If no supported author identity column is available.
     """
     resolved_authors = add_mobility_author_profile_ids(resolved_authors)
-    frames: list[pd.DataFrame] = []
-    if MOBILITY_AUTHOR_PROFILE_ID_COLUMN in resolved_authors.columns:
-        frame = resolved_authors.copy()
-        frame[ARTICLE_AUTHOR_ID_COLUMN] = frame[MOBILITY_AUTHOR_PROFILE_ID_COLUMN]
-        frames.append(frame)
-    for column in (DISAMBIGUATED_AUTHOR_ID_COLUMN, AUTHOR_SCOPUS_ID_COLUMN):
-        if column in resolved_authors.columns:
-            frame = resolved_authors.copy()
-            frame[ARTICLE_AUTHOR_ID_COLUMN] = frame[column]
-            frames.append(frame)
-            break
-    if not frames:
+    if MOBILITY_AUTHOR_PROFILE_ID_COLUMN not in resolved_authors.columns:
         raise KeyError(
             f"Resolved authors must contain '{DISAMBIGUATED_AUTHOR_ID_COLUMN}' or "
             f"'{AUTHOR_SCOPUS_ID_COLUMN}'."
         )
-    resolved_authors = pd.concat(frames, ignore_index=True)
+    resolved_authors = resolved_authors.copy()
+    resolved_authors[ARTICLE_AUTHOR_ID_COLUMN] = resolved_authors[MOBILITY_AUTHOR_PROFILE_ID_COLUMN]
     resolved_authors = resolved_authors.loc[
         resolved_authors[ARTICLE_AUTHOR_ID_COLUMN].notna()
     ].copy()
@@ -631,11 +680,9 @@ def prepare_resolved_authors(resolved_authors: pd.DataFrame) -> pd.DataFrame:
     resolved_authors[ARTICLE_AUTHOR_ID_COLUMN] = resolved_authors[ARTICLE_AUTHOR_ID_COLUMN].astype(
         "int64"
     )
-    dedupe_columns = [
-        column
-        for column in (ARTICLE_AUTHOR_ID_COLUMN, RESEARCHER_ID_COLUMN_NAME)
-        if column in resolved_authors.columns
-    ]
+    dedupe_columns = [ARTICLE_AUTHOR_ID_COLUMN]
+    if RESEARCHER_ID_COLUMN_NAME in resolved_authors.columns:
+        dedupe_columns.append(RESEARCHER_ID_COLUMN_NAME)
     return resolved_authors.drop_duplicates(subset=dedupe_columns).reset_index(drop=True)
 
 
@@ -1134,6 +1181,9 @@ def detect_inbreeding_proxy(
     early_affiliation_method: str,
     first_affiliation_year_count: int,
     min_publication_history_years: int | None,
+    inbreeding_detection_method: str = "existing",
+    institution_publication_share_threshold: float = 0.10,
+    min_qualifying_institutions: int = 2,
 ) -> InbreedingDetection:
     first_date, last_date, _, _, _ = institution_sets(group=prepared_group)
     publication_history_years = academic_age_years(first_date=first_date, last_date=last_date)
@@ -1144,15 +1194,16 @@ def detect_inbreeding_proxy(
         else publication_history_years is not None
         and publication_history_years >= min_publication_history_years
     )
-
     if normalized_bool(first_value(frame=author_match, column=AUTHOR_PROFILE_AMBIGUOUS_COLUMN)):
+        if inbreeding_detection_method == "institution_publication_share":
+            method = inbreeding_detection_method
+        elif enable_university_affiliation_inbreeding_detection:
+            method = "university_first_publication_affiliation"
+        else:
+            method = "first_last_intersection"
         return InbreedingDetection(
             is_inbreeding_proxy=None,
-            method=(
-                "university_first_publication_affiliation"
-                if enable_university_affiliation_inbreeding_detection
-                else "first_last_intersection"
-            ),
+            method=method,
             status="manual_review_overlapping_selected_author_profile",
             manual_review_required=True,
             university_affiliation_ids=[],
@@ -1172,7 +1223,54 @@ def detect_inbreeding_proxy(
             min_publication_history_requirement_met=min_history_met,
             target_in_early_window=None,
         )
-
+    if inbreeding_detection_method == "institution_publication_share":
+        university_affiliation_ids = scopus_affiliation_ids_for_universities(
+            professor_university_names(author_match)
+        )
+        last_affiliation_ids = affiliation_set_at_date(group=prepared_group, date=last_date)
+        last_overlap = sorted(last_affiliation_ids & set(university_affiliation_ids))
+        eligible = prepared_group.dropna(subset=[EID_COLUMN]).copy()
+        publication_institutions = eligible.groupby(EID_COLUMN, sort=False)[
+            MOBILITY_INSTITUTION_KEY_COLUMN
+        ].agg(lambda values: set(values.dropna()))
+        publication_institutions = publication_institutions[
+            publication_institutions.map(len).between(1, 2)
+        ]
+        denominator = len(publication_institutions)
+        counts: dict[Any, int] = {}
+        for institutions in publication_institutions:
+            for institution in institutions:
+                counts[institution] = counts.get(institution, 0) + 1
+        qualifying_count = (
+            sum(
+                count / denominator > institution_publication_share_threshold
+                for count in counts.values()
+            )
+            if denominator
+            else 0
+        )
+        return InbreedingDetection(
+            is_inbreeding_proxy=qualifying_count < min_qualifying_institutions,
+            method="institution_publication_share",
+            status="assigned",
+            manual_review_required=False,
+            university_affiliation_ids=university_affiliation_ids,
+            last_university_affiliation_overlap_ids=last_overlap,
+            estimated_first_affiliation_ids=[],
+            estimated_first_affiliation_counts=counts,
+            first_university_affiliation_overlap_ids=[],
+            first_affiliation_publication_count_required=first_affiliation_publication_count,
+            first_affiliation_publication_count_observed=denominator,
+            early_affiliation_method=early_affiliation_method,
+            first_affiliation_year_count=first_affiliation_year_count,
+            first_publication_year=observed_first_year,
+            early_window_end_year=None,
+            n_publications_in_early_window=None,
+            publication_history_years=publication_history_years,
+            min_publication_history_years=min_publication_history_years,
+            min_publication_history_requirement_met=min_history_met,
+            target_in_early_window=None,
+        )
     if (
         publication_history_years is not None
         and publication_history_years > _MAX_PLAUSIBLE_PUBLICATION_HISTORY_YEARS
@@ -1608,6 +1706,9 @@ def build_author_summary_row(
     early_affiliation_method: str = EARLY_AFFILIATION_FIRST_N_PUBLICATIONS,
     first_affiliation_year_count: int = 2,
     min_publication_history_years: int | None = None,
+    inbreeding_detection_method: str = "existing",
+    institution_publication_share_threshold: float = 0.10,
+    min_qualifying_institutions: int = 2,
 ) -> dict[str, Any]:
     first_date, last_date, first_set, last_set, shared_set = institution_sets(group=prepared_group)
     inbreeding_detection = detect_inbreeding_proxy(
@@ -1622,6 +1723,9 @@ def build_author_summary_row(
         early_affiliation_method=early_affiliation_method,
         first_affiliation_year_count=first_affiliation_year_count,
         min_publication_history_years=min_publication_history_years,
+        inbreeding_detection_method=inbreeding_detection_method,
+        institution_publication_share_threshold=institution_publication_share_threshold,
+        min_qualifying_institutions=min_qualifying_institutions,
     )
 
     return_mobility = detect_publication_mobility_spell(

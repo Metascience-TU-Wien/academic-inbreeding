@@ -684,23 +684,44 @@ def historical_identifier_long(resolved_authors: pd.DataFrame) -> pd.DataFrame:
 
 
 def selected_author_cluster_long(resolved_authors: pd.DataFrame) -> pd.DataFrame:
-    """Build selected-author-ID to mobility-profile-ID rows."""
+    """Build source-author-ID aliases to canonical mobility-profile IDs.
+
+    :param resolved_authors: Selected researcher-author profiles.
+    :return: Deduplicated source-ID to mobility-profile mappings.
+    """
     prepared = add_mobility_author_profile_ids(resolved_authors)
     target = (
         MOBILITY_AUTHOR_PROFILE_ID
         if MOBILITY_AUTHOR_PROFILE_ID in prepared
         else (SELECTED_DISAMBIGUATED_CLUSTER_ID)
     )
-    if not {target, SELECTED_AUTHOR_IDS}.issubset(prepared.columns):
+    if target not in prepared:
         return empty_cluster_frame()
-    clusters = prepared[[target, SELECTED_AUTHOR_IDS]].dropna().copy()
-    clusters[_SELECTED_AUTHOR_ID] = clusters[SELECTED_AUTHOR_IDS].map(parse_sequence)
-    clusters = clusters.explode(_SELECTED_AUTHOR_ID).dropna(subset=[_SELECTED_AUTHOR_ID])
+    mappings: list[pd.DataFrame] = []
+    if SELECTED_AUTHOR_IDS in prepared:
+        selected_ids = prepared[[target, SELECTED_AUTHOR_IDS]].dropna(subset=[target]).copy()
+        selected_ids[_SELECTED_AUTHOR_ID] = selected_ids[SELECTED_AUTHOR_IDS].map(parse_sequence)
+        mappings.append(selected_ids[[target, _SELECTED_AUTHOR_ID]].explode(_SELECTED_AUTHOR_ID))
+    if SELECTED_DISAMBIGUATED_CLUSTER_ID in prepared:
+        cluster_ids = prepared[[target, SELECTED_DISAMBIGUATED_CLUSTER_ID]].dropna(
+            subset=[target, SELECTED_DISAMBIGUATED_CLUSTER_ID]
+        )
+        mappings.append(
+            cluster_ids.rename(columns={SELECTED_DISAMBIGUATED_CLUSTER_ID: _SELECTED_AUTHOR_ID})
+        )
+    if not mappings:
+        return empty_cluster_frame()
+    clusters = pd.concat(mappings, ignore_index=True).dropna(subset=[_SELECTED_AUTHOR_ID])
     if clusters.empty:
         return empty_cluster_frame()
-    return clusters.rename(columns={target: _DISAMBIGUATED_AUTHOR_ID})[
-        [_DISAMBIGUATED_AUTHOR_ID, _SELECTED_AUTHOR_ID]
-    ].astype("int64")
+    return (
+        clusters.rename(columns={target: _DISAMBIGUATED_AUTHOR_ID})[
+            [_DISAMBIGUATED_AUTHOR_ID, _SELECTED_AUTHOR_ID]
+        ]
+        .astype("int64")
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
 
 
 def resolved_author_ids(resolved_authors: pd.DataFrame) -> pd.Series:

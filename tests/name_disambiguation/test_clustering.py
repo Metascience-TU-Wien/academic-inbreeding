@@ -186,7 +186,7 @@ def test_output_history_maps_preserve_input_history_and_metadata() -> None:
         [
             {
                 "sc_id": "1",
-                "author_id": "57191070826",
+                "author_id": "880004",
                 "eid": "P1",
                 "researcher_name": "Müller, Thomas",
                 "name": "Müller, Thomas",
@@ -197,7 +197,7 @@ def test_output_history_maps_preserve_input_history_and_metadata() -> None:
                 "publication_range": "",
                 "name_variants": "[]",
                 "subject_areas": "[]",
-                "historical_identifier": "[57218689896, 57941965100]",
+                "historical_identifier": "[880009, 880011]",
             },
             {
                 "sc_id": "1",
@@ -219,12 +219,12 @@ def test_output_history_maps_preserve_input_history_and_metadata() -> None:
     clusters = collect_clusters(results)
     pairs = collect_pair_decisions(results)
     selections = collect_final_selections(results)
-    expected = {"57191070826": [57218689896, 57941965100]}
+    expected = {"880004": [880009, 880011]}
     assert pairs["left_history"].iloc[0] == expected
     assert pairs["right_history"].iloc[0] == {}
     assert clusters.set_index("author_id")["history"].to_dict() == {
         "20": {},
-        "57191070826": expected,
+        "880004": expected,
     }
     assert selections["selected_history"].iloc[0] == {}
     assert selections["possible_cluster_history"].iloc[0] == [{}, expected]
@@ -232,7 +232,7 @@ def test_output_history_maps_preserve_input_history_and_metadata() -> None:
     scores = collect_final_selection_scores(results)
     assert scores.set_index("disambiguated_cluster_id")["history"].to_dict() == {
         "20": {},
-        "57191070826": expected,
+        "880004": expected,
     }
 
 

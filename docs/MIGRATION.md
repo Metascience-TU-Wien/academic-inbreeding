@@ -1,5 +1,76 @@
 # Migration plan and results
 
+## Optional institution-share inbreeding classification (Mobility)
+
+- The Mobility configuration now supports `inbreeding_detection_method =
+  "institution_publication_share"`; the default `"existing"` preserves the
+  current classification behavior. The opt-in method uses the processed
+  institution IDs already consumed by Mobility and does not inspect
+  `unmapped_id`.
+- Publications are grouped by nonmissing EID, dates are not required, repeated
+  institution IDs are deduplicated, publications with zero or more than two
+  distinct processed institution IDs are excluded, and dual-institution
+  publications count for both institutions. An institution qualifies only
+  when its publication share is strictly greater than the configurable
+  `institution_publication_share_threshold` (default `0.10`). A profile is
+  classified inbred unless at least `min_qualifying_institutions` institutions
+  qualify (default `2`).
+- The selected rule supplies the existing `is_inbreeding_proxy` field, retaining
+  the Mobility artifact and downstream regression interface. No paths,
+  ownership, or dependencies changed.
+- Phase 4 added tests for opt-in/default configuration, strict threshold
+  boundaries, dual-institution counting, duplicate IDs per EID, missing EIDs,
+  missing dates, zero eligible publications, and exclusion of publications
+  listing more than two processed institutions. An integration test exercises
+  both the existing and selected alternative through Mobility output writing.
+- Verification: `uv run pytest tests/mobility/ tests/integration/
+  tests/pipeline/test_dependencies.py` — 103 passed; `uv run pytest` — 373
+  passed, 12 warnings; the original repository's two Mobility test modules —
+  38 passed, 14 warnings, run read-only. The source contains no institution-share
+  implementation, so alternative-method expected values were checked against
+  hand-calculated fixtures; preserved legacy behavior was checked against the
+  original tests. Phase 4 also caught and fixed a downstream interaction: the
+  alternative method must retain the mapped home-university IDs used by the
+  separate mobility-spell calculation. Ruff and the full pre-commit hook suite
+  passed after fixes.
+
+## Mobility canonical-profile and ambiguity correction
+
+- Investigation of repeated `sc_id` values in the Mobility proxy found that
+  resolved selected profiles were indexed twice: once by their canonical
+  mobility-profile ID and again by the legacy scalar cluster/author ID. Article
+  rows retained under both keys produced multiple Mobility summaries for one
+  researcher, with overlapping publication evidence.
+- Source-author IDs in both the selected ID set and the scalar cluster field now
+  map to the one canonical mobility-profile ID. The author lookup no longer
+  adds a second analysis row under the legacy scalar ID. Mobility rejects any
+  remaining duplicate nonmissing `sc_id` summary instead of allowing ambiguous
+  rows to flow downstream.
+- Overlapping, nonidentical selected-author profiles remain flagged for manual
+  review. The institution-publication-share method now applies that guard before
+  classification, matching the existing method's treatment; it does not assign
+  `True` or `False` to a flagged profile. The method's share calculation and
+  threshold semantics are otherwise unchanged.
+- Co-affiliated professor merging remains separate: it still merges rows with
+  identical selected-profile identity and does not treat partial ID overlap as
+  proof that two profiles belong to the same person.
+- Full-data reruns for `pipeline_v2_asjc_fix` and
+  `pipeline_v2_institution_share_5` were written only beneath `/tmp/opencode/`.
+  Both fixed Mobility proxies have 8,225 rows and 8,225 unique `sc_id` values,
+  with zero duplicate rows. In the existing-method output, 112 ambiguous
+  profiles remain unclassified (plus one existing too-long-history case). In
+  the 5% institution-share output, 112 ambiguous profiles now require manual
+  review instead of receiving an inbreeding classification.
+- Rebuilt regression inputs from those temporary Mobility outputs. The
+  `v2_asjc_fix` input has 7,837 rows and 7,837 unique `sc_id` values; the
+  institution-share-5 input has 7,838 rows and 7,838 unique `sc_id` values.
+  The previous configured output directories were not overwritten.
+- Focused tests cover scalar-ID alias mapping, one canonical summary per
+  researcher, and the manual-review rule for ambiguous institution-share
+  profiles. `uv run pytest tests/mobility/ tests/integration/test_mobility_workflow.py -q`
+  passed 76 tests; the full suite passed 377 tests with 12 warnings. Ruff,
+  scoped mypy, and configured pre-commit hooks passed.
+
 ## Approved FH Campus Wien ASJC organization mapping
 
 - The user approved replacing the broad, inaccurate `Applied Life Sciences` →

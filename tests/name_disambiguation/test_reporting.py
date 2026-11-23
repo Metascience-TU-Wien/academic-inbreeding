@@ -18,7 +18,7 @@ def test_reports_expose_canonical_names_and_representative_author_id(
     author_frame: pd.DataFrame,
 ) -> None:
     authors = author_frame.copy()
-    authors.loc[0, "author_id"] = "57198158890"
+    authors.loc[0, "author_id"] = "880005"
     authors.loc[0, "orcid"] = "0000-0001-2345-6789"
     authors.loc[1, "orcid"] = "0000-0001-2345-6789"
     result = disambiguate_batches(authors)[0]
@@ -35,7 +35,7 @@ def test_reports_expose_canonical_names_and_representative_author_id(
         result.decisions, result.clusters, result.final_selection, result.final_selection_scores
     )
     expected_id = str(result.clusters["disambiguated_cluster_id"].iloc[0])
-    assert expected_id == "57198158890"
+    assert expected_id == "880005"
     assert f"disambiguated_cluster_id={expected_id}" in text
     assert payload["clusters"]
 

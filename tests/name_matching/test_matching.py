@@ -31,8 +31,8 @@ def test_simple_name_merge_preserves_strategy_priorities(
 @pytest.mark.parametrize(
     ("name", "expected_tokens"),
     [
-        ("  Dr. Anna-Marie Smith  ", ["anna", "marie", "smith"]),
-        ("Prof. van der Meer", ["meer"]),
+        ("  Dr. Avelin-Torven Qorven  ", ["avelin", "torven", "qorven"]),
+        ("Prof. van der Velthas", ["velthas"]),
         ("", []),
         ("Dr. Ing.", []),
     ],
@@ -142,27 +142,27 @@ def test_match_researchers_prefers_structured_compound_surname() -> None:
     researchers = pd.DataFrame(
         {
             RESEARCHER_ID: [1241],
-            "person_name": ["Lucia"],
-            "person_surname": ["Diez Sanjuan"],
-            "person_fullname": ["Lucia Diez Sanjuan"],
+            "person_name": ["Avelin"],
+            "person_surname": ["Qorven Velthas"],
+            "person_fullname": ["Avelin Qorven Velthas"],
         }
     )
     authors = pd.DataFrame(
         {
-            "author_id": [58545598800],
+            "author_id": [880012],
             EID: ["compound-surname"],
-            "author_name": ["diez sanjuan, lucia"],
-            "given_name": ["Lucía"],
-            "surname": ["Díez-Sanjuán"],
+            "author_name": ["qorven velthas, avelin"],
+            "given_name": ["Avelin"],
+            "surname": ["Qorven-Velthas"],
         }
     )
 
     result = match_researchers(researchers, authors, enable_organisation_filter=False)
 
     assert result.matched[[RESEARCHER_ID, "author_id", "priority"]].to_dict("records") == [
-        {RESEARCHER_ID: 1241, "author_id": 58545598800, "priority": 3}
+        {RESEARCHER_ID: 1241, "author_id": 880012, "priority": 3}
     ]
-    assert result.matched.iloc[0]["researcher_name"] == "sanjuan, lucia diez"
+    assert result.matched.iloc[0]["researcher_name"] == "velthas, avelin qorven"
 
 
 def test_match_researchers_falls_back_to_display_name_when_components_are_incomplete() -> None:
@@ -220,24 +220,24 @@ def test_match_researchers_recovers_full_candidate_given_name_from_display_name(
     researchers = pd.DataFrame(
         {
             RESEARCHER_ID: [1],
-            "person_name": ["Eduard Martin"],
-            "person_surname": ["Groller"],
+            "person_name": ["Avelin Torven"],
+            "person_surname": ["Qorven"],
         }
     )
     authors = pd.DataFrame(
         {
             "author_id": [10],
             EID: ["P1"],
-            "author_name": ["Groller, Eduard Martin"],
-            "given_name": ["E. M."],
-            "surname": ["Groller"],
+            "author_name": ["Qorven, Avelin Torven"],
+            "given_name": ["A. T."],
+            "surname": ["Qorven"],
         }
     )
 
     result = match_researchers(researchers, authors, enable_organisation_filter=False)
 
     assert result.matched["author_id"].tolist() == [10]
-    assert result.matched.iloc[0]["author_name"] == "groller, eduard martin"
+    assert result.matched.iloc[0]["author_name"] == "qorven, avelin torven"
 
 
 def test_match_researchers_rejects_surname_only_candidate() -> None:

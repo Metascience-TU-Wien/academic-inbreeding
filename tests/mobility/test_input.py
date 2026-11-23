@@ -19,6 +19,7 @@ from acib.mobility.inbreeding import (
     build_author_summary_row,
     detect_publication_mobility_spell,
     first_publication_affiliation_estimate,
+    prepare_resolved_authors,
     write_inbreeding_outputs,
 )
 from acib.mobility.input import (
@@ -28,6 +29,7 @@ from acib.mobility.input import (
     general_asjc_subject_area_dict,
     parallelize_dataframe,
     process_input_data,
+    selected_author_cluster_long,
     selected_history_long,
 )
 
@@ -49,6 +51,67 @@ def test_selected_history_long_combines_disambiguated_and_historical_ids() -> No
         {"current_author_id": 1001, "historical_author_id": 8001},
         {"current_author_id": 1002, "historical_author_id": 8002},
     ]
+
+
+def test_multi_id_profile_uses_one_canonical_mobility_id() -> None:
+    resolved_authors = pd.DataFrame(
+        {
+            "sc_id": [71],
+            "selected_disambiguated_cluster_id": [999],
+            "selected_author_ids": ["[101, 102]"],
+        }
+    )
+    expected_profile_id = add_mobility_author_profile_ids(resolved_authors).loc[
+        0, MOBILITY_AUTHOR_PROFILE_ID_COLUMN
+    ]
+
+    mappings = selected_author_cluster_long(resolved_authors)
+    prepared = prepare_resolved_authors(resolved_authors)
+
+    mapping = mappings.set_index("selected_author_id")["disambiguated_author_id"].to_dict()
+    assert mapping == {101: expected_profile_id, 102: expected_profile_id, 999: expected_profile_id}
+    assert prepared["author_ids"].tolist() == [expected_profile_id]
+    assert prepared["sc_id"].tolist() == [71]
+
+
+def test_scalar_cluster_alias_maps_to_canonical_profile_and_one_summary() -> None:
+    resolved_authors = pd.DataFrame(
+        [
+            {
+                "sc_id": 71,
+                "selected_disambiguated_cluster_id": 999,
+                "selected_author_ids": "[101, 102]",
+                "researcher_name": "Synthetic, Researcher",
+                "university_name": "Synthetic University",
+            }
+        ]
+    )
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": "synthetic-eid",
+                "author_ids": "101,102,999",
+                "author_afids": "10,10,10",
+                "cover_date": "2020-01-01",
+            }
+        ]
+    )
+    affiliations = pd.DataFrame([{"affiliation_id": 10, "affiliation_id_parent": pd.NA}])
+
+    article_author_df, normalized_affiliations = process_input_data(
+        author_affiliations=affiliations,
+        articles=articles,
+        resolved_authors=resolved_authors,
+        max_workers=1,
+    )
+    _, author_summary = analyze_authors(
+        article_author_df=article_author_df,
+        resolved_authors=resolved_authors,
+        affiliations=normalized_affiliations,
+    )
+
+    assert article_author_df["author_ids"].nunique() == 1
+    assert author_summary["sc_id"].tolist() == [71]
 
 
 def test_metadata_enrichment_matches_string_and_integer_researcher_ids() -> None:
@@ -430,12 +493,6 @@ def _drop_temporary_parallel_index(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def test_analyze_authors_preserves_disambiguation_metadata_in_proxy() -> None:
-    article_author_df = pd.DataFrame(
-        [
-            {"eid": "1", "author_ids": 1001, "author_afids": 10, "cover_date": "2010-03-01"},
-            {"eid": "2", "author_ids": 1001, "author_afids": 20, "cover_date": "2024-09-01"},
-        ]
-    )
     resolved_authors = pd.DataFrame(
         [
             {
@@ -446,6 +503,15 @@ def test_analyze_authors_preserves_disambiguation_metadata_in_proxy() -> None:
                 "person_title": "Prof.",
                 "researcher_name": "Muster, Max",
             }
+        ]
+    )
+    profile_id = add_mobility_author_profile_ids(resolved_authors).loc[
+        0, MOBILITY_AUTHOR_PROFILE_ID_COLUMN
+    ]
+    article_author_df = pd.DataFrame(
+        [
+            {"eid": "1", "author_ids": profile_id, "author_afids": 10, "cover_date": "2010-03-01"},
+            {"eid": "2", "author_ids": profile_id, "author_afids": 20, "cover_date": "2024-09-01"},
         ]
     )
     affiliations = pd.DataFrame(
@@ -462,7 +528,7 @@ def test_analyze_authors_preserves_disambiguation_metadata_in_proxy() -> None:
     )
 
     row = author_summary.loc[0]
-    assert row["author_ids"] == 1001
+    assert row["author_ids"] == profile_id
     assert row["selected_disambiguated_cluster_id"] == 1001
     assert row["selected_author_ids"] == "['1001', '9001']"
     assert row["selected_history"] == "{1001: [9001]}"
