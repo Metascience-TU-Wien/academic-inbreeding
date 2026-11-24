@@ -1,5 +1,57 @@
 # Migration plan and results
 
+## Mobility inbreeding module refactor — Phases 3–4
+
+- Split the former 2,228-line `mobility/inbreeding.py` implementation into
+  `models.py` (result records), `preparation.py` (author/affiliation input
+  preparation), `early_affiliation.py` (early-affiliation estimation and
+  publication-event normalization), `classification.py` (inbreeding
+  classification and related helpers), `spells.py` (publication mobility and
+  co-affiliation metrics), `summary.py` (author and affiliation result rows),
+  `article_summary.py` (author-article export and publication/coauthor
+  summaries), `worker.py` (chunk orchestration and top-level multiprocessing
+  workers), and `output.py` (CSV writing).
+- `inbreeding.py` is now a 432-line orchestration module and compatibility
+  façade. Existing imports from `acib.mobility.inbreeding` remain available.
+  `detect_inbreeding_proxy` preserves the public call signature and passes the
+  current façade-level `SCOPUS_ID_MAPPING` to the internal classifier, retaining
+  existing monkeypatch behavior. Worker entry points remain top-level and
+  pickleable.
+- No scientific definition, threshold, classification rule, configuration
+  default, output schema, or serialization behavior was intentionally changed.
+  No generic common utility was introduced; related helpers with differing
+  semantics remain in their owning modules.
+- Pre-refactor baseline commands: `uv run pytest tests/mobility/ -q` — 74
+  passed, 4 multiprocessing fork deprecation warnings;
+  `uv run pytest tests/integration/test_mobility_workflow.py
+  tests/integration/test_regression_outputs.py -q` — 10 passed.
+- The authoritative full-data comparison used
+  `config/pipeline_v2_asjc_fix.toml`. It ran the committed pre-refactor
+  implementation from `git HEAD` and compared it with the final refactored code
+  using both one worker and the configured five workers. For all three outputs,
+  CSV SHA-256, row values/order, shape, column order, and dtypes matched exactly
+  in both worker modes. Shapes were 44,012 × 13 (`author_affiliations`),
+  8,225 × 79 (`author_summary`), and 675,488 × 24 (`author_articles`). No
+  differences were found. Snapshots are under
+  `/tmp/opencode/mobility-asjc-fix-equivalence/`; repository data/output files
+  were not overwritten.
+- Post-refactor verification: `uv run pytest tests/mobility/ -q` — 74 passed,
+  4 multiprocessing fork deprecation warnings;
+  `uv run pytest tests/integration/test_mobility_workflow.py
+  tests/integration/test_regression_outputs.py -q` — 10 passed;
+  `uv run pytest --import-mode=importlib -q` — 377 passed, 12 warnings.
+  The warnings comprise existing pandas concatenation FutureWarnings,
+  multiprocessing fork deprecation warnings, statsmodels ZINB runtime warnings,
+  and one statsmodels perfect-separation warning.
+- Compatibility checks confirmed all 55 public functions/classes from the
+  pre-refactor module remain importable from `acib.mobility.inbreeding`.
+  Existing stage tests, including monkeypatch and multiprocessing coverage,
+  passed; worker entry points remain top-level and pickleable.
+- `ruff check src/acib/mobility`, `git diff --check`, and the full configured
+  pre-commit run on all changed files passed. The pre-commit mypy hook passed;
+  direct `uv run mypy` is unavailable because mypy is not installed as a
+  project command. No test files or unrelated pipeline stages were changed.
+
 ## Optional institution-share inbreeding classification (Mobility)
 
 - The Mobility configuration now supports `inbreeding_detection_method =
