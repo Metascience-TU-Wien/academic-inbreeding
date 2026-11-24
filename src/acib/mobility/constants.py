@@ -9,6 +9,7 @@ AUTHOR_ARTICLES_FILENAME = "author_articles.csv"
 # Exploded publication-affiliation and derived publication-evidence columns.
 ARTICLE_AFFILIATION_ID = "author_afids"
 ARTICLE_AFFILIATION_INDEX = "affiliation_idx"
+ARTICLE_SUBTYPE = "subtype"
 UNMAPPED_AFFILIATION_ID = "unmapped_id"
 ARTICLE_COVER_DATE = "cover_date"
 ARTICLE_SOURCE_ID = "source_id"

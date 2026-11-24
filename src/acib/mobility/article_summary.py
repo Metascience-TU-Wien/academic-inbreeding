@@ -8,13 +8,14 @@ from typing import Any
 
 import pandas as pd
 
-from acib.constants import (
-    EID as EID_COLUMN,
-)
+from acib.constants import EID as EID_COLUMN
 from acib.mobility.constants import (
     ARTICLE_AFFILIATION_ID as ARTICLE_AFFILIATION_ID_COLUMN,
+    ARTICLE_AFFILIATION_INDEX,
     ARTICLE_COVER_DATE as ARTICLE_COVER_DATE_COLUMN,
+    ARTICLE_SUBTYPE,
     MEAN_COAUTHORS_PER_PUBLICATION,
+    MOBILITY_AUTHOR_PROFILE_ID,
     PUBLICATION_AUTHOR_COUNT as PUBLICATION_AUTHOR_COUNT_COLUMN,
     PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS as PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS_COLUMN,
     TOTAL_COAUTHORS_ACROSS_PUBLICATIONS,
@@ -22,6 +23,7 @@ from acib.mobility.constants import (
 )
 from acib.name_disambiguation.constants import (
     AUTHOR_IDS as ARTICLE_AUTHOR_ID_COLUMN,
+    SELECTED_AUTHOR_IDS,
 )
 
 
@@ -93,6 +95,132 @@ def author_article_export(frame: pd.DataFrame) -> pd.DataFrame:
         )
         grouped_rows.append(row)
     return pd.DataFrame(grouped_rows, columns=article_rows.columns).reset_index(drop=True)
+
+
+def unique_mobility_article_export(
+    frame: pd.DataFrame, author_summary: pd.DataFrame
+) -> pd.DataFrame:
+    """Build one processed article row per mobility profile and EID.
+
+    Profile metadata, including ``selected_author_ids``, is copied from the
+    matching Mobility summary row. Article metadata is taken from the first
+    source row for each profile/EID pair.
+
+    :param frame: Per-author, per-article mobility rows.
+    :param author_summary: Mobility summary linking profile IDs to selected IDs.
+    :return: One row per unique mobility profile and EID.
+    """
+    if EID_COLUMN not in frame.columns:
+        return pd.DataFrame(
+            columns=[
+                EID_COLUMN,
+                ARTICLE_AUTHOR_ID_COLUMN,
+                ARTICLE_AFFILIATION_ID_COLUMN,
+                UNMAPPED_AFFILIATION_ID,
+                MOBILITY_AUTHOR_PROFILE_ID,
+                SELECTED_AUTHOR_IDS,
+                ARTICLE_SUBTYPE,
+            ]
+        )
+    articles = frame.dropna(subset=[EID_COLUMN])
+    if articles.empty or ARTICLE_AUTHOR_ID_COLUMN not in articles:
+        empty = articles.iloc[0:0].copy()
+        for column in (
+            ARTICLE_AUTHOR_ID_COLUMN,
+            ARTICLE_AFFILIATION_ID_COLUMN,
+            UNMAPPED_AFFILIATION_ID,
+            MOBILITY_AUTHOR_PROFILE_ID,
+            SELECTED_AUTHOR_IDS,
+            ARTICLE_SUBTYPE,
+        ):
+            if column not in empty:
+                empty[column] = pd.Series(dtype="object")
+        return empty
+
+    profile_column = (
+        MOBILITY_AUTHOR_PROFILE_ID
+        if MOBILITY_AUTHOR_PROFILE_ID in author_summary
+        else ARTICLE_AUTHOR_ID_COLUMN
+    )
+    profile_metadata: dict[Any, dict[str, Any]] = {}
+    if profile_column in author_summary:
+        metadata_columns = [
+            column
+            for column in (
+                MOBILITY_AUTHOR_PROFILE_ID,
+                SELECTED_AUTHOR_IDS,
+            )
+            if column in author_summary
+        ]
+        for _, summary_row in author_summary.iterrows():
+            profile_id = summary_row.get(profile_column)
+            if pd.isna(profile_id):
+                continue
+            profile_metadata[profile_id] = summary_row[metadata_columns].to_dict()
+
+    grouped_rows: list[dict[str, Any]] = []
+    for _, group in articles.groupby([ARTICLE_AUTHOR_ID_COLUMN, EID_COLUMN], sort=False):
+        profile_id = group.iloc[0][ARTICLE_AUTHOR_ID_COLUMN]
+        row = group.iloc[0].to_dict()
+        row.update(profile_metadata.get(profile_id, {}))
+        row.setdefault(MOBILITY_AUTHOR_PROFILE_ID, profile_id)
+        if ARTICLE_AFFILIATION_ID_COLUMN in group:
+            row[ARTICLE_AFFILIATION_ID_COLUMN] = _joined_semicolon_values(
+                group[ARTICLE_AFFILIATION_ID_COLUMN]
+            )
+        if UNMAPPED_AFFILIATION_ID in group:
+            row[UNMAPPED_AFFILIATION_ID] = _joined_semicolon_values(group[UNMAPPED_AFFILIATION_ID])
+        if ARTICLE_AFFILIATION_INDEX in group:
+            row[ARTICLE_AFFILIATION_INDEX] = _merged_affiliation_indexes(
+                group[ARTICLE_AFFILIATION_INDEX]
+            )
+        grouped_rows.append(row)
+    output_columns = list(articles.columns)
+    for column in (MOBILITY_AUTHOR_PROFILE_ID, SELECTED_AUTHOR_IDS):
+        if column not in output_columns:
+            output_columns.append(column)
+    for column in (ARTICLE_AFFILIATION_ID_COLUMN, UNMAPPED_AFFILIATION_ID):
+        if column not in output_columns:
+            output_columns.append(column)
+    if ARTICLE_SUBTYPE not in output_columns:
+        output_columns.append(ARTICLE_SUBTYPE)
+    for row in grouped_rows:
+        row.setdefault(ARTICLE_SUBTYPE, pd.NA)
+    return pd.DataFrame.from_records(grouped_rows, columns=output_columns).reset_index(drop=True)
+
+
+def _joined_semicolon_values(values: pd.Series) -> str:
+    """Join unique IDs from values that may already be semicolon-delimited.
+
+    :param values: IDs or semicolon-delimited ID strings.
+    :return: Unique IDs joined by semicolons in encounter order.
+    """
+    flattened: list[Any] = []
+    for value in values:
+        if isinstance(value, str):
+            flattened.extend(value.split(";"))
+        elif isinstance(value, (list, tuple, set)):
+            flattened.extend(value)
+        elif not pd.isna(value):
+            flattened.append(value)
+    return _joined_unique_ids(pd.Series(flattened, dtype="object"))
+
+
+def _merged_affiliation_indexes(values: pd.Series) -> Any:
+    """Combine affiliation-index maps while preserving first-seen key values.
+
+    :param values: Per-author affiliation-index maps.
+    :return: Combined mapping, or the first nonmissing value if maps are absent.
+    """
+    merged: dict[Any, Any] = {}
+    first_value: Any = pd.NA
+    for value in values:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                merged.setdefault(key, item)
+        elif first_value is pd.NA and not pd.isna(value):
+            first_value = value
+    return merged if merged else first_value
 
 
 def _joined_unique_ids(values: pd.Series, *, split_delimited_values: bool = False) -> str:

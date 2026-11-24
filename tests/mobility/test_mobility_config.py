@@ -71,7 +71,6 @@ def test_mobility_resolves_inputs_from_canonical_owners(tmp_path: Path) -> None:
     assert config.outputs.all_paths() == (
         PROJECT_ROOT / "data/slurm/output/mobility/author_affiliations.csv",
         PROJECT_ROOT / "data/slurm/output/mobility/author_inbreeding_proxy.csv",
-        PROJECT_ROOT / "data/slurm/output/mobility/author_articles.csv",
     )
     assert config.enable_university_affiliation_inbreeding_detection is True
     assert config.enable_coaffiliated_professor_merge is True
@@ -114,8 +113,9 @@ def test_mobility_relative_paths_ignore_current_working_directory(
     config = load_mobility_config(config_path)
 
     assert config.authors.is_relative_to(PROJECT_ROOT)
-    assert config.outputs.author_articles == (
-        PROJECT_ROOT / "data/slurm/output/mobility/author_articles.csv"
+    assert config.outputs.all_paths() == (
+        PROJECT_ROOT / "data/slurm/output/mobility/author_affiliations.csv",
+        PROJECT_ROOT / "data/slurm/output/mobility/author_inbreeding_proxy.csv",
     )
 
 
@@ -181,4 +181,4 @@ def test_mobility_pipeline_config_records_external_geo_input(tmp_path: Path) -> 
 
 def test_mobility_outputs_must_be_distinct(tmp_path: Path) -> None:
     outputs = MobilityOutputs(directory=tmp_path / "mobility")
-    assert len(set(outputs.all_paths())) == 3
+    assert len(set(outputs.all_paths())) == 2

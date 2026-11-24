@@ -9,9 +9,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from acib.mobility.article_summary import unique_mobility_article_export
 from acib.mobility.config import (
     MobilityOutputs,
 )
+from acib.mobility.schemas import MobilityAuthorArticlesOutputSchema
 
 from .models import (
     InbreedingResult,
@@ -19,15 +21,19 @@ from .models import (
 
 
 def write_inbreeding_outputs(result: InbreedingResult, outputs: MobilityOutputs) -> None:
-    """Write the three mobility analysis artifacts to CSV files.
+    """Write mobility affiliation, author-summary, and unique-article artifacts.
 
     :param result: Tabular analysis outputs.
-    :param outputs: Explicit paths for the three mobility artifacts.
+    :param outputs: Explicit paths for the mobility artifacts.
     """
+    mobility_articles = unique_mobility_article_export(
+        result.author_articles, result.author_summary
+    )
+    MobilityAuthorArticlesOutputSchema.validate(mobility_articles, lazy=True)
     artifacts = (
         (result.author_affiliations, outputs.author_affiliations),
         (result.author_summary, outputs.author_inbreeding_proxy),
-        (result.author_articles, outputs.author_articles),
+        (mobility_articles, outputs.author_articles),
     )
     for frame, path in artifacts:
         path.parent.mkdir(parents=True, exist_ok=True)

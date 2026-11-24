@@ -140,6 +140,8 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
             "title": ["Full Prof."] * 6,
             "pp_top_10": np.linspace(0.1, 0.6, 6),
             "academic_age": [10, 11, 12, 13, 14, 15],
+            "n_coauthors_50": [2] * 6,
+            "coauthors_50_reachable": [1] * 6,
         }
     ).to_csv(config.outputs.regression_input, index=False)
 
@@ -324,6 +326,8 @@ def test_workflow_prints_summaries_before_writing_outputs(
             "title": ["Full Prof."] * 6,
             "pp_top_10": np.linspace(0.1, 0.6, 6),
             "academic_age": np.arange(10, 16),
+            "n_coauthors_50": [2] * 6,
+            "coauthors_50_reachable": [1] * 6,
         }
     ).to_csv(config.outputs.regression_input, index=False)
     config = replace(config, print_model_summaries=True)

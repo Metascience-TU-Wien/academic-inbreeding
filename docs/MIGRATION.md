@@ -1,5 +1,87 @@
 # Migration plan and results
 
+## Regression input: coauthor concentration feature — Phases 2 and 4
+
+- Approved feature: add `n_coauthors_50` and `coauthors_50_reachable` to the
+  researcher-level regression input. `n_coauthors_50` is zero as a technical
+  placeholder when the strict-more-than-50% threshold cannot be reached;
+  `coauthors_50_reachable` records that status as 0/1.
+- The feature is calculated from all distinct professor-publication EIDs before
+  the impact-availability filter. The denominator includes solo-authored
+  publications. Publication-author rosters are retained internally during
+  input preparation, then omitted from the published professor-article schema.
+- Coauthors are ranked once by their original count of distinct shared
+  publications, descending, with normalized author ID ascending as the stable
+  tie-break. The removal loop accumulates the union of their publications, so
+  a publication shared by multiple selected coauthors is counted once. The
+  result is the smallest ranked prefix that leaves strictly less than half of
+  the full bibliography.
+- Both fields are non-nullable in `RegressionInputOutputSchema`; the reachability
+  contract permits only 0 and 1. This coding avoids dropping professors with
+  predominantly solo-authored publications and avoids interpreting an
+  unreachable threshold as a reachable value of zero.
+- The implementation is limited to regression input construction and its
+  schema/constants. No configuration path, generated artifact, or dependency
+  was added.
+- Phase 4 verification was explicitly approved. Added focused tests for
+  the stated ten-publication example, deterministic tied ranking and fixed
+  original ranks, solo-publication denominator/unreachable coding, overlap
+  deduplication, and calculation before impact filtering. The representative
+  result also validates against `RegressionInputOutputSchema`.
+- Revised verification: `uv run pytest tests/regression/ -q` — 108 passed with
+  two existing statsmodels ZINB runtime warnings;
+  `uv run pytest tests/integration/test_regression_outputs.py -q` — 8 passed.
+  Ruff, `git diff --check`, and pre-commit including mypy passed.
+- Scientific regression comparison used the original repository's
+  `nmp.regression.input.build_regression_input` and the target builder on the
+  same deterministic ten-publication example. All 53 common output columns
+  matched for the resulting researcher row; the target additionally returned
+  `n_coauthors_50 = 2`. This was a representative fixture comparison, not a
+  full-research-dataset comparison.
+- The original M9 term tuple is retained as `m9_reference`. The main `m9`
+  specification now includes raw `n_coauthors_50` and `coauthors_50_reachable`;
+  `m10` also includes those two linear terms. The `m9_log_robustness`
+  specification uses `log1p(n_coauthors_50)` and the reachability indicator.
+  M1–M8 and all other terms, estimators, and fitting settings are unchanged.
+- The three M9 forms were compared in memory on the same 7,842-row sample from
+  `config/pipeline.toml`: original M9, linear M9, and log1p M9. All other terms
+  and configured estimators were held fixed; each fit used all 7,842
+  observations. The comparison did not overwrite existing regression artifacts.
+- The final configured M9/M10, M9 reference, and M9 log-robustness specifications
+  were also fitted in memory for all eight configured outcomes. All four fits
+  used the same 7,842 observations per outcome. M9 and M10 formulas contain the
+  approved linear variables; the log specification uses a derived
+  `log1p_n_coauthors_50` analysis column, not an additional persisted input
+  field. No output artifacts were overwritten.
+
+  | Outcome | Candidate | ΔAIC vs. original | ΔBIC vs. original | Inbreeding β | Δβ vs. original |
+  | --- | --- | ---: | ---: | ---: | ---: |
+  | `hazen_perc_med` | Linear | -144.563 | -130.629 | -1.810712 | +0.038357 |
+  | `hazen_perc_med` | `log1p` | -143.965 | -130.031 | -1.810120 | +0.038949 |
+  | `pp_top_10` | Linear | -41.174 | -27.240 | -0.010024 | +0.000203 |
+  | `pp_top_10` | `log1p` | -42.226 | -28.292 | -0.009996 | +0.000231 |
+  | `pp_top_5` | Linear | -42.097 | -28.162 | -0.004142 | +0.000141 |
+  | `pp_top_5` | `log1p` | -43.266 | -29.331 | -0.004119 | +0.000164 |
+  | `pp_top_1` | Linear | -11.002 | +2.932 | -0.000704 | +0.000027 |
+  | `pp_top_1` | `log1p` | -15.161 | -1.226 | -0.000689 | +0.000041 |
+  | `P_top10` | Linear | -29.222 | -15.287 | 6.676684 | -0.003868 |
+  | `P_top10` | `log1p` | -33.622 | -19.687 | 6.696739 | +0.016188 |
+  | `P_top5` | Linear | -26.802 | -12.867 | 3.872498 | -0.001945 |
+  | `P_top5` | `log1p` | -29.493 | -15.559 | 3.884273 | +0.009830 |
+  | `P_top1` | Linear | -24.967 | -11.032 | 1.080821 | -0.000545 |
+  | `P_top1` | `log1p` | -25.975 | -12.040 | 1.084422 | +0.003057 |
+  | `n_public` | Linear | -94.966 | -81.032 | 0.115355 | +0.002384 |
+  | `n_public` | `log1p` | -132.666 | -118.731 | 0.115617 | +0.002646 |
+
+  Negative ΔAIC/ΔBIC favors the candidate relative to the original M9. The
+  underlying comparison fits and coefficient tables were saved outside the repository
+  under `/tmp/opencode/m9_coauthor_model_fits.csv` and
+  `/tmp/opencode/m9_coauthor_model_coefficients.csv`.
+- Regression coefficient LaTeX tables now label the new terms
+  **Co-author core size (>50%)** (`n_coauthors_50`) and
+  **Co-author majority coverage** (`coauthors_50_reachable`), including the
+  model-comparison table.
+
 ## Mobility inbreeding module refactor — Phases 3–4
 
 - Split the former 2,228-line `mobility/inbreeding.py` implementation into
@@ -847,9 +929,44 @@ established by inspecting implementations.
   Regression does not consume this artifact and continues reading the
   configured external article dataset.
 - The user also approved stopping production of `author_affiliations_unique.csv`.
-  Mobility now declares/writes three outputs: `author_affiliations.csv`,
-  `author_inbreeding_proxy.csv`, and `author_articles.csv`. Existing files in
-  user data directories are not deleted by this code change.
+  The earlier decision to stop writing `author_articles.csv` is superseded:
+  Mobility must persist the articles used for each profile's calculations,
+  linked to `selected_author_ids`. Existing generated files are not changed
+  until the user explicitly runs Mobility.
+- Verification: `uv run pytest tests/mobility/ -q` — 74 passed, with four
+  existing multiprocessing `fork()` deprecation warnings;
+  `uv run pytest tests/integration/test_mobility_workflow.py
+  tests/integration/test_stage_output_directories.py -q` — 5 passed. The
+  original writer test was run read-only with bytecode/cache disabled — 1
+  passed, confirming the source still writes the CSV. Target Ruff, mypy,
+  pre-commit, and `git diff --check` passed. The intentional difference is
+  limited to omitting that serialized artifact; the in-memory table and the
+  other mobility outputs remain.
+- The user clarified that the export must contain publications used for
+  Mobility profile calculations, associated with the profile's
+  `selected_author_ids`; `sc_id`/EID is not the output key. Therefore
+  `author_articles.csv` contains one row per unique Mobility author-profile/EID
+  pair after Mobility's affiliation and resolved-author filtering, preserving
+  `selected_author_ids` and article metadata including `subtype`. Regression's
+  existing external article input and behavior are unchanged.
+- The existing Mobility-owned artifact path is retained, with one canonical
+  output property and no duplicate configuration path. Its contract requires
+  `author_ids`, `mobility_author_profile_id`, `selected_author_ids`, `eid`, and nullable
+  `subtype`, permits extra article metadata, and validates unique
+  profile/EID pairs. Its path derives from
+  `[mobility.outputs].directory`; it is created only by explicit Mobility
+  execution and is not made a regression dependency. Phase 4 tests and
+  source-vs-target verification for this new output remain pending separate
+  approval.
+- Read-only inspection of current outputs found that the 1894-era rows do not
+  belong to the example profile `sc_id=22692`. They are associated with another
+  Mobility row (`sc_id=67035`, `author_ids=16543152100`, first/last dates
+  1894–1929, 82 unique articles); the `sc_id=22692` row has profile
+  `author_ids=-8935890036669453` and dates 1985–2025. The descriptive-statistics
+  sample (`n=7,837`) is not the full Mobility proxy (8,269 rows). Mobility
+  currently accepts those old records because it has no absolute lower-year
+  cutoff; excluding them from proxy calculations would be a separate
+  data-selection behavior change requiring explicit approval.
 - After explicit Phase 4 approval, the existing mobility tests were updated to
   assert the changed output contract. `uv run pytest tests/mobility/`
   passed (60 tests) and `uv run pytest tests/integration/` passed (24 tests).

@@ -60,6 +60,8 @@ def regression_frame() -> pd.DataFrame:
         inbred = index % 2 == 1
         age = 4 + index % 17
         year = 1995 + index % 23
+        reachable = int(index % 7 != 0)
+        n_coauthors = index % 8 if reachable else 0
         value = 54.0 - (2.0 if inbred else 0.0) + 0.15 * age + 0.04 * (year - 1995)
         rows.append(
             {
@@ -77,6 +79,8 @@ def regression_frame() -> pd.DataFrame:
                 "first_year": year,
                 "n_away_years_domestic": index % 4,
                 "n_away_years_abroad": index % 6,
+                "n_coauthors_50": n_coauthors,
+                "coauthors_50_reachable": reachable,
             }
         )
     return pd.DataFrame(rows)

@@ -28,6 +28,8 @@ def test_workflow_reuses_valid_regression_input_and_writes_latex(tmp_path: Path)
             "academic_age": range(10, 18),
             "is_inbred": [True, False] * 4,
             "title": ["Full Prof."] * 8,
+            "n_coauthors_50": [2] * 8,
+            "coauthors_50_reachable": [1] * 8,
         }
     ).to_csv(outputs.regression_input, index=False)
     config = RegressionConfig(

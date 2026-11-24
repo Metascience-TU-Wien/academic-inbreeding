@@ -16,6 +16,8 @@ from acib.regression.constants import (
     DOMAIN_SHARE_COLUMNS,
     FIELD_SHARE_COLUMNS,
     FIELD_SHARE_TERMS,
+    MODEL9_LOG_ROBUSTNESS_TERMS,
+    MODEL9_REFERENCE_TERMS,
     PAPER_REGRESSION_MODEL_TERMS,
 )
 from acib.regression.fields import (
@@ -439,10 +441,16 @@ def test_required_formula_columns_include_categorical_and_squared_terms() -> Non
 
 def test_default_model_specs_match_source_order_and_terms() -> None:
     specs = regression_model_specs()
-    assert [spec.model_id for spec in specs] == list(PAPER_REGRESSION_MODEL_TERMS)
-    assert len(specs) == 10
-    assert specs[-1] == RegressionModelSpec("m10", PAPER_REGRESSION_MODEL_TERMS["m10"])
-    assert FIELD_SHARE_TERMS in specs[-1].terms
+    assert [spec.model_id for spec in specs] == [
+        *PAPER_REGRESSION_MODEL_TERMS,
+        "m9_reference",
+        "m9_log_robustness",
+    ]
+    assert len(specs) == 12
+    assert specs[9] == RegressionModelSpec("m10", PAPER_REGRESSION_MODEL_TERMS["m10"])
+    assert specs[10] == RegressionModelSpec("m9_reference", MODEL9_REFERENCE_TERMS)
+    assert specs[11] == RegressionModelSpec("m9_log_robustness", MODEL9_LOG_ROBUSTNESS_TERMS)
+    assert FIELD_SHARE_TERMS in specs[9].terms
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m8"]
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m9"]
 
@@ -1497,6 +1505,8 @@ def test_configured_model_terms_preserve_model_10_omissions() -> None:
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m8"]
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m9"]
     assert "n_away_years_abroad" not in PAPER_REGRESSION_MODEL_TERMS["m10"]
+    assert "n_coauthors_50" in PAPER_REGRESSION_MODEL_TERMS["m10"]
+    assert "coauthors_50_reachable" in PAPER_REGRESSION_MODEL_TERMS["m10"]
 
 
 def test_model9_latex_table_preserves_full_professor_and_field_reference_assertions() -> None:
@@ -1519,6 +1529,8 @@ def test_model9_latex_table_preserves_full_professor_and_field_reference_asserti
             "n_away_years_domestic": [i % 5 for i in range(count)],
             "n_away_years_abroad": [i % 7 for i in range(count)],
             "first_year": np.arange(1980, 1980 + count),
+            "n_coauthors_50": np.arange(count) % 8,
+            "coauthors_50_reachable": np.ones(count, dtype=int),
         }
     )
     for share_column in FIELD_SHARE_COLUMNS:
@@ -1774,6 +1786,8 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
             "n_away_years_domestic": np.arange(count) % 6,
             "n_away_years_abroad": np.arange(count) * 2 % 9,
             "first_year": 1985 + (np.arange(count) * 3) % 35,
+            "n_coauthors_50": np.arange(count) % 8,
+            "coauthors_50_reachable": np.ones(count, dtype=int),
         }
     )
     active = ("med_share", "eng_share", "comp_sci_share", "chem_share", "physics_share")
@@ -1814,6 +1828,8 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     assert "Academic age$^2$" in table
     assert "Total mobility" in table
     assert "Co-affiliation publication share" in table
+    assert r"Co-author core size (>50\%)" in table
+    assert "Co-author majority coverage" in table
     assert r"\providecommand{\na}{\multicolumn{2}{c}{--}}" in table
     assert table.count(r"\txt{Yes}") == 3
     first = result.models[("pp_top_1", "m1")]

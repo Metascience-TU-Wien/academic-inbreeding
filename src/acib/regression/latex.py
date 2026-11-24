@@ -24,6 +24,8 @@ from acib.regression.config import OLS_MODEL_TYPES
 from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
     ABSOLUTE_TOP_PERCENTILE_OUTCOMES,
+    COAUTHORS_50_REACHABLE,
+    N_COAUTHORS_50,
     OUTCOME_DISPLAY_LABELS,
 )
 from acib.regression.fields import ASJC_DOMAIN_NAMES
@@ -224,6 +226,22 @@ def performance_latex_table(
             "Mean coauthors",
             columns,
             term_name="mean_coauthors_per_publication",
+        )
+    )
+    lines.append("")
+    lines.append(
+        coefficient_row(
+            r"Co-author core size (>50\%)",
+            columns,
+            term_name=N_COAUTHORS_50,
+        )
+    )
+    lines.append("")
+    lines.append(
+        coefficient_row(
+            "Co-author majority coverage",
+            columns,
+            term_name=COAUTHORS_50_REACHABLE,
         )
     )
     lines.append("")
@@ -599,6 +617,18 @@ def absolute_top_percentile_latex_table(
             ),
             "",
             coefficient_row("Mean coauthors", columns, term_name="mean_coauthors_per_publication"),
+            "",
+            coefficient_row(
+                r"Co-author core size (>50\%)",
+                columns,
+                term_name=N_COAUTHORS_50,
+            ),
+            "",
+            coefficient_row(
+                "Co-author majority coverage",
+                columns,
+                term_name=COAUTHORS_50_REACHABLE,
+            ),
             "",
             coefficient_row("Domestic mobility", columns, term_name="n_away_years_domestic"),
             "",
@@ -2264,6 +2294,18 @@ def model_comparison_latex_table(
         "Mean coauthors per publication",
         columns,
         term_name="mean_coauthors_per_publication",
+    )
+    append_comparison_coefficient_rows(
+        lines,
+        r"Co-author core size (>50\%)",
+        columns,
+        term_name=N_COAUTHORS_50,
+    )
+    append_comparison_coefficient_rows(
+        lines,
+        "Co-author majority coverage",
+        columns,
+        term_name=COAUTHORS_50_REACHABLE,
     )
     append_comparison_coefficient_rows(
         lines,

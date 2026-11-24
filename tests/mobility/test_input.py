@@ -1116,7 +1116,7 @@ def test_author_article_export_groups_affiliations_per_author_and_article() -> N
     assert result["author_ids"].dtype == "int64"
 
 
-def test_write_inbreeding_outputs_writes_three_artifacts(tmp_path: Path) -> None:
+def test_write_inbreeding_outputs_skips_author_articles_export(tmp_path: Path) -> None:
     result = InbreedingResult(
         author_affiliations=pd.DataFrame(
             {"author_ids": [1001], "affiliation_id": [10], "affiliation_id_parent": [pd.NA]}
@@ -1136,8 +1136,10 @@ def test_write_inbreeding_outputs_writes_three_artifacts(tmp_path: Path) -> None
     outputs = MobilityOutputs(directory=tmp_path)
     write_inbreeding_outputs(result=result, outputs=outputs)
 
-    articles = pd.read_csv(tmp_path / "author_articles.csv")
-    assert articles.to_dict(orient="records") == [
+    assert outputs.author_affiliations.is_file()
+    assert outputs.author_inbreeding_proxy.is_file()
+    assert not (tmp_path / "author_articles.csv").exists()
+    assert result.author_articles.to_dict(orient="records") == [
         {
             "eid": "paper",
             "author_ids": 1001,
@@ -1150,7 +1152,6 @@ def test_write_inbreeding_outputs_writes_three_artifacts(tmp_path: Path) -> None
     assert {path.name for path in outputs.all_paths()} == {
         "author_affiliations.csv",
         "author_inbreeding_proxy.csv",
-        "author_articles.csv",
     }
 
 

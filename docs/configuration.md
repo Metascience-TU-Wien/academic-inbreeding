@@ -62,7 +62,11 @@ Fixed outputs: `pair_decisions.csv`, `author_clusters.csv`,
 
 Consumes the disambiguation selection and matching metadata, plus external
 article-author and affiliation data. Outputs are `author_affiliations.csv`,
-`author_inbreeding_proxy.csv`, and `author_articles.csv`.
+`author_inbreeding_proxy.csv`, and `author_articles.csv`. The latter contains
+one row per unique Mobility author-profile/EID pair retained after affiliation
+and resolved-author filtering. It preserves `selected_author_ids` and the
+source `subtype` field so the publications can be identified with the selected
+disambiguated author IDs used to calculate Mobility variables.
 
 | Key | Type; default | Behavior |
 | --- | --- | --- |

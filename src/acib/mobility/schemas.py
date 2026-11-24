@@ -27,13 +27,15 @@ from acib.mobility.constants import (
     AFFILIATION_TYPE,
     ARTICLE_AFFILIATION_ID,
     ARTICLE_COVER_DATE,
+    ARTICLE_SUBTYPE,
     AUTHOR_AFFILIATION_TYPE,
     CITY,
     COUNTRY,
     IS_INBREEDING_PROXY,
+    MOBILITY_AUTHOR_PROFILE_ID,
     UNMAPPED_AFFILIATION_ID,
 )
-from acib.name_disambiguation.constants import AUTHOR_IDS
+from acib.name_disambiguation.constants import AUTHOR_IDS, SELECTED_AUTHOR_IDS
 
 
 class MobilityArticleAuthorSchema(pa.DataFrameModel):
@@ -127,12 +129,27 @@ class MobilityAuthorInbreedingOutputSchema(pa.DataFrameModel):
 
 
 class MobilityAuthorArticlesOutputSchema(pa.DataFrameModel):
-    """Validate author-article rows with grouped affiliation identifiers."""
+    """Validate profile-article rows with grouped and selected author identifiers."""
 
     eid: Series[Any] = pa.Field(alias=EID, nullable=False)
     author_ids: Series[int] = pa.Field(alias=AUTHOR_IDS, nullable=False)
     author_afids: Series[str] = pa.Field(alias=ARTICLE_AFFILIATION_ID, nullable=False)
     unmapped_id: Series[str] = pa.Field(alias=UNMAPPED_AFFILIATION_ID, nullable=False)
+    mobility_author_profile_id: Series[int] = pa.Field(
+        alias=MOBILITY_AUTHOR_PROFILE_ID, nullable=False
+    )
+    selected_author_ids: Series[Any] = pa.Field(alias=SELECTED_AUTHOR_IDS, nullable=True)
+    subtype: Series[Any] = pa.Field(alias=ARTICLE_SUBTYPE, nullable=True)
+
+    @pa.dataframe_check
+    @classmethod
+    def profile_article_pairs_are_unique(cls, frame: pd.DataFrame) -> bool:
+        """Require one article row per mobility profile/EID pair.
+
+        :param frame: Mobility author-article artifact.
+        :return: Whether all profile/EID pairs are unique.
+        """
+        return not frame.duplicated([AUTHOR_IDS, EID]).any()
 
     class Config:
         """Retain article metadata without coercion."""

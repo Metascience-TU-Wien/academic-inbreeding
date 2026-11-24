@@ -63,11 +63,13 @@ from acib.regression.constants import (
     AUTHOR_ARTICLE_COLUMNS,
     BROAD_ASJC_DESCRIPTIONS,
     CLASS_NAME,
+    COAUTHORS_50_REACHABLE,
     DI1,
     DI5,
     FRACTIONAL_TOP_COLUMNS,
     IMPACT_ASJC_FIELD_COLUMN,
     IMPACT_PUBLICATION_YEAR_RANGE,
+    N_COAUTHORS_50,
     PRIMARY_FIELD_SHARE,
     PROFESSOR_ARTICLE_OUTPUT_COLUMNS,
     PTOP_10_FRACTION,
@@ -81,6 +83,7 @@ from acib.regression.fields import (
 )
 
 _logger = structlog.getLogger(__name__)
+_PUBLICATION_AUTHOR_IDS = "_publication_author_ids"
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,12 +226,16 @@ def build_regression_inputs(
         author_articles=articles, authors=author_summary
     )
     group = regression_grouping_column(professor_articles)
+    coauthor_concentration = coauthor_concentration_by_professor(professor_articles)
     shares = professor_field_shares(
         professor_articles,
         group_column=group,
         field_column=regression_field_share_source_column(professor_articles),
     )
     regression = aggregate_regression_input(filter_regression_article_impacts(professor_articles))
+    regression = regression.merge(coauthor_concentration, on=group, how="left")
+    regression[N_COAUTHORS_50] = regression[N_COAUTHORS_50].fillna(0).astype(int)
+    regression[COAUTHORS_50_REACHABLE] = regression[COAUTHORS_50_REACHABLE].fillna(0).astype(int)
     regression = regression.merge(shares.shares, on=group, how="left")
     return RegressionInputBuildResult(
         select_professor_article_output_columns(professor_articles), regression, shares
@@ -339,6 +346,15 @@ def prepare_author_articles(
         result[IMPACT_ASJC_FIELD_COLUMN] = result[CLASS_NAME].map(impact_asjc_subject_area)
     if AUTHOR_IDS in result:
         result[AUTHOR_IDS] = result[AUTHOR_IDS].map(author_identifier_values)
+        result[_PUBLICATION_AUTHOR_IDS] = result[AUTHOR_IDS].map(
+            lambda identifiers: sorted(
+                {
+                    normalized
+                    for identifier in identifiers
+                    if (normalized := normalize_author_identifier(identifier)) is not None
+                }
+            )
+        )
         result = result.explode(AUTHOR_IDS, ignore_index=True)
         result[AUTHOR_IDS] = result[AUTHOR_IDS].map(normalize_author_identifier)
         result = result.dropna(subset=[AUTHOR_IDS]).reset_index(drop=True)
@@ -534,6 +550,8 @@ def merge_professor_article_data(
     :return: Joined, deduplicated professor-publication rows.
     """
     available = [column for column in AUTHOR_ARTICLE_COLUMNS if column in author_articles]
+    if _PUBLICATION_AUTHOR_IDS in author_articles:
+        available.append(_PUBLICATION_AUTHOR_IDS)
     merged = author_articles[available].merge(
         author_merge_frame(authors), on=AUTHOR_IDS, how="left"
     )
@@ -669,6 +687,71 @@ def select_professor_article_output_columns(data: pd.DataFrame) -> pd.DataFrame:
     """
     columns = [column for column in PROFESSOR_ARTICLE_OUTPUT_COLUMNS if column in data]
     return data.loc[:, columns].copy()
+
+
+def coauthor_concentration_by_professor(author_articles: pd.DataFrame) -> pd.DataFrame:
+    """Count the fixed-ranked coauthor core covering more than half of a bibliography.
+
+    The denominator includes every distinct publication, including solo-authored
+    publications. Coauthor publication counts are calculated once, before the
+    ranked removal loop; shared publications are removed only once.
+
+    :param author_articles: Full, deduplicated professor-publication rows.
+    :return: One concentration count per available researcher key.
+    """
+    grouping_column = regression_grouping_column(author_articles)
+    columns = [grouping_column, N_COAUTHORS_50, COAUTHORS_50_REACHABLE]
+    required = {EID, AUTHOR_IDS, _PUBLICATION_AUTHOR_IDS, grouping_column}
+    if not required.issubset(author_articles.columns):
+        return pd.DataFrame(columns=columns)
+
+    records: list[dict[str, Any]] = []
+    for professor_id, group in author_articles.groupby(grouping_column, sort=False, dropna=False):
+        publications = group.dropna(subset=[EID]).drop_duplicates(subset=[EID])
+        total_publications = len(publications)
+        if total_publications == 0:
+            concentration = 0
+            reachable = 0
+        else:
+            self_ids = {identifier for identifier in group[AUTHOR_IDS].dropna().map(str)}
+            publication_authors = {
+                eid: set(author_ids) - self_ids
+                for eid, author_ids in zip(
+                    publications[EID],
+                    publications[_PUBLICATION_AUTHOR_IDS],
+                    strict=True,
+                )
+                if isinstance(author_ids, (list, tuple, set))
+            }
+            counts: dict[str, int] = {}
+            for coauthors in publication_authors.values():
+                for coauthor_id in coauthors:
+                    counts[coauthor_id] = counts.get(coauthor_id, 0) + 1
+
+            removed_publications: set[Any] = set()
+            concentration = 0
+            reachable = 0
+            ranked_coauthors = sorted(
+                counts, key=lambda identifier: (-counts[identifier], identifier)
+            )
+            for number_selected, coauthor_id in enumerate(ranked_coauthors, start=1):
+                removed_publications.update(
+                    eid
+                    for eid, coauthors in publication_authors.items()
+                    if coauthor_id in coauthors
+                )
+                if total_publications - len(removed_publications) < total_publications / 2:
+                    concentration = number_selected
+                    reachable = 1
+                    break
+        records.append(
+            {
+                grouping_column: professor_id,
+                N_COAUTHORS_50: concentration,
+                COAUTHORS_50_REACHABLE: reachable,
+            }
+        )
+    return pd.DataFrame.from_records(records, columns=columns)
 
 
 def aggregate_regression_input(author_articles: pd.DataFrame) -> pd.DataFrame:

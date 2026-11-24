@@ -33,12 +33,14 @@ from acib.name_disambiguation.constants import AUTHOR_IDS
 from acib.regression.constants import (
     ARTICLE_IMPACT_ID,
     CLASS_NAME,
+    COAUTHORS_50_REACHABLE,
     DI1,
     DI5,
     FOCAL_EID,
     LEIDEN_P_TOP_1,
     LEIDEN_P_TOP_5,
     LEIDEN_P_TOP_10,
+    N_COAUTHORS_50,
     PTOP_1_FRACTION,
     PTOP_5_FRACTION,
     PTOP_10_FRACTION,
@@ -119,6 +121,18 @@ class RegressionInputOutputSchema(pa.DataFrameModel):
     academic_age: Series[Any] | None = pa.Field(alias=ACADEMIC_AGE, nullable=True)
     n_public: Series[Any] | None = pa.Field(alias=N_PUBLIC, nullable=True)
     first_year: Series[Any] | None = pa.Field(alias=FIRST_YEAR, nullable=True)
+    n_coauthors_50: Series[int] = pa.Field(alias=N_COAUTHORS_50, nullable=False)
+    coauthors_50_reachable: Series[int] = pa.Field(alias=COAUTHORS_50_REACHABLE, nullable=False)
+
+    @pa.check(COAUTHORS_50_REACHABLE)
+    @classmethod
+    def coauthor_threshold_reachability_is_binary(cls, values: pd.Series) -> pd.Series:
+        """Restrict the reachability indicator to zero and one.
+
+        :param values: Reachability indicator values.
+        :return: Row-wise validity mask.
+        """
+        return values.isin([0, 1])
 
     @pa.check(IS_INBRED)
     @classmethod

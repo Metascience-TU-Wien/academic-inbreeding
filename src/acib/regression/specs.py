@@ -11,6 +11,8 @@ import pandas as pd
 from acib.regression.constants import (
     BROAD_FIELD_SHARE_TERMS,
     FIELD_SHARE_TERMS,
+    MODEL9_LOG_ROBUSTNESS_TERMS,
+    MODEL9_REFERENCE_TERMS,
     PAPER_REGRESSION_MODEL_TERMS,
 )
 from acib.regression.fields import (
@@ -95,7 +97,14 @@ def regression_model_specs() -> list[RegressionModelSpec]:
 
     :return: Default regression model specifications in m1 through m10 order.
     """
-    return [
+    specs = [
         RegressionModelSpec(model_id=model_id, terms=terms)
         for model_id, terms in PAPER_REGRESSION_MODEL_TERMS.items()
     ]
+    specs.extend(
+        (
+            RegressionModelSpec("m9_reference", MODEL9_REFERENCE_TERMS),
+            RegressionModelSpec("m9_log_robustness", MODEL9_LOG_ROBUSTNESS_TERMS),
+        )
+    )
+    return specs

@@ -122,11 +122,11 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     assert all(path.is_file() for path in outputs.all_paths())
     assert not (output_dir / "professor_author_profiles.csv").exists()
     assert not (output_dir / "author_affiliations_unique.csv").exists()
+    assert not (output_dir / "author_articles.csv").exists()
     for frame, path in zip(
         (
             result.author_affiliations,
             result.author_summary,
-            result.author_articles,
         ),
         outputs.all_paths(),
         strict=True,
@@ -141,8 +141,3 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
         else "university_first_publication_affiliation"
     )
     assert summary.loc[0, "inbreeding_detection_method"] == expected_method
-    articles_output = pd.read_csv(outputs.author_articles)
-    assert articles_output["eid"].tolist() == ["paper-1", "paper-2"]
-    assert articles_output["author_ids"].tolist() == [1001, 1001]
-    assert articles_output["author_afids"].map(str).tolist() == ["60025988", "60025988"]
-    assert articles_output["unmapped_id"].map(str).tolist() == ["60025988", "60025988"]

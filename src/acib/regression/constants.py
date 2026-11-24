@@ -102,6 +102,26 @@ OUTCOME_DISPLAY_LABELS: dict[str, str] = {
 
 FIELD_SHARE_TERMS = "FIELD_SHARE_TERMS"
 BROAD_FIELD_SHARE_TERMS = "BROAD_FIELD_SHARE_TERMS"
+N_COAUTHORS_50 = "n_coauthors_50"
+COAUTHORS_50_REACHABLE = "coauthors_50_reachable"
+LOG1P_N_COAUTHORS_50 = "log1p_n_coauthors_50"
+
+MODEL9_REFERENCE_TERMS = (
+    "C(is_inbred)",
+    "academic_age",
+    "C(title)",
+    "coaffiliation_publication_share",
+    "mean_coauthors_per_publication",
+    "n_away_years_domestic",
+    "n_away_years_abroad",
+    "first_year",
+    FIELD_SHARE_TERMS,
+)
+MODEL9_LOG_ROBUSTNESS_TERMS = (
+    *MODEL9_REFERENCE_TERMS,
+    LOG1P_N_COAUTHORS_50,
+    COAUTHORS_50_REACHABLE,
+)
 
 PAPER_REGRESSION_MODEL_TERMS: dict[str, tuple[str, ...]] = {
     "m1": ("C(is_inbred)", "academic_age", "C(title)"),
@@ -157,17 +177,7 @@ PAPER_REGRESSION_MODEL_TERMS: dict[str, tuple[str, ...]] = {
         "n_away_years_abroad",
         FIELD_SHARE_TERMS,
     ),
-    "m9": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "coaffiliation_publication_share",
-        "mean_coauthors_per_publication",
-        "n_away_years_domestic",
-        "n_away_years_abroad",
-        "first_year",
-        FIELD_SHARE_TERMS,
-    ),
+    "m9": (*MODEL9_REFERENCE_TERMS, N_COAUTHORS_50, COAUTHORS_50_REACHABLE),
     "m10": (
         "C(is_inbred)",
         "academic_age",
@@ -177,6 +187,8 @@ PAPER_REGRESSION_MODEL_TERMS: dict[str, tuple[str, ...]] = {
         "n_away_years_domestic",
         "first_year",
         FIELD_SHARE_TERMS,
+        N_COAUTHORS_50,
+        COAUTHORS_50_REACHABLE,
     ),
 }
 REGRESSION_TITLE_EXCLUSIONS: tuple[str, ...] = ()

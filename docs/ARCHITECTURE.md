@@ -71,10 +71,13 @@ GeoPackage datasets from `[data]`. It validates the tabular input boundaries,
 optionally restores title/university metadata by researcher ID, then delegates
 to `acib.mobility.inbreeding.analyze_academic_inbreeding`.
 That function invokes stage-local input preparation before classification.
-Results are written to the three explicit mobility output paths as author
-affiliation history, inbreeding proxies, and author articles. The author-articles
-artifact contains one row per mobility author profile and EID, with resolved
-`author_afids` and original `unmapped_id` values joined by semicolons. The
+Results are written to the explicit mobility output paths as author
+affiliation history, inbreeding proxies, and unique processed articles. The
+`author_articles.csv` artifact contains one row per unique Mobility
+author-profile/EID pair retained after affiliation and resolved-author
+filtering. It preserves `selected_author_ids` and article metadata including
+`subtype`, identifying the selected disambiguated IDs whose publications
+contributed to the Mobility profile variables. The
 approved decision is that `professor_author_profiles.csv` must never be written
 to disk, including when professor merging is enabled. The mobility workflow
 remains a standalone command rather than a step in the minimal
