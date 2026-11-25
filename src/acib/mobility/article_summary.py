@@ -186,7 +186,13 @@ def unique_mobility_article_export(
         output_columns.append(ARTICLE_SUBTYPE)
     for row in grouped_rows:
         row.setdefault(ARTICLE_SUBTYPE, pd.NA)
-    return pd.DataFrame.from_records(grouped_rows, columns=output_columns).reset_index(drop=True)
+    result = pd.DataFrame.from_records(grouped_rows, columns=output_columns).reset_index(drop=True)
+    if ARTICLE_AUTHOR_ID_COLUMN in result:
+        author_ids = pd.to_numeric(result[ARTICLE_AUTHOR_ID_COLUMN], errors="raise")
+        if not author_ids.mod(1).eq(0).all():
+            raise ValueError("Author identifiers in the article export must be integral.")
+        result[ARTICLE_AUTHOR_ID_COLUMN] = author_ids.astype("int64")
+    return result
 
 
 def _joined_semicolon_values(values: pd.Series) -> str:

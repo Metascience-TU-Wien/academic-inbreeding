@@ -35,8 +35,10 @@ from acib.constants import (
 from acib.mobility.config import MobilityConfig
 from acib.mobility.constants import (
     AFFILIATION_PREFERRED_NAME,
+    AFFILIATION_PUBLICATION_SUBTYPES,
     ARTICLE_AFFILIATION_ID,
     ARTICLE_AFFILIATION_INDEX,
+    ARTICLE_SUBTYPE,
     AUTHOR_PROFILE_AMBIGUITY_REASON,
     AUTHOR_PROFILE_AMBIGUOUS,
     AUTHOR_PROFILE_ID_SET_KEY,
@@ -189,6 +191,10 @@ def process_input_data(
     resolved_authors = add_mobility_author_profile_ids(resolved_authors)
     affiliations = clean_affiliations(author_affiliations)
     article_authors = articles.loc[articles[ARTICLE_AFFILIATION_ID].notna()].copy()
+    if ARTICLE_SUBTYPE not in article_authors:
+        raise KeyError(f"Mobility article input is missing required column '{ARTICLE_SUBTYPE}'.")
+    subtype = article_authors[ARTICLE_SUBTYPE].astype("string").str.strip().str.casefold()
+    article_authors = article_authors.loc[subtype.isin(AFFILIATION_PUBLICATION_SUBTYPES)].copy()
     article_authors = explode_articles_to_author_affiliations(
         article_authors, affiliations, max_workers=max_workers
     )

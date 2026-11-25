@@ -18,6 +18,7 @@ def test_article_author_schema_preserves_complex_fields_and_extra_metadata() -> 
     frame = pd.DataFrame(
         {
             "eid": ["paper-1"],
+            "subtype": ["ar"],
             "author_ids": ["1001;1002"],
             "author_afids": ["10-20;30"],
             "cover_date": ["2020-01-01"],
@@ -126,6 +127,9 @@ def test_author_articles_schema_requires_eid_and_preserves_article_fields() -> N
         {
             "eid": ["paper-1"],
             "author_ids": [1001],
+            "mobility_author_profile_id": [1001],
+            "selected_author_ids": [[1001]],
+            "subtype": ["ar"],
             "author_afids": ["10;20"],
             "unmapped_id": ["100;200"],
             "doi": ["10/example"],
@@ -141,6 +145,8 @@ def test_author_articles_schema_requires_eid_and_preserves_article_fields() -> N
                 {
                     "eid": ["paper-1"],
                     "author_ids": [1001],
+                    "mobility_author_profile_id": [1001],
+                    "selected_author_ids": [[1001]],
                     "doi": ["10/example"],
                 }
             ),

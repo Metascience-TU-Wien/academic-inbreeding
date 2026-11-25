@@ -1,5 +1,78 @@
 # Migration plan and results
 
+## Regression Research-subtype calculations — Phase 2
+
+- Approved scope: restrict Regression ASJC field/domain shares,
+  `n_coauthors_50`/`coauthors_50_reachable`, and `first_year` to Research
+  subtypes (`ar`, `cp`, `re`, `ch`, `sh`, `bk`, `dp`). Missing, blank, and
+  unlisted subtype values are excluded. Rebuilding requires the `subtype`
+  column; absence raises a clear `KeyError`.
+- The subtype filter is applied only to these analytical calculations.
+  Publication counts, impact/disruption outcomes, Mobility classifications,
+  and other Regression variables continue to use the existing unfiltered
+  records. Coauthor calculations retain their existing distinct-EID
+  denominator, solo-publication inclusion, and pre-impact-filter timing.
+- `first_year` is now derived from each researcher’s earliest Research-subtype
+  publication evidence (cover date, falling back to publication year where the
+  cover date column is absent), rather than Mobility’s unfiltered `first_date`.
+  Therefore an existing configured `min_first_year` cutoff uses this Research
+  year. Researchers without a usable Research publication year have a missing
+  `first_year`; no new cutoff or configuration field is introduced.
+- The shared Mobility subtype constants are reused. No artifact path, schema,
+  producer dependency, or output filename changes. Existing built Regression
+  artifacts reused without rebuilding remain unchanged; there is no stale
+  artifact detection.
+- Phase 4 is not yet verified. The approved tests will cover subtype
+  normalization/exclusion, all three targeted calculations, absent subtype
+  errors, unaffected outcomes, contracts, configured producer execution, and
+  scientific regression comparisons.
+
+### Phase 4 — Regression subtype verification
+
+- Updated existing Regression build fixtures to declare Research subtype
+  evidence; the configured build integration fixture now includes `subtype`.
+  Added `tests/regression/test_subtypes.py` coverage for normalized Research
+  inclusion, Affiliation/unknown/missing exclusion, all three filtered
+  calculations, an absent-column error, no Research observations, the
+  `min_first_year` cutoff, unaffected publication/impact outcomes, and
+  `RegressionInputOutputSchema` validation.
+- `uv run pytest tests/regression/ -q`: **114 passed**, with two existing
+  statsmodels ZINB runtime warnings.
+- Regression dependency/configuration coverage:
+  `uv run pytest tests/regression/ tests/pipeline/test_dependencies.py
+  tests/integration/test_regression_outputs.py
+  tests/integration/test_stage_output_directories.py -q`: **132 passed**
+  before final no-Research warning cleanup; after cleanup the combined
+  Regression/Mobility command below passed.
+- Final focused command:
+  `uv run pytest tests/regression/ tests/pipeline/test_dependencies.py
+  tests/integration/test_regression_outputs.py
+  tests/integration/test_stage_output_directories.py tests/mobility/
+  tests/integration/test_mobility_workflow.py -q`: **210 passed**, six
+  warnings (two existing statsmodels runtime warnings and four existing
+  multiprocessing fork deprecations).
+- A source-versus-target comparison on an all-Research synthetic fixture
+  matched all **57 common researcher-level output columns**, with dtype
+  differences ignored and column order ignored. The subtype-specific expected
+  behavior is verified separately; this is not a full research-dataset
+  comparison.
+- Full `uv run pytest tests/integration/ -q`: **26 passed, 1 failed**. The
+  unrelated statistical-matching workflow fixture omits required
+  `n_coauthors_50`; no statistical-matching files were changed.
+
+## Mobility article export identifier dtype correction
+
+- Fixed `unique_mobility_article_export` to validate that exported
+  `author_ids` are integral and explicitly retain `int64` after record assembly.
+  This addresses a Pandera failure where mixed-row assembly inferred
+  `float64` for values such as `7004210914.0`; it does not change identifier
+  values or scientific calculations.
+- Added a targeted Mobility test using floating-point-form integer input to
+  verify output values and `int64` dtype. The focused test passed. The complete
+  configured in-memory Mobility computation against current input data is
+  running without writing configured production outputs; its result will be
+  recorded after completion.
+
 ## Regression input: coauthor concentration feature — Phases 2 and 4
 
 - Approved feature: add `n_coauthors_50` and `coauthors_50_reachable` to the
@@ -956,8 +1029,8 @@ established by inspecting implementations.
   profile/EID pairs. Its path derives from
   `[mobility.outputs].directory`; it is created only by explicit Mobility
   execution and is not made a regression dependency. Phase 4 tests and
-  source-vs-target verification for this new output remain pending separate
-  approval.
+  source-vs-target verification were subsequently completed after separate
+  approval; see the subtype follow-up verification below.
 - Read-only inspection of current outputs found that the 1894-era rows do not
   belong to the example profile `sc_id=22692`. They are associated with another
   Mobility row (`sc_id=67035`, `author_ids=16543152100`, first/last dates
@@ -967,6 +1040,75 @@ established by inspecting implementations.
   currently accepts those old records because it has no absolute lower-year
   cutoff; excluding them from proxy calculations would be a separate
   data-selection behavior change requiring explicit approval.
+- The user approved subtype-based article selection per analytical variable
+  and explicitly declined any separate year-based treatment of the 1894-era
+  profile. This Mobility-only implementation keeps Affiliation subtypes
+  (`ar`, `cp`, `re`, `ch`, `sh`, `bk`, `dp`, `le`, `ed`, `no`) for affiliation
+  histories, away/mobility years, and inbreeding classification. The Research
+  subset (`ar`, `cp`, `re`, `ch`, `sh`, `bk`, `dp`) supplies academic age,
+  first publication year, co-affiliation share, mean coauthors, publication
+  count, and Mobility's publication ASJC summaries. Missing and unlisted
+  subtypes are excluded from these views; no year cutoff is introduced.
+  `first_date`/`last_date` and inbreeding's internal early-career evidence
+  remain Affiliation-based, while the exported academic-age and first-year
+  measures are Research-based. `author_articles.csv` records Affiliation-view
+  profile/EID pairs and preserves each row's subtype. This is an approved
+  scientific behavior change. Regression calculations
+  (including regression-derived ASJC field shares, coauthor-core measures, and
+  its first-year construction) are explicitly not changed in this Mobility
+  stage and require a separate Regression-stage implementation.
+- Phase 3 implementation checks for this follow-up: `uv run ruff check
+  src/acib/mobility` passed; mypy passed for the 19 Mobility source files with
+  only existing unused-configuration notices; `uv run pre-commit run --files`
+  on the seven changed implementation/documentation files passed all
+  applicable hooks after Black formatting; `git diff --check` passed. No tests
+  were created, modified, or run. No configured Mobility outputs were
+  regenerated, and no commit was created.
+
+#### Phase 4 — approved subtype and Mobility artifact verification
+
+- Added `tests/mobility/test_subtypes.py` to verify case/whitespace-normalized
+  Research and Affiliation views; nullable and unlisted subtype exclusion;
+  research-only academic age, first year, publication count, coauthors,
+  co-affiliation share, and ASJC summaries; and Affiliation-based boundary dates,
+  institution sets, inbreeding classification, affiliation history, and article
+  export. Added a missing-subtype-column error test. Existing Mobility fixtures
+  now explicitly declare their Research subtype.
+- Updated Mobility artifact contract/configuration assertions and the Mobility
+  workflow integration fixture for the configured `author_articles.csv`
+  artifact. Phase 4 uncovered that the workflow still called the legacy
+  author-article exporter, which omitted the approved profile and selected-ID
+  fields. The Mobility producer now calls `unique_mobility_article_export`;
+  the resulting artifact is verified as one row per profile/EID, retaining
+  `selected_author_ids` and `subtype`.
+- `uv run pytest tests/mobility/ -q`: **76 passed**, with four existing
+  multiprocessing `fork()` deprecation warnings.
+  `uv run pytest tests/integration/test_mobility_workflow.py -q`: **2 passed**.
+  Full `uv run pytest tests/integration/ -q`: **26 passed, 1 failed**. The
+  failure is in the unrelated statistical-matching workflow fixture, which
+  omits its required `n_coauthors_50` field; no statistical-matching tests or
+  code were changed.
+- Ran the original Mobility input/professor tests read-only with bytecode and
+  pytest cache writing disabled:
+  `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../name-matching-playground/src uv run
+  pytest -p no:cacheprovider ../name-matching-playground/tests/test_mobility_input.py
+  ../name-matching-playground/tests/test_mobility_professors.py -q`: **38
+  passed**, with 14 existing pandas/multiprocessing warnings. The original
+  repository was not modified.
+- For an all-Research (`ar`) synthetic fixture, source and target summaries
+  matched exactly for academic age, first publication year, publication-history
+  years, publication count, mean coauthors, co-affiliation share, mobility-year
+  counts, inbreeding classification, and ASJC summaries. The mixed-subtype
+  regression fixture verifies the intentionally different expected Research
+  versus Affiliation results. No full research-data Mobility run was performed,
+  and configured outputs were not regenerated.
+- `uv run ruff check src/acib/mobility tests/mobility
+  tests/integration/test_mobility_workflow.py` passed.
+  `uv run --no-project --with mypy mypy --config-file mypy.ini
+  src/acib/mobility tests/mobility tests/integration/test_mobility_workflow.py`
+  passed with no type errors (existing unused-config notices only).
+  `uv run pre-commit run --files` on all changed Python and documentation files
+  passed all applicable hooks. No commit was created.
 - After explicit Phase 4 approval, the existing mobility tests were updated to
   assert the changed output contract. `uv run pytest tests/mobility/`
   passed (60 tests) and `uv run pytest tests/integration/` passed (24 tests).

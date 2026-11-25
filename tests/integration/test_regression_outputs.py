@@ -96,6 +96,7 @@ def write_build_inputs(root: Path) -> None:
             article_rows.append(
                 {
                     "eid": eid,
+                    "subtype": "ar",
                     "author_ids": str(author_index),
                     "author_afids": "",
                     "cover_date": f"{2010 + publication_index}-01-01",

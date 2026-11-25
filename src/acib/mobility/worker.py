@@ -20,6 +20,7 @@ from acib.name_disambiguation.constants import (
     AUTHOR_IDS as ARTICLE_AUTHOR_ID_COLUMN,
 )
 
+from .constants import ARTICLE_SUBTYPE, RESEARCH_PUBLICATION_SUBTYPES
 from .preparation import prepare_author_publications
 from .summary import (
     build_author_affiliation_rows,
@@ -224,6 +225,17 @@ def analyze_author_chunk(
             group=group,
             affiliation_metadata=affiliation_metadata,
         )
+        research_group = group.loc[
+            group[ARTICLE_SUBTYPE]
+            .astype("string")
+            .str.strip()
+            .str.casefold()
+            .isin(RESEARCH_PUBLICATION_SUBTYPES)
+        ].copy()
+        prepared_research_group = prepare_author_publications(
+            group=research_group,
+            affiliation_metadata=affiliation_metadata,
+        )
         if author_match.empty or prepared_group.empty:
             continue
 
@@ -235,6 +247,8 @@ def analyze_author_chunk(
                     author_match=single_author_match,
                     raw_group=group,
                     prepared_group=prepared_group,
+                    research_group=research_group,
+                    prepared_research_group=prepared_research_group,
                     enable_university_affiliation_inbreeding_detection=(
                         enable_university_affiliation_inbreeding_detection
                     ),

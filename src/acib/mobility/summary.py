@@ -42,6 +42,7 @@ from acib.mobility.constants import (
     AUTHOR_PROFILE_ARTICLE_EIDS,
     CITY as CITY_COLUMN,
     COAFFILIATED_PROFESSOR_UNIVERSITIES as COAFFILIATED_PROFESSOR_UNIVERSITIES_COLUMN,
+    COAFFILIATION_PUBLICATION_SHARE,
     COUNTRY as COUNTRY_COLUMN,
     DATE_FIRST,
     DATE_LAST,
@@ -57,6 +58,7 @@ from acib.mobility.constants import (
     FIRST_INST_SET,
     FIRST_PUBLICATION_YEAR,
     FIRST_UNIVERSITY_AFFILIATION_OVERLAP_IDS,
+    HAS_ANY_COAFFILIATION,
     INBREEDING_DETECTION_METHOD,
     INBREEDING_DETECTION_STATUS,
     INBREEDING_MANUAL_REVIEW_REQUIRED,
@@ -74,6 +76,8 @@ from acib.mobility.constants import (
     MOBILITY_RESEARCHER_NAME,
     N_AFFILIATIONS,
     N_COAFFILIATED_PROFESSOR_UNIVERSITIES as N_COAFFILIATED_PROFESSOR_UNIVERSITIES_COLUMN,
+    N_COAFFILIATION_PUBLICATIONS,
+    N_COAFFILIATIONS,
     N_PARENT_INSTITUTIONS,
     N_PUBLICATIONS_IN_EARLY_WINDOW,
     N_ROWS,
@@ -116,6 +120,7 @@ from .classification import (
     first_value,
 )
 from .early_affiliation import (
+    first_publication_year,
     institution_sets,
 )
 from .spells import (
@@ -136,6 +141,8 @@ def build_author_summary_row(
     author_match: pd.DataFrame,
     raw_group: pd.DataFrame,
     prepared_group: pd.DataFrame,
+    research_group: pd.DataFrame,
+    prepared_research_group: pd.DataFrame,
     *,
     enable_university_affiliation_inbreeding_detection: bool = False,
     first_affiliation_publication_count: int = 3,
@@ -147,6 +154,8 @@ def build_author_summary_row(
     min_qualifying_institutions: int = 2,
 ) -> dict[str, Any]:
     first_date, last_date, first_set, last_set, shared_set = institution_sets(group=prepared_group)
+    research_first_date = prepared_research_group[ARTICLE_COVER_DATE_COLUMN].min()
+    research_last_date = prepared_research_group[ARTICLE_COVER_DATE_COLUMN].max()
     inbreeding_detection = _detect_inbreeding_proxy(
         author_match=author_match,
         prepared_group=prepared_group,
@@ -169,6 +178,9 @@ def build_author_summary_row(
         prepared_group=prepared_group,
         home_inst_set=inbreeding_detection.university_affiliation_ids,
         long_stay_threshold_years=2,
+    )
+    research_coaffiliation = detect_publication_mobility_spell(
+        prepared_group=prepared_research_group,
     )
 
     result_dict = {
@@ -230,7 +242,10 @@ def build_author_summary_row(
         ),
         FIRST_DATE: first_date,
         LAST_DATE: last_date,
-        ACADEMIC_AGE_YEARS: academic_age_years(first_date=first_date, last_date=last_date),
+        ACADEMIC_AGE_YEARS: academic_age_years(
+            first_date=research_first_date,
+            last_date=research_last_date,
+        ),
         FIRST_INST_SET: sorted(first_set),
         LAST_INST_SET: sorted(last_set),
         SHARED_INST_SET: sorted(shared_set),
@@ -257,7 +272,7 @@ def build_author_summary_row(
         ),
         EARLY_AFFILIATION_METHOD: inbreeding_detection.early_affiliation_method,
         FIRST_AFFILIATION_YEAR_COUNT: inbreeding_detection.first_affiliation_year_count,
-        FIRST_PUBLICATION_YEAR: inbreeding_detection.first_publication_year,
+        FIRST_PUBLICATION_YEAR: first_publication_year(research_group),
         EARLY_WINDOW_END_YEAR: inbreeding_detection.early_window_end_year,
         N_PUBLICATIONS_IN_EARLY_WINDOW: inbreeding_detection.n_publications_in_early_window,
         PUBLICATION_HISTORY_YEARS: inbreeding_detection.publication_history_years,
@@ -267,13 +282,13 @@ def build_author_summary_row(
         ),
         TARGET_IN_EARLY_WINDOW: inbreeding_detection.target_in_early_window,
         AUTHOR_PROFILE_ARTICLE_EIDS: author_article_eids(raw_group),
-        N_UNIQUE: unique_publication_count(frame=raw_group),
-        **coauthor_summary(frame=raw_group),
+        N_UNIQUE: unique_publication_count(frame=research_group),
+        **coauthor_summary(frame=research_group),
         PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS_COLUMN: article_general_asjc_subject_areas(
-            frame=raw_group
+            frame=research_group
         ),
         PUBLICATION_ASJC_COUNTS_COLUMN: (
-            article_general_asjc_subject_area_publication_counts(frame=raw_group)
+            article_general_asjc_subject_area_publication_counts(frame=research_group)
         ),
         N_ROWS: len(prepared_group),
         N_AFFILIATIONS: prepared_group[ARTICLE_AFFILIATION_ID_COLUMN].nunique(),
@@ -301,6 +316,17 @@ def build_author_summary_row(
         ARTICLE_E_ISSN_COLUMN: unique_values(frame=raw_group, column=ARTICLE_E_ISSN_COLUMN),
     }
     result_dict.update(return_mobility)
+    result_dict.update(
+        {
+            key: research_coaffiliation[key]
+            for key in (
+                HAS_ANY_COAFFILIATION,
+                N_COAFFILIATION_PUBLICATIONS,
+                N_COAFFILIATIONS,
+                COAFFILIATION_PUBLICATION_SHARE,
+            )
+        }
+    )
     return result_dict
 
 

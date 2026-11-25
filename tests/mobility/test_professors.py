@@ -159,12 +159,14 @@ def test_university_detection_uses_merged_professor_university_list() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60018163,
                 "cover_date": "2010-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "last",
                 "author_ids": 1001,
                 "author_afids": 60018163,

@@ -21,6 +21,7 @@ def _articles(author_lists: list[str]) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "eid": [f"p{index}" for index in range(1, len(author_lists) + 1)],
+            "subtype": ["ar"] * len(author_lists),
             "author_ids": [f"prof;{authors}" if authors else "prof" for authors in author_lists],
         }
     )

@@ -76,6 +76,7 @@ def test_build_regression_input_aggregates_outcomes_and_subject_counts() -> None
     articles = pd.DataFrame(
         {
             "eid": ["e1", "e2", "e1", "e4"],
+            "subtype": ["ar"] * 4,
             "pubyear": [2000, 2001, 2000, 2024],
             "author_ids": ["a1"] * 4,
             "leiden_p_top_1": [0.0, 1.0, 0.0, np.nan],
@@ -115,6 +116,7 @@ def test_build_regression_input_preserves_distinct_researcher_ids_per_cluster() 
     articles = pd.DataFrame(
         {
             "eid": ["e1"],
+            "subtype": ["ar"],
             "author_ids": ["a1"],
             "pp_top_10": [1.0],
             "hazen_perc_med": [90.0],
@@ -153,6 +155,8 @@ def test_build_input_applies_inclusive_first_year_cutoff() -> None:
     articles = pd.DataFrame(
         {
             "eid": ["old", "new"],
+            "subtype": ["ar", "ar"],
+            "cover_date": ["1995-01-01", "1996-01-01"],
             "author_ids": ["a", "b"],
             "pp_top_10": [1.0, 0.0],
             "hazen_perc_med": [90.0, 50.0],
@@ -168,6 +172,7 @@ def test_build_input_drops_rows_without_impact_values() -> None:
     articles = pd.DataFrame(
         {
             "eid": ["matched", "unmatched"],
+            "subtype": ["ar", "ar"],
             "author_ids": ["a1", "a1"],
             "hazen_perc_med": [80.0, np.nan],
             "pp_top_10": [1.0, np.nan],
@@ -230,6 +235,7 @@ def test_field_shares_use_article_impact_class_names() -> None:
     articles = pd.DataFrame(
         {
             "eid": ["e1", "e2"],
+            "subtype": ["ar", "ar"],
             "author_ids": ["a1", "a1"],
             "hazen_perc_med": [70.0, 80.0],
             "pp_top_10": [1.0, 0.0],

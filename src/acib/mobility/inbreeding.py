@@ -139,6 +139,7 @@ from .article_summary import (  # noqa: F401
     author_article_eids,
     author_article_export,
     coauthor_summary,
+    unique_mobility_article_export,
 )
 from .classification import (  # noqa: F401
     academic_age_years,
@@ -267,7 +268,10 @@ def analyze_academic_inbreeding(
     return InbreedingResult(
         author_affiliations=affiliation_history,
         author_summary=author_summary,
-        author_articles=author_article_export(article_author_df),
+        author_articles=unique_mobility_article_export(
+            article_author_df,
+            author_summary,
+        ),
     )
 
 

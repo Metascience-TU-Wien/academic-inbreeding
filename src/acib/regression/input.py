@@ -39,6 +39,7 @@ from acib.constants import (
 )
 from acib.mobility.constants import (
     ARTICLE_COVER_DATE as COVER_DATE,
+    ARTICLE_SUBTYPE,
     COAFFILIATION_PUBLICATION_SHARE,
     FIRST_DATE,
     IS_INBREEDING_PROXY,
@@ -47,6 +48,7 @@ from acib.mobility.constants import (
     PERSON_TITLE_RAW,
     PUBLICATION_GENERAL_ASJC_SUBJECT_AREA_PUBLICATION_COUNTS as ARTICLE_GENERAL_ASJC_COUNTS,
     PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS as ARTICLE_ASJC_FIELD_COLUMN,
+    RESEARCH_PUBLICATION_SUBTYPES,
 )
 from acib.mobility.inbreeding import (
     article_general_asjc_subject_area_publication_counts,
@@ -66,6 +68,8 @@ from acib.regression.constants import (
     COAUTHORS_50_REACHABLE,
     DI1,
     DI5,
+    DOMAIN_SHARE_COLUMNS,
+    FIELD_SHARE_COLUMNS,
     FRACTIONAL_TOP_COLUMNS,
     IMPACT_ASJC_FIELD_COLUMN,
     IMPACT_PUBLICATION_YEAR_RANGE,
@@ -78,6 +82,7 @@ from acib.regression.constants import (
 )
 from acib.regression.fields import (
     FieldShareResult,
+    field_share_diagnostics,
     impact_asjc_subject_area,
     professor_field_shares,
 )
@@ -216,8 +221,11 @@ def build_regression_inputs(
         article_impacts=article_impacts,
         disruption_indicators=disruption_indicators,
     )
+    if ARTICLE_SUBTYPE not in articles.columns:
+        raise KeyError(f"Regression article input is missing required column '{ARTICLE_SUBTYPE}'.")
+    research_articles = research_subtype_articles(articles)
     author_summary = filter_regression_authors(
-        authors=prepare_author_summary(authors),
+        authors=prepare_author_summary(authors, research_articles=research_articles),
         min_publications=min_publications,
         min_first_year=min_first_year,
         professor_title_pattern=professor_title_pattern,
@@ -226,11 +234,26 @@ def build_regression_inputs(
         author_articles=articles, authors=author_summary
     )
     group = regression_grouping_column(professor_articles)
-    coauthor_concentration = coauthor_concentration_by_professor(professor_articles)
-    shares = professor_field_shares(
-        professor_articles,
-        group_column=group,
-        field_column=regression_field_share_source_column(professor_articles),
+    research_professor_articles = research_subtype_articles(professor_articles)
+    if research_professor_articles.empty:
+        researcher_ids = professor_articles[group].drop_duplicates().tolist()
+        coauthor_concentration = pd.DataFrame(
+            {
+                group: researcher_ids,
+                N_COAUTHORS_50: np.zeros(len(researcher_ids), dtype=int),
+                COAUTHORS_50_REACHABLE: np.zeros(len(researcher_ids), dtype=int),
+            }
+        )
+    else:
+        coauthor_concentration = coauthor_concentration_by_professor(research_professor_articles)
+    shares = (
+        empty_research_field_shares(professor_articles, group)
+        if research_professor_articles.empty
+        else professor_field_shares(
+            research_professor_articles,
+            group_column=group,
+            field_column=regression_field_share_source_column(professor_articles),
+        )
     )
     regression = aggregate_regression_input(filter_regression_article_impacts(professor_articles))
     regression = regression.merge(coauthor_concentration, on=group, how="left")
@@ -429,10 +452,16 @@ def slugify_subject_category(category: str) -> str:
     return normalized or "unknown"
 
 
-def prepare_author_summary(authors: pd.DataFrame) -> pd.DataFrame:
+def prepare_author_summary(
+    authors: pd.DataFrame,
+    *,
+    research_articles: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """Prepare researcher summaries and derive career and subject-area features.
 
     :param authors: Raw researcher summary records.
+    :param research_articles: Optional Research-subtype publication evidence used for
+        ``first_year``.
     :return: Normalized records with derived regression input columns.
     """
     result = authors.copy()
@@ -464,10 +493,16 @@ def prepare_author_summary(authors: pd.DataFrame) -> pd.DataFrame:
         result[[PRIMARY_FIELD, PRIMARY_FIELD_SHARE]] = (
             result[ARTICLE_GENERAL_ASJC_COUNTS].map(primary_asjc_field).apply(pd.Series)
         )
-    result[FIRST_YEAR] = pd.to_datetime(result[FIRST_DATE], errors="coerce").dt.year
+    mobility_first_year = pd.to_datetime(result[FIRST_DATE], errors="coerce").dt.year
+    result[FIRST_YEAR] = mobility_first_year
+    if research_articles is not None:
+        result[FIRST_YEAR] = research_first_years(
+            research_articles=research_articles,
+            authors=result,
+        ).reindex(result.index)
     if {N_UNIQUE, LAST_DATE}.issubset(result.columns):
         last_year = pd.to_datetime(result[LAST_DATE], errors="coerce").dt.year
-        career_span = last_year - result[FIRST_YEAR] + 1
+        career_span = last_year - mobility_first_year + 1
         result[PUBLIC_PROD] = pd.to_numeric(result[N_UNIQUE], errors="coerce").div(
             career_span.where(career_span.gt(0))
         )
@@ -477,6 +512,89 @@ def prepare_author_summary(authors: pd.DataFrame) -> pd.DataFrame:
         result.get("n_coaffiliation_publications"), result.get(N_UNIQUE)
     )
     return add_subject_publication_count_columns(result)
+
+
+def research_subtype_articles(articles: pd.DataFrame) -> pd.DataFrame:
+    """Select publications assigned to the approved Research subtype groups.
+
+    :param articles: Publication-author records with a subtype field.
+    :return: Research-subtype rows in their original order.
+    :raises KeyError: If the subtype field is absent.
+    """
+    if ARTICLE_SUBTYPE not in articles.columns:
+        raise KeyError(f"Regression article input is missing required column '{ARTICLE_SUBTYPE}'.")
+    subtype = articles[ARTICLE_SUBTYPE].astype("string").str.strip().str.casefold()
+    return articles.loc[subtype.isin(RESEARCH_PUBLICATION_SUBTYPES)].copy()
+
+
+def empty_research_field_shares(
+    professor_articles: pd.DataFrame, group_column: str
+) -> FieldShareResult:
+    """Represent researchers with no Research publications using zero field shares.
+
+    :param professor_articles: Unfiltered professor-publication rows.
+    :param group_column: Researcher identifier column.
+    :return: Empty publication contributions and zero-valued field-share rows.
+    """
+    shares = pd.DataFrame(
+        {
+            group_column: professor_articles[group_column].drop_duplicates().tolist(),
+            **{column: 0.0 for column in (*FIELD_SHARE_COLUMNS, *DOMAIN_SHARE_COLUMNS)},
+            "effective_n_fields": np.nan,
+        }
+    )
+    contributions = pd.DataFrame(
+        columns=[
+            group_column,
+            EID,
+            "field_code",
+            "field",
+            "field_share_column",
+            "domain",
+            "domain_share_column",
+            "field_weight",
+            "n_publication_fields",
+            "is_unclassified",
+        ]
+    )
+    diagnostics = field_share_diagnostics(
+        shares=shares,
+        contributions=contributions,
+        group_column=group_column,
+        publication_column=EID,
+    )
+    return FieldShareResult(shares, contributions, diagnostics)
+
+
+def research_first_years(*, research_articles: pd.DataFrame, authors: pd.DataFrame) -> pd.Series:
+    """Derive each researcher’s first year from Research-subtype article evidence.
+
+    :param research_articles: Research-subtype publication-author rows.
+    :param authors: Prepared researcher records.
+    :return: First Research publication year aligned to the researcher index.
+    """
+    result = pd.Series(np.nan, index=authors.index, dtype="float64")
+    if research_articles.empty or AUTHOR_IDS not in research_articles.columns:
+        return result
+    lookup = author_merge_frame(authors)
+    grouping_column = regression_grouping_column(lookup)
+    date_column = COVER_DATE if COVER_DATE in research_articles else PUBYEAR
+    if date_column not in research_articles:
+        return result
+    publication_year = (
+        pd.to_datetime(research_articles[date_column], errors="coerce").dt.year
+        if date_column == COVER_DATE
+        else pd.to_numeric(research_articles[date_column], errors="coerce")
+    )
+    evidence = research_articles[[AUTHOR_IDS]].copy()
+    evidence[FIRST_YEAR] = publication_year
+    evidence = evidence.merge(
+        lookup[[AUTHOR_IDS, grouping_column]].drop_duplicates(),
+        on=AUTHOR_IDS,
+        how="inner",
+    )
+    first_year_by_author = evidence.groupby(grouping_column)[FIRST_YEAR].min()
+    return authors[grouping_column].map(first_year_by_author).astype("float64")
 
 
 def filter_regression_authors(

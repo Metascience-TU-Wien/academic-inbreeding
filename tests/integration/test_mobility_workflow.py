@@ -64,6 +64,7 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     articles = pd.DataFrame(
         {
             "eid": ["paper-1", "paper-2"],
+            "subtype": ["ar", "cp"],
             "author_ids": ["1001", "1001"],
             "author_afids": ["60025988", "60025988"],
             "cover_date": ["2010-01-01", "2020-01-01"],
@@ -122,11 +123,11 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     assert all(path.is_file() for path in outputs.all_paths())
     assert not (output_dir / "professor_author_profiles.csv").exists()
     assert not (output_dir / "author_affiliations_unique.csv").exists()
-    assert not (output_dir / "author_articles.csv").exists()
     for frame, path in zip(
         (
             result.author_affiliations,
             result.author_summary,
+            result.author_articles,
         ),
         outputs.all_paths(),
         strict=True,
