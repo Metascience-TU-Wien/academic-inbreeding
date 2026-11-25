@@ -15,6 +15,7 @@ from acib.mobility.constants import (
     ARTICLE_COVER_DATE as ARTICLE_COVER_DATE_COLUMN,
     ARTICLE_SUBTYPE,
     MEAN_COAUTHORS_PER_PUBLICATION,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
     MOBILITY_AUTHOR_PROFILE_ID,
     PUBLICATION_AUTHOR_COUNT as PUBLICATION_AUTHOR_COUNT_COLUMN,
     PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS as PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS_COLUMN,
@@ -266,7 +267,7 @@ def _joined_unique_ids(values: pd.Series, *, split_delimited_values: bool = Fals
 
 
 def coauthor_summary(frame: pd.DataFrame) -> dict[str, Any]:
-    """Summarize total and mean coauthors across distinct publications.
+    """Summarize total, mean, and median coauthors across distinct publications.
 
     :param frame: Article-author rows with publication author counts.
     :return: Summary fields, containing missing markers when unavailable.
@@ -274,6 +275,7 @@ def coauthor_summary(frame: pd.DataFrame) -> dict[str, Any]:
     empty = {
         TOTAL_COAUTHORS_ACROSS_PUBLICATIONS: pd.NA,
         MEAN_COAUTHORS_PER_PUBLICATION: pd.NA,
+        MEDIAN_COAUTHORS_PER_PUBLICATION: pd.NA,
     }
     required_columns = {EID_COLUMN, PUBLICATION_AUTHOR_COUNT_COLUMN}
     if not required_columns.issubset(frame.columns):
@@ -296,6 +298,7 @@ def coauthor_summary(frame: pd.DataFrame) -> dict[str, Any]:
     return {
         TOTAL_COAUTHORS_ACROSS_PUBLICATIONS: total_coauthors,
         MEAN_COAUTHORS_PER_PUBLICATION: total_coauthors / publication_count,
+        MEDIAN_COAUTHORS_PER_PUBLICATION: float(coauthors.median()),
     }
 
 

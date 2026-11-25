@@ -120,6 +120,10 @@ The default specifications are source-defined M1–M10. Optional custom model
 terms can replace them; field-share markers expand using available fields and
 an omitted reference category. Formula encoding and reference categories follow
 the implemented statsmodels/Patsy specifications.
+The default M6–M10 specifications use `median_coauthors_per_publication`.
+Regression retains `mean_coauthors_per_publication` in its input for
+compatibility and descriptive reporting. Custom model specifications that
+should use the median must name `median_coauthors_per_publication` explicitly.
 
 ### Outcomes and estimators
 

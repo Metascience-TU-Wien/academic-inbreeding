@@ -27,7 +27,11 @@ from acib.constants import (
     RESEARCHER_ID,
     TITLE,
 )
-from acib.mobility.constants import FIRST_DATE, IS_INBREEDING_PROXY
+from acib.mobility.constants import (
+    FIRST_DATE,
+    IS_INBREEDING_PROXY,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+)
 from acib.mobility.schemas import MobilityAuthorInbreedingOutputSchema
 from acib.name_disambiguation.constants import AUTHOR_IDS
 from acib.regression.constants import (
@@ -110,6 +114,10 @@ class RegressionMobilityAuthorInputSchema(MobilityAuthorInbreedingOutputSchema):
     sc_id: Series[Any] = pa.Field(alias=RESEARCHER_ID, nullable=False)
     is_inbreeding_proxy: Series[Any] = pa.Field(alias=IS_INBREEDING_PROXY, nullable=True)
     first_date: Series[Any] = pa.Field(alias=FIRST_DATE, nullable=True)
+    median_coauthors_per_publication: Series[Any] = pa.Field(
+        alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
+        nullable=True,
+    )
 
 
 class RegressionInputOutputSchema(pa.DataFrameModel):
@@ -123,6 +131,10 @@ class RegressionInputOutputSchema(pa.DataFrameModel):
     first_year: Series[Any] | None = pa.Field(alias=FIRST_YEAR, nullable=True)
     n_coauthors_50: Series[int] = pa.Field(alias=N_COAUTHORS_50, nullable=False)
     coauthors_50_reachable: Series[int] = pa.Field(alias=COAUTHORS_50_REACHABLE, nullable=False)
+    median_coauthors_per_publication: Series[Any] = pa.Field(
+        alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
+        nullable=True,
+    )
 
     @pa.check(COAUTHORS_50_REACHABLE)
     @classmethod

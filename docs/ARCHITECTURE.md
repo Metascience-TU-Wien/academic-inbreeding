@@ -81,6 +81,9 @@ filtering. It preserves `selected_author_ids` and article metadata including
 and derives Research subtype groups (`ar`, `cp`, `re`, `ch`, `sh`, `bk`, `dp`)
 for research-derived profile variables. Missing or other subtype values are
 excluded from Mobility calculations and this artifact. The
+Mobility author-proxy artifact also contains both the existing mean and the
+median number of coauthors per Research publication; Regression uses the median
+as a separate predictor while retaining the mean field. The
 approved decision is that `professor_author_profiles.csv` must never be written
 to disk, including when professor merging is enabled. The mobility workflow
 remains a standalone command rather than a step in the minimal

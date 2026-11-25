@@ -1,5 +1,41 @@
 # Migration plan and results
 
+## Mobility median coauthors summary — Phase 2
+
+- Approved additive feature: calculate `median_coauthors_per_publication`
+  alongside the existing total and mean in Mobility's author summary. Both
+  statistics use the same Research-subtype publication rows, unique EIDs, and
+  valid publication author counts; per-publication coauthors remain
+  `max(unique publication authors - 1, 0)`. Solo publications contribute zero.
+- The existing `mean_coauthors_per_publication` and all other Mobility values
+  are unchanged. The new nullable field is added to the Mobility author-proxy
+  artifact contract; no filenames, paths, configuration, or dependencies
+  change. Regression will consume the new field in its separately gated stage
+  change.
+- This is an approved additive scientific variable. The code change does not
+  alter the existing mean or other Mobility calculations.
+- Phase 4 verification confirmed the Research-only median, unchanged mean, and
+  persisted proxy contract. Regression's separately approved follow-up consumes
+  this field; its code and tests are recorded in the Regression median section
+  below.
+
+### Phase 4 — Mobility median coauthors verification
+
+- Added tests for the median on distinct EIDs, including solo publications,
+  duplicated EIDs, missing EIDs, and invalid author counts. The subtype workflow
+  fixture verifies the new median uses Research publications only. The
+  configured Mobility workflow verifies the new author-proxy field is
+  schema-valid and persisted, while the existing mean remains unchanged.
+- `uv run pytest tests/mobility/ -q`: **79 passed**, with four existing
+  multiprocessing `fork()` deprecation warnings.
+- `uv run pytest tests/integration/test_mobility_workflow.py -q`: **2 passed**.
+- Ran the original Mobility mean test read-only with bytecode and pytest-cache
+  writes disabled: **1 passed**. The corresponding target test also passed.
+  Both assert the original mean value; the new median is separately covered by
+  the target tests because the original implementation has no median field.
+- Ruff, mypy, applicable pre-commit hooks, and `git diff --check` passed. No
+  configured research outputs were regenerated, and no commit was created.
+
 ## Regression Research-subtype calculations — Phase 2
 
 - Approved scope: restrict Regression ASJC field/domain shares,
@@ -26,6 +62,53 @@
   normalization/exclusion, all three targeted calculations, absent subtype
   errors, unaffected outcomes, contracts, configured producer execution, and
   scientific regression comparisons.
+
+## Regression median coauthors predictor — Phase 2
+
+- Approved behavior change: add `median_coauthors_per_publication` to the
+  Regression input using the same field produced by Mobility, retain
+  `mean_coauthors_per_publication`, and replace the mean predictor with the
+  median in every default model specification that previously used the mean
+  (M6–M10, including the M9 reference/robustness forms). M1–M5 are unchanged.
+- Mobility's proxy schema permits the additive field for compatibility, while
+  `RegressionMobilityAuthorInputSchema` and `RegressionInputOutputSchema`
+  require its column and allow its value to be null. Thus a pre-median Mobility
+  artifact fails clearly at Regression input validation. There is no freshness
+  detection or automatic execution for an existing artifact; users must
+  explicitly rerun Mobility, then rebuild Regression input. Existing
+  Regression input reused without rebuilding also fails its updated contract.
+- The Regression input retains both mean and median. Descriptive reports show
+  both; model coefficient labels identify the median. Custom model specs are
+  not rewritten automatically and must name `median_coauthors_per_publication`
+  to use the new predictor. No TOML keys, canonical paths, output filenames, or
+  upstream/downstream dependencies change. Statistical-matching behavior is
+  unchanged.
+- Phase 4 verification covered default model terms, the generated Regression
+  input's preservation of both Mobility statistics, required-field validation,
+  descriptive/model labels, and configured workflows that rebuild or reuse
+  Regression input.
+
+### Phase 4 — Regression median predictor verification
+
+- `uv run pytest tests/regression/ -q`: **115 passed**. This includes the
+  Regression model, plots, schema, subtype, coauthor, and workflow tests.
+- `uv run pytest tests/integration/ -q`: **26 passed, 1 failed**. The unrelated
+  Statistical Matching workflow fixture
+  `test_workflow_runs_from_toml_without_regression_upstream_execution` lacks
+  the already-required `n_coauthors_50` column; failure occurs on that schema
+  requirement before the median field is involved. The Regression integration
+  workflow tests were included and passed.
+- The Regression input tests confirm the generated artifact carries through
+  distinct mean and median values. Default M1–M5 remain without either
+  coauthor-summary term; M6–M10 and both M9 robustness specifications use the
+  median. Missing median columns fail the Regression input artifact contract.
+  Existing-mean value calculations and statistical estimators are otherwise
+  unchanged. The predictor substitution is an approved intentional scientific
+  change, so equivalence to original mean-based model coefficients is not
+  expected; Phase 4 verifies the specified new term and associated contracts.
+- Ruff and mypy passed for Regression source, Regression tests, and the
+  Regression integration test file. Pre-commit and `git diff --check` results
+  are recorded below after final checks.
 
 ### Phase 4 — Regression subtype verification
 

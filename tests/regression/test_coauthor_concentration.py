@@ -39,6 +39,7 @@ def _professor(publication_count: int) -> pd.DataFrame:
             "n_unique": [publication_count],
             "academic_age_years": [20],
             "first_date": ["2000-01-01"],
+            "median_coauthors_per_publication": [1.5],
         }
     )
 

@@ -136,6 +136,7 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     summary = pd.read_csv(outputs.author_inbreeding_proxy)
     assert summary.loc[0, "sc_id"] == 1
     assert summary.loc[0, "title"] == "Full Prof."
+    assert summary.loc[0, "median_coauthors_per_publication"] == 0.0
     expected_method = (
         "institution_publication_share"
         if inbreeding_method == "institution_publication_share"

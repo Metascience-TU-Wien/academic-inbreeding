@@ -47,6 +47,7 @@ def regression_frame() -> pd.DataFrame:
             "title": title_values[np.arange(count) % len(title_values)],
             "coaffiliation_publication_share": (np.arange(count) % 10) / 10,
             "mean_coauthors_per_publication": 1 + (np.arange(count) % 9) / 3,
+            "median_coauthors_per_publication": 0.5 + (np.arange(count) % 9) / 3,
             "n_away_years_domestic": np.arange(count) % 6,
             "n_away_years_abroad": np.arange(count) % 8,
             "first_year": 1980 + np.arange(count) % 40,
@@ -86,6 +87,7 @@ def write_build_inputs(root: Path) -> None:
             "n_unique": [4] * 6,
             "academic_age_years": [8, 10, 12, 14, 16, 18],
             "first_date": [f"{year}-01-01" for year in range(2000, 2006)],
+            "median_coauthors_per_publication": [1.0, 2.0, 3.0, 1.5, 2.5, 3.5],
         }
     )
     article_rows = []
@@ -143,6 +145,7 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
             "academic_age": [10, 11, 12, 13, 14, 15],
             "n_coauthors_50": [2] * 6,
             "coauthors_50_reachable": [1] * 6,
+            "median_coauthors_per_publication": [1.0] * 6,
         }
     ).to_csv(config.outputs.regression_input, index=False)
 
@@ -329,6 +332,7 @@ def test_workflow_prints_summaries_before_writing_outputs(
             "academic_age": np.arange(10, 16),
             "n_coauthors_50": [2] * 6,
             "coauthors_50_reachable": [1] * 6,
+            "median_coauthors_per_publication": [1.0] * 6,
         }
     ).to_csv(config.outputs.regression_input, index=False)
     config = replace(config, print_model_summaries=True)

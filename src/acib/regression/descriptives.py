@@ -21,6 +21,10 @@ from acib.constants import (
     PP_TOP_5,
     PP_TOP_10,
 )
+from acib.mobility.constants import (
+    MEAN_COAUTHORS_PER_PUBLICATION,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+)
 from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
     IMPACT_PUBLICATION_YEAR_RANGE,
@@ -67,7 +71,14 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
         1,
     ),
     ContinuousVariable(
-        "mean_coauthors_per_publication", "Mean coauthors per publication [-]", digits=1
+        MEAN_COAUTHORS_PER_PUBLICATION,
+        "Mean coauthors per publication [-]",
+        digits=1,
+    ),
+    ContinuousVariable(
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        "Median coauthors per publication [-]",
+        digits=1,
     ),
     ContinuousVariable(
         "n_away_years_domestic", "Domestic mobility [years]", digits=0, mean_sd_digits=1

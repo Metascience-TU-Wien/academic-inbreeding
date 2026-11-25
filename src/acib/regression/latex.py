@@ -25,6 +25,7 @@ from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
     ABSOLUTE_TOP_PERCENTILE_OUTCOMES,
     COAUTHORS_50_REACHABLE,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_COAUTHORS_50,
     OUTCOME_DISPLAY_LABELS,
 )
@@ -223,9 +224,9 @@ def performance_latex_table(
     lines.append("")
     lines.append(
         coefficient_row(
-            "Mean coauthors",
+            "Median coauthors",
             columns,
-            term_name="mean_coauthors_per_publication",
+            term_name=MEDIAN_COAUTHORS_PER_PUBLICATION,
         )
     )
     lines.append("")
@@ -616,7 +617,9 @@ def absolute_top_percentile_latex_table(
                 term_name="coaffiliation_publication_share",
             ),
             "",
-            coefficient_row("Mean coauthors", columns, term_name="mean_coauthors_per_publication"),
+            coefficient_row(
+                "Median coauthors", columns, term_name=MEDIAN_COAUTHORS_PER_PUBLICATION
+            ),
             "",
             coefficient_row(
                 r"Co-author core size (>50\%)",
@@ -2291,9 +2294,9 @@ def model_comparison_latex_table(
     )
     append_comparison_coefficient_rows(
         lines,
-        "Mean coauthors per publication",
+        "Median coauthors per publication",
         columns,
-        term_name="mean_coauthors_per_publication",
+        term_name=MEDIAN_COAUTHORS_PER_PUBLICATION,
     )
     append_comparison_coefficient_rows(
         lines,

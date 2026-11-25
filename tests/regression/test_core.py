@@ -437,7 +437,7 @@ def test_required_formula_columns_include_categorical_and_squared_terms() -> Non
         "academic_age",
         "coaffiliation_publication_share",
         "is_inbred",
-        "mean_coauthors_per_publication",
+        "median_coauthors_per_publication",
         "n_away_years_abroad",
         "n_away_years_domestic",
         "pp_top_10",
@@ -459,6 +459,18 @@ def test_default_model_specs_match_source_order_and_terms() -> None:
     assert FIELD_SHARE_TERMS in specs[9].terms
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m8"]
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m9"]
+    median_term = "median_coauthors_per_publication"
+    assert all(
+        "mean_coauthors_per_publication" not in PAPER_REGRESSION_MODEL_TERMS[model_id]
+        for model_id in ("m1", "m2", "m3", "m4", "m5")
+    )
+    assert all(
+        median_term in PAPER_REGRESSION_MODEL_TERMS[model_id]
+        for model_id in ("m6", "m7", "m8", "m9", "m10")
+    )
+    assert median_term in MODEL9_REFERENCE_TERMS
+    assert median_term in MODEL9_LOG_ROBUSTNESS_TERMS
+    assert "mean_coauthors_per_publication" not in MODEL9_REFERENCE_TERMS
 
 
 def test_regression_suite_excludes_configured_titles() -> None:
@@ -1408,6 +1420,7 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
             "is_inbred": [False, True, True],
             "coaffiliation_publication_share": [0.0, np.nan, 0.2],
             "mean_coauthors_per_publication": [2.0, 4.0, 6.0],
+            "median_coauthors_per_publication": [1.0, 3.0, 5.0],
             "n_away_years_domestic": [0, 1, 2],
             "n_away_years_abroad": [0, 0, 3],
             "first_year": [2000, 2005, 2010],
@@ -1532,6 +1545,7 @@ def test_model9_latex_table_preserves_full_professor_and_field_reference_asserti
             ],
             "coaffiliation_publication_share": np.linspace(0, 1, count),
             "mean_coauthors_per_publication": np.linspace(1, 5, count),
+            "median_coauthors_per_publication": np.linspace(0, 4, count),
             "n_away_years_domestic": [i % 5 for i in range(count)],
             "n_away_years_abroad": [i % 7 for i in range(count)],
             "first_year": np.arange(1980, 1980 + count),
@@ -1788,6 +1802,7 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
             ],
             "coaffiliation_publication_share": np.linspace(0, 0.8, count),
             "mean_coauthors_per_publication": 1 + (np.arange(count) % 11) / 2,
+            "median_coauthors_per_publication": (np.arange(count) % 11) / 2,
             "n_away_years": np.arange(count) % 12,
             "n_away_years_domestic": np.arange(count) % 6,
             "n_away_years_abroad": np.arange(count) * 2 % 9,

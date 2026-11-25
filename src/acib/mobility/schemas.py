@@ -32,6 +32,7 @@ from acib.mobility.constants import (
     CITY,
     COUNTRY,
     IS_INBREEDING_PROXY,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
     MOBILITY_AUTHOR_PROFILE_ID,
     UNMAPPED_AFFILIATION_ID,
 )
@@ -110,6 +111,10 @@ class MobilityAuthorInbreedingOutputSchema(pa.DataFrameModel):
 
     author_ids: Series[int] = pa.Field(alias=AUTHOR_IDS, nullable=False)
     is_inbreeding_proxy: Series[Any] | None = pa.Field(alias=IS_INBREEDING_PROXY, nullable=True)
+    median_coauthors_per_publication: Series[Any] | None = pa.Field(
+        alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
+        nullable=True,
+    )
 
     @pa.check(IS_INBREEDING_PROXY)
     @classmethod

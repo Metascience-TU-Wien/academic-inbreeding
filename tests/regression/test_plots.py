@@ -74,6 +74,7 @@ def regression_frame() -> pd.DataFrame:
                 "title": titles[index % len(titles)],
                 "coaffiliation_publication_share": index % 5 / 10,
                 "mean_coauthors_per_publication": 2 + index % 7 / 3,
+                "median_coauthors_per_publication": 1 + index % 7 / 3,
                 "med_share": (index % 4) / 4,
                 "eng_share": 1 - (index % 4) / 4,
                 "first_year": year,
