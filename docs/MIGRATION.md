@@ -1,5 +1,155 @@
 # Migration plan and results
 
+## P4 compound given-name recall — Phase 2
+
+- Approved P4-only behavior improvement: keep the full-given-name safeguard
+  and required surname compatibility, while recognizing controlled initial-plus-
+  token joins, explicitly documented given-name variants, and one-edit spelling
+  variations for full tokens of at least four characters with the same initial.
+- P4 variants are kept separate from `given_name_compatible()` and its existing
+  opt-in alias semantics. They are applied only by `compound_match()`, the P4
+  compound matcher. A variant match still requires compatible surnames; initials
+  alone cannot satisfy the full-name safeguard. No researcher or author IDs,
+  priority rules, P0–P3 matchers, or public function signatures change.
+- `_GIVEN_NAME_ALIASES` and fused-name expansion are conditional on
+  `enable_given_name_aliases`; `_P4_GIVEN_NAME_VARIANTS` is currently an
+  unconditional P4-only rule. In the standard pipeline configuration, the flag
+  defaults to `true`.
+- Generic one-edit tolerance now excludes a final-character insertion,
+  deletion, or substitution. Explicit P4 variants and configured aliases are
+  checked separately and are not subject to that positional restriction. The
+  P4 variant lookup checks both dictionary directions, so a documented
+  relationship remains symmetric even if represented by a single mapping.
+- The explicit P4 variant list currently covers Chris/Christopher,
+  Dieter/Dietrich, Ellen/Eleonora, Hans/Johann, and Emeric/Emery. Token joining
+  is limited to an initial followed by a full token. Spelling tolerance is
+  limited to one insertion, deletion, or substitution, a minimum token length
+  of four, and a matching first character; it is not a general fuzzy threshold.
+- Phase 4 added anonymized, symmetric compound-name cases for all approved
+  positive and protected-negative patterns, plus a check that shared
+  `given_name_compatible()` behavior remains unchanged.
+- `uv run pytest tests/name_matching/ -q`: **138 passed**, with three existing
+  pandas concatenation `FutureWarning`s. Ruff and all applicable pre-commit
+  hooks, including mypy, passed.
+- Direct checks of the ten named positives and five protected negatives passed
+  in both argument orders. All ten positive researcher/candidate-name pairs
+  also appeared as newly accepted P4 pairs in the complete-data comparison;
+  this verifies name-candidate behavior, not identity for a Scopus author ID.
+- Controlled in-memory comparison used the same 93,855 researcher rows,
+  679,325 candidate-author rows, and `config/pipeline_v2_asjc_fix.toml` in both
+  runs. Against the immediately prior guarded P4 predicate, it found **727
+  newly accepted unique `(sc_id, author_id)` pairs**, **no newly rejected
+  pairs**, and **263 additional researchers with at least one candidate**.
+  P4 increased from 3,803 to 4,530 accepted pairs. P0–P3 candidate sets and
+  counts were identical (P0 1,692; P1 25,150; P2 3,595; P3 4,240); no retained
+  candidate changed priority. The comparison wrote only temporary CSVs under
+  `tmp/p4_variant_controlled_comparison_ef2f9b70/`; configured pipeline
+  artifacts were not overwritten.
+- The full-data run emitted the existing mixed-type CSV `DtypeWarning` and
+  pandas concatenation `FutureWarning`. It was an in-memory before/after
+  comparison, not independent identity ground truth.
+- The follow-up terminal-edit refinement is implemented in Phase 2;
+  regression tests, example verification, and the rerun against the 39,207-pair
+  baseline remain pending Phase 4.
+- Phase 4 regression coverage exercises both alias-flag settings, symmetric
+  alias and P4 variant matching, internal one-character edits, rejected
+  terminal-character edits, explicit alias overrides, fused-name expansion,
+  and split/merged given-name cases.
+- `uv run pytest tests/name_matching/ -q`: **179 passed**, with three existing
+  pandas concatenation `FutureWarning`s. Ruff, applicable pre-commit hooks
+  (including Black, mypy, and isort), and `git diff --check` passed.
+- Controlled comparison used `config/pipeline_v2_asjc_fix.toml` and the same
+  researcher and candidate-author inputs as the saved 39,207-candidate
+  baseline. It found **38,780** current unique candidates: **0 newly accepted**,
+  **427 newly rejected**, and **38,780 retained**. Candidate coverage changed
+  from 32,601 to 32,453 researchers: 0 gained coverage and **148 lost all
+  candidate coverage**. Of the previous 727 additions, **300 remain accepted**
+  and 427 do not.
+- All 10 previously recovered positive examples remain accepted at P4. All
+  five previously protected negatives and all eight terminal-edit negatives
+  remain rejected, symmetrically. P0–P3 candidate sets are exactly unchanged:
+  P0 1,692; P1 25,150; P2 3,595; P3 4,240. Every changed pair was P4.
+- Complete CSV results are in
+  `tmp/p4_terminal_edit_comparison_61547a10/`: `summary.csv`,
+  `all_candidate_comparison.csv`, `baseline_accepted_candidates.csv`,
+  `current_accepted_candidates.csv`, `newly_accepted_candidates.csv`, and
+  `newly_rejected_candidates.csv`. Configured pipeline artifacts were not
+  overwritten. The full run emitted the existing mixed-type CSV and pandas
+  concatenation warnings; the comparison script also emitted a pandas
+  downcasting deprecation warning.
+- Follow-up P4 extension: added symmetric P4-only variants for Helmut/Helmuth,
+  Philip/Philipp, Susanna/Susanne, and Sophie/Sophia. Maria/Marie is not a
+  global alias or dictionary entry; the compound-P4 rule permits that weak
+  spelling only alongside independent cross-name initial evidence and
+  compatible surnames.
+- `uv run pytest tests/name_matching/ -q`: **193 passed**, with three existing
+  pandas concatenation `FutureWarning`s. Ruff and all applicable pre-commit
+  hooks passed, including Black, mypy, and isort. Standalone `uv run mypy`
+  could not run because the executable is unavailable; the pre-commit mypy
+  hook passed.
+- Controlled comparison against the saved 38,780-candidate result used
+  `config/pipeline_v2_asjc_fix.toml` and the same research inputs. It retained
+  all 38,780 baseline candidates, added **21**, and rejected **0**, for 38,801
+  total. Researcher coverage increased from 32,453 to 32,464 (**11 gained**);
+  none lost all candidate coverage. All changes were P4; P0–P3 sets were
+  identical (1,692 / 25,150 / 3,595 / 4,240).
+- Newly accepted pairs (researcher → candidate) were:
+  Sitter Helmut → Helmut(h); Huber Sarah Sophia → Sophie Theresia; Ritter
+  Sophie → Sophia; Fischer Philip → Philipp; Horner Susanna → Susanne; Popper
+  Helmuth → Helmut; Muhar Susanne → Susanna (two author IDs); Gruber Helmut →
+  Helmuth; Haslacher Helmuth → Helmut; Heller Susanna → Susanne; Huber Leah
+  Maria → Marie L; Lang Susanna → Susanne; Leonhardt Philip → Philipp; Wedel
+  Maja Sophie → Sophia; Ofner Helmut → Helmuth (two author IDs); Weihs Philip
+  → Philipp; Schmid Sophia → Katharina Sophie; Gruber Susanne → Susanna; and
+  Salzmann Stockl Philipp → Salzmann Philip. Every addition uses one of the
+  four explicitly requested variant pairs or the Maria/Marie rule; no generic
+  typo-tolerance changes contributed. The single-variant-only compound names
+  and the surname-subset case should be treated as candidates for identity
+  review, not confirmed matches.
+- No unexpected alias-triggered pattern appeared in the new candidate list.
+  The comparison cannot establish identity ground truth; additions created by
+  explicitly configured equivalences remain possible false positives.
+- Complete CSVs are under
+  `tmp/p4_given_variant_extension_10c408a6/`: `summary.csv`,
+  `all_candidate_comparison.csv`, `baseline_accepted_candidates.csv`,
+  `current_accepted_candidates.csv`, `newly_accepted_candidates.csv`, and
+  `newly_rejected_candidates.csv`. The in-memory comparison did not overwrite
+  configured pipeline artifacts. The run emitted the existing mixed-type CSV
+  and pandas concatenation warnings.
+
+## Name-matching fuzzy role-aware comparison — Phase 2
+
+- Approved behavior correction: fuzzy name comparison now parses explicit
+  comma-delimited surname/given-name components and considers both outer-token
+  partitions for names without commas. It requires compatible evidence in both
+  surname and given-name positions, supports swapped order, initials, partial
+  middle names, compound-name token overlap, and conservative token spelling
+  similarity. Candidate blocking retains initials so such comparisons reach the
+  matching predicate.
+- This remains candidate matching, not confirmed identity. A shared given name
+  alone is insufficient; names with conflicting surnames and no supported
+  alternative partition remain unmatched. Existing shared name utilities
+  (`normalize_person_name`, `surname_compatible`, and `given_name_compatible`)
+  were reviewed; the fuzzy layer uses its own token-level typo scoring because
+  those utilities do not implement approximate spelling similarity.
+- No configuration, artifact path, output schema, or stage dependency changes.
+- Phase 4 added anonymized unit cases for swapped order, relocated trailing
+  surnames, spelling variation, initials, partial given names, and explicit
+  negative controls. No actual names from the temporary evaluation list are
+  stored in repository tests.
+- `uv run pytest tests/name_matching/ -q`: **56 passed**, with three existing
+  pandas concatenation `FutureWarning`s.
+- `uv run pytest tests/integration/test_name_matching_workflow.py -q`:
+  **5 passed**, with two existing pandas concatenation `FutureWarning`s.
+- Temporary in-memory checks (not saved in the repository) confirmed all eight
+  user-designated positive examples and two negative controls. This validates
+  those examples only; the proposed 175/205 candidate split has not been
+  independently evaluated or calibrated against labeled ground truth.
+- Comparison against the original token-set predicate on anonymized fixtures
+  showed the approved differences: initials and small spelling variations now
+  pass; the constructed false-positive surname/given-name overlap is rejected.
+  Other representative accepted cases remain accepted.
+
 ## Mobility median coauthors summary — Phase 2
 
 - Approved additive feature: calculate `median_coauthors_per_publication`
