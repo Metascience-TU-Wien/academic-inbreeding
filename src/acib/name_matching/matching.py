@@ -51,6 +51,7 @@ _logger = structlog.getLogger(__name__)
 _NORMALIZED_NAME_COLUMN = "norm_name"
 _INPUT_RESEARCHER_GIVEN_NAME_COLUMN = "_input_researcher_given_name"
 _INPUT_RESEARCHER_SURNAME_COLUMN = "_input_researcher_surname"
+_METADATA_ARTIFACTS = frozenset({"and", "und", "wien"})
 _FUZZY_TOKEN_SIMILARITY_THRESHOLD = 0.8
 _FUZZY_CANDIDATE_OVERLAP_THRESHOLD = 0.5
 _FUZZY_NAME_STOPWORDS = frozenset(
@@ -710,6 +711,11 @@ def compound_name_merge(
             row[RESEARCHER_NAME],
             row[AUTHOR_NAME],
             enable_given_name_aliases=enable_given_name_aliases,
+        )
+        or _p4_full_name_surname_metadata_match(
+            row[RESEARCHER_NAME],
+            row[AUTHOR_NAME],
+            raw_given_name=row.get(f"{GIVEN_NAME}_a", row.get(GIVEN_NAME)),
         ),
         axis=1,
     )
@@ -717,6 +723,47 @@ def compound_name_merge(
     return matches.drop(
         columns=[column for column in matches.columns if column.startswith("_")]
     ).reset_index(drop=True)
+
+
+def _p4_full_name_surname_metadata_match(
+    researcher_name: str,
+    author_name: str,
+    *,
+    raw_given_name: object = None,
+) -> bool:
+    """Match an exact full-name sequence misplaced in the surname field.
+
+    The candidate surname must be exactly the researcher's complete given-name
+    tokens followed by the complete surname tokens. Its given-name field must
+    contain exactly one recognized metadata-artifact token.
+
+    :param researcher_name: Researcher name in surname-first form.
+    :param author_name: Candidate Scopus name in surname-first form.
+    :param raw_given_name: Unnormalized structured candidate given-name field.
+    :return: Whether the exact misplaced-name structure is supported.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    author_surname, parsed_author_given = split_name(author_name)
+    if not all((researcher_surname, researcher_given, author_surname, parsed_author_given)):
+        return False
+    assert researcher_surname is not None and researcher_given is not None
+    assert author_surname is not None and parsed_author_given is not None
+
+    given_tokens = normalize_person_name(researcher_given).split()
+    surname_tokens = normalize_person_name(researcher_surname).split()
+    candidate_surname_tokens = normalize_person_name(author_surname).split()
+    if not given_tokens or not surname_tokens or any(len(token) == 1 for token in given_tokens):
+        return False
+    if candidate_surname_tokens != [*given_tokens, *surname_tokens]:
+        return False
+
+    candidate_given = (
+        raw_given_name.strip()
+        if isinstance(raw_given_name, str) and raw_given_name.strip()
+        else parsed_author_given
+    )
+    candidate_given_tokens = normalize_person_name(candidate_given).split()
+    return len(candidate_given_tokens) == 1 and candidate_given_tokens[0] in _METADATA_ARTIFACTS
 
 
 def simple_name_merge(

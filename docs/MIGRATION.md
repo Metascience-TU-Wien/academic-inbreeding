@@ -1,5 +1,55 @@
 # Migration plan and results
 
+## P4 full-name surname metadata and academic-title experiment
+
+- The approved Rule A adds a P4-only fallback for a candidate surname field
+  whose normalized ordered tokens exactly equal all fully spelled researcher
+  given-name tokens followed by all surname tokens. It requires exactly one
+  token in the candidate given-name field, drawn from the separately controlled
+  `_METADATA_ARTIFACTS = {"and", "und", "wien"}` set. It does not normalize
+  away these tokens elsewhere, permit extra or partial name components, or
+  change earlier priorities.
+- The controlled comparison used the established 38,821-pair output as
+  baseline, the same `config/pipeline_v2_asjc_fix.toml`, 679,325 Scopus author
+  rows, and the same researcher input with task exemptions. Rule A produced
+  38,823 pairs: two added, none removed, unchanged accepted 38,821; priority
+  counts P0–P4 changed from 1,692 / 25,150 / 3,595 / 4,240 / 4,144 to
+  1,692 / 25,150 / 3,595 / 4,240 / 4,146. Researcher coverage remained
+  32,473; no retained priority changed.
+- Rule A's complete additions are P4:
+  `sc_id=70391`, researcher `sihn, wilfried`, author
+  `57208735938`, `wilfried sihn, and`; and `sc_id=82670`, researcher
+  `lutter, christina`, author `60021514900`, `christina lutter, wien`.
+  Both satisfy exact token order and have exactly one recognized artifact
+  token. No potential full-name merge, extra token, or surname mismatch is
+  present in these pairs. The source profile context was not treated as proof
+  of identity.
+- Rule B was evaluated separately as an experiment using `_ACADEMIC_TITLE_TOKENS`
+  containing only `md`, with exact surname and positional initials. Relative
+  to Rule A it added one P4 pair and removed none; its output had 38,824 pairs.
+  The sole addition was `sc_id=32306`, researcher `sorantin, erich`, author
+  `58499311300`, `sorantin, md e`. This is suspicious and the rule is not kept:
+  the candidate has only a 2023 publication, no structured name variants, and
+  broad Materials Science/Computer Science/Engineering subject areas. It
+  shares a surname and a single initial with the researcher, while the source
+  contains several distinct Sorantin profiles; the researcher already has a
+  separate strong P2 match. Affiliation similarity does not resolve the
+  identity ambiguity. Accordingly Rule B, its constant, and its acceptance
+  tests were removed; the requested title case remains unresolved.
+- Across baseline to Rule A+B, three pairs were added and none removed;
+  P0–P3, coverage, and retained priorities were unchanged. The full Rule B
+  addition audit is saved at
+  `tmp/p4_metadata_title_audit/rule_b_new_pairs.csv`. Rule A's full output is
+  `rule_a.csv`; the experimental output is `rule_a_b.csv`. Final behavior is
+  Rule A only. Rejected researcher-author combinations are not materialized
+  by the stage output, so no exact count of unchanged rejected combinations
+  is asserted; the comparison verifies zero previously accepted pairs lost.
+- Regression cases for the retained Rule A use synthetic names, including
+  exact-order positives and extra-token, conflicting-name, and incorrect-
+  surname negatives. The title experiment's required positive and negatives
+  were checked separately; it was excluded from final code after the dataset
+  audit identified an ambiguous single-initial candidate.
+
 ## P4 compound given-name recall — Phase 2
 
 - Approved P4-only behavior improvement: keep the full-given-name safeguard
