@@ -25,7 +25,14 @@ _FUSED_GIVEN_NAME_SUFFIXES = {
     "luz": ("luz",),
     "paz": ("paz",),
 }
-_GIVEN_NAME_ALIASES = {"gertrude": {"gerti"}, "gerti": {"gertrude"}}
+_GIVEN_NAME_ALIASES = {
+    "gertrude": {"gerti"},
+    "gerti": {"gertrude"},
+    "uve": {"uwe"},
+    "uwe": {"uve"},
+    "urbaan": {"urbanus"},
+    "urbanus": {"urbaan"},
+}
 _P4_GIVEN_NAME_VARIANTS = {
     "chris": {"christopher"},
     "christopher": {"chris"},
@@ -463,4 +470,56 @@ def compound_match(left: str, right: str, *, enable_given_name_aliases: bool = F
         )
         if full_given_compatible or given_name_match:
             return True
+    return _match_given_name_misassigned_as_surname(
+        surname_left,
+        given_left,
+        surname_right,
+        given_right,
+    ) or _match_given_name_misassigned_as_surname(
+        surname_right,
+        given_right,
+        surname_left,
+        given_left,
+    )
+
+
+def _match_given_name_misassigned_as_surname(
+    researcher_surname: str,
+    researcher_given: str,
+    candidate_surname: str,
+    candidate_given: str,
+) -> bool:
+    """Match a full given name misplaced at the edge of a compound surname.
+
+    The remaining candidate surname must still match the researcher's surname.
+    Full given-name conflicts remain disqualifying; initials do not override
+    those conflicts.
+
+    :param researcher_surname: Researcher surname component.
+    :param researcher_given: Researcher given-name component.
+    :param candidate_surname: Candidate surname component.
+    :param candidate_given: Candidate given-name component.
+    :return: Whether the tightly constrained component realignment is supported.
+    """
+    ordered_given_tokens = normalize_person_name(researcher_given).split()
+    if not ordered_given_tokens or len(ordered_given_tokens[0]) == 1:
+        return False
+    first_given_name = ordered_given_tokens[0]
+
+    candidate_surname_tokens = [
+        token for token in re.split(r"[-\s]+", candidate_surname.lower()) if token
+    ]
+    for index, token in enumerate(candidate_surname_tokens):
+        if index not in {0, len(candidate_surname_tokens) - 1}:
+            continue
+        if token != first_given_name:
+            continue
+        remaining_surname = " ".join(
+            part for part_index, part in enumerate(candidate_surname_tokens) if part_index != index
+        )
+        if not surname_compatible(researcher_surname, remaining_surname):
+            continue
+        if incompatible_full_given_names(researcher_given, candidate_given):
+            continue
+        return True
     return False

@@ -50,6 +50,150 @@
   were checked separately; it was excluded from final code after the dataset
   audit identified an ambiguous single-initial candidate.
 
+## P4 positional initials and leading-conjunction contamination
+
+- Approved P4-only additions accept exact-position given-name abbreviations
+  when punctuation explicitly signals abbreviated source tokens, and accept a
+  leading `and`/`und` only before a complete sequence of positional single-
+  character initials. Both require exact normalized surname equality and
+  check every given-name component; no normalization, P0–P3, aliases,
+  disambiguation, or input data changed.
+- `tmp/p4_structural_metadata_audit/baseline.csv` was captured before the
+  implementation with `config/pipeline_v2_asjc_fix.toml`, 679,325 candidate
+  author rows, and the controlled researcher input excluding the designated
+  task exemptions. It contained 38,819 candidate pairs. After the change,
+  `after.csv` contained 38,821 pairs: two added and none removed. P0–P3 sets
+  and counts are identical; P4 rose from 4,142 to 4,144. No retained pair
+  changed priority, and researcher coverage did not change.
+- The two additions are `urban, ernst christian` → `urban, e ch` and
+  `melenk, jens markus` → `melenk, and j m`, both P4. The former's Scopus
+  affiliation parent matches the researcher's university parent; the latter
+  has matching TU Wien and institute affiliation data. Both have a one-year
+  publication range and no structured name variants, so these are plausible
+  candidates rather than identity determinations. The three explicitly
+  deferred Sorantin, Sihn, and Lutter structures were not introduced by these
+  rules.
+- Pair audits are saved as
+  `tmp/p4_structural_metadata_audit/newly_accepted_candidates.csv` (including
+  the acceptance reason) and `newly_rejected_candidates.csv` (empty).
+  Regression tests use anonymized synthetic names; the real examples were
+  checked separately against the controlled full-stage outputs.
+
+## Additional explicit given-name aliases
+
+- The user approved symmetric configured aliases `Uve`/`Uwe` and
+  `Urbaan`/`Urbanus` in `_GIVEN_NAME_ALIASES`. These are general given-name
+  equivalences, not person- or identifier-specific exceptions.
+- The aliases apply only when `enable_given_name_aliases` is enabled (the
+  matching-stage default is enabled). They therefore can add name candidates
+  wherever the alias-aware name matcher is used; they do not alter
+  disambiguation scoring, which calls the shared compatibility function with
+  aliases disabled.
+- Stage regression tests and a full candidate comparison for these two new
+  aliases remain pending separate Phase 4 approval. No research output was
+  regenerated for this change.
+
+## P4 structural name-component shift
+
+- Approved P4-only fallback handles the specific Scopus field-shift pattern:
+  the exact ordered researcher surname tokens followed immediately by the
+  researcher's first fully spelled given name must occur at the start of the
+  Scopus given-name component. Every Scopus surname token must be in the
+  separate, P4-local given-name-role registry, currently `bernadette` and
+  `johann`.
+- The role registry only supports interpreting those displaced Scopus surname
+  tokens as plausible given names; it does not establish name equivalence.
+  Remaining Scopus given-name tokens must align with the researcher's full
+  given names or their initials under existing matching rules. Unknown
+  displaced surname tokens, out-of-order/partial token alignment, and
+  conflicting reconstructed full given names are rejected. The registry is
+  explicit and is not expanded from corpus frequencies.
+- The fallback runs only after the existing P4 compound and structured-variant
+  rules reject a pair. It does not change the existing alias dictionaries,
+  normalization, P0–P3, priority ordering, input data, output schema, or
+  downstream disambiguation.
+- Phase 4 added focused regression cases for both approved positive structures,
+  the previously specified unsupported surname-role tokens, partial and
+  out-of-order alignments, and conflicting given names. The target
+  Steinbichler/Teresa and Domig/Konrad pairs are accepted at P4; all tested
+  negative cases remain rejected.
+- The controlled full-data comparison used
+  `config/pipeline_v2_asjc_fix.toml`, the same 679,325 candidate-author rows,
+  and the same researcher input excluding the three designated records.
+  Baseline: **38,817** unique pairs (P0–P4:
+  **1,692 / 25,150 / 3,595 / 4,240 / 4,140**). After: **38,819** pairs
+  (**2 added, 0 removed**; P0–P3 counts unchanged, P4 **4,142**). Retained
+  pairs kept their priorities. The only additions were the intended P4
+  candidates `steinbichler, teresa` → `bernadette, steinbichler teresa` and
+  `domig, konrad` → `johann, domig konrad`. Comparison files:
+  `tmp/name_matching_structural_shift_audit/baseline_current.csv` and
+  `tmp/name_matching_structural_shift_audit/after_p4.csv`.
+- Verification: `uv run pytest tests/name_matching/ -q` (**251 passed**),
+  `uv run pytest tests/integration/test_name_matching_workflow.py -q`
+  (**5 passed**), and focused component-shift tests (**28 passed**).
+  Full-suite `uv run pytest -q`: **599 passed, 3 failed** in unrelated
+  statistical-matching tests because their inputs lack `n_coauthors_50`.
+  Ruff and pre-commit passed, including its mypy hook. Standalone `uv run
+  mypy` remains unavailable because the executable is not installed in the
+  environment. The full comparison emitted the existing mixed-type CSV
+  `DtypeWarning` and pandas concatenation `FutureWarning`.
+
+## P3/P4 false-negative investigation — Phase 2
+
+- Approved behavior change is limited to candidate generation: P4 now considers
+  structured Scopus name variants only when the first given-name token is fully
+  spelled and agrees with the researcher's first given-name token, then applies
+  the existing compound matcher and surname checks. Initial-only variants and a
+  match to a later/middle given-name token are not sufficient evidence. A
+  conflicting fully spelled first name in the primary Scopus display also blocks
+  use of the variant.
+- P4 also permits one constrained component realignment: the researcher's first
+  fully spelled given-name token may be misplaced at an edge of the candidate's
+  compound surname, provided removing it leaves a compatible surname. A later
+  researcher given-name token cannot satisfy this rule. Existing
+  incompatible-full-given-name rejection still applies, and initials do not
+  override that conflict. No unrestricted token overlap, fuzzy-threshold
+  reduction, identifier exception, researcher-input edit, or downstream
+  disambiguation change was introduced.
+- P0–P3 and priority ordering are unchanged. This produces candidate matches;
+  it does not establish person identity. Eight of the 11 requested positives
+  were recovered at P4. Three remain unresolved because their presented
+  component structures do not permit a constrained alignment and no usable
+  full-name variant is available. The three additional spelling/metadata
+  examples and all 13 incomplete-name cases remain rejected.
+- Ruff passed on both changed Python modules. The standalone `uv run mypy`
+  invocation could not start because the executable is unavailable; the
+  repository's applicable pre-commit hooks passed, including its mypy hook.
+- Phase 4 added anonymized, symmetric P4 realignment tests, structured-variant
+  tests, conflicting-primary-name and middle-name negative controls, and
+  alias-enabled/disabled cases. `uv run pytest tests/name_matching/ -q`:
+  **223 passed**, with three existing pandas concatenation `FutureWarning`s.
+- The controlled comparison used `config/pipeline_v2_asjc_fix.toml`, 679,325
+  candidate-author rows, and the same 93,852 researcher rows in both runs.
+  The three user-excluded records were omitted from the temporary comparison
+  input; no source input or configured output artifact was modified. Unique
+  `(sc_id, author_id)` candidates increased from **38,801 to 38,815** (**14
+  added, 0 removed**); candidate coverage rose from 32,464 to 32,472 researchers
+  (**8 gained, 0 lost all coverage**). All additions were P4; P0–P3 remained
+  unchanged (1,692 / 25,150 / 3,595 / 4,240), while P4 rose from 4,124 to 4,138.
+  No retained pair changed priority.
+- Of the 14 additions, 9 used a full-name variant whose first given name
+  matched the researcher while not conflicting with a fully spelled primary
+  first name; 5 used the
+  constrained first-given-name-at-surname-edge realignment. These remain
+  candidates, not identity determinations. The added variants may still reflect
+  profile-level name aggregation, and component realignment can produce
+  ambiguous candidates; downstream disambiguation remains necessary. One
+  variant-based addition relies on a one-document given-name variant and a
+  surname subset, so it is especially appropriate for manual identity review.
+- The requested protected negatives, the three additional plausible cases, and
+  all 13 incomplete-name pairs remained absent from accepted results. Full
+  comparison files are under
+  `tmp/name_matching_false_negative_kyyg8cf1/`: `newly_accepted_candidates.csv`,
+  `newly_rejected_candidates.csv`, `all_candidate_comparison.csv`, and
+  `summary.csv`. The run emitted the existing mixed-type CSV `DtypeWarning` and
+  pandas concatenation `FutureWarning`.
+
 ## P4 compound given-name recall — Phase 2
 
 - Approved P4-only behavior improvement: keep the full-given-name safeguard

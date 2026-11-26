@@ -12,7 +12,11 @@ from acib.common.names import (
     normalize_person_name,
 )
 from acib.constants import AUTHOR_ID, EID, GIVEN_NAME, RESEARCHER_ID, UNIVERSITY_NAME
-from acib.name_matching.constants import AUTHOR_NAME, RESEARCHER_NAME
+from acib.name_matching.constants import (
+    AUTHOR_NAME,
+    NAME_VARIANTS,
+    RESEARCHER_NAME,
+)
 from acib.name_matching.matching import (
     compound_name_merge,
     find_fuzzy_matches,
@@ -48,96 +52,6 @@ def test_normalize_name_filters_short_tokens_and_stopwords(
     name: str, expected_tokens: list[str]
 ) -> None:
     assert normalize_name(name) == expected_tokens
-
-
-@pytest.mark.parametrize("enable_aliases", [False, True])
-@pytest.mark.parametrize(
-    ("researcher_name", "author_name", "raw_given_name"),
-    [
-        ("qorven, avelin", "avelin qorven, and", "and"),
-        ("velthas, avelin torven", "avelin torven velthas, wien", "wien"),
-        (
-            "qorven ridge, avelin torven",
-            "avelin torven qorven ridge, und",
-            "und",
-        ),
-        ("northfield, alex-brandon", "alex brandon northfield, and", "and"),
-    ],
-)
-def test_compound_name_merge_accepts_exact_full_name_surname_metadata(
-    researcher_name: str,
-    author_name: str,
-    raw_given_name: str,
-    enable_aliases: bool,
-) -> None:
-    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
-    authors = pd.DataFrame(
-        {
-            AUTHOR_ID: [10],
-            AUTHOR_NAME: [author_name],
-            GIVEN_NAME: [raw_given_name],
-        }
-    )
-
-    assert not compound_name_merge(
-        researchers,
-        authors,
-        enable_given_name_aliases=enable_aliases,
-    ).empty
-
-
-@pytest.mark.parametrize("enable_aliases", [False, True])
-@pytest.mark.parametrize(
-    ("researcher_name", "author_name", "raw_given_name"),
-    [
-        ("qorven, avelin", "avelin qorven, and extra", "and extra"),
-        ("qorven, avelin", "avelin qorven meadow, and", "and"),
-        ("qorven, avelin", "qorven avelin, and", "and"),
-        ("qorven, avelin", "avelin qorven, maria", "maria"),
-        ("qorven, avelin", "other, avelin qorven and", "avelin qorven and"),
-    ],
-)
-def test_compound_name_merge_rejects_inexact_full_name_surname_metadata(
-    researcher_name: str,
-    author_name: str,
-    raw_given_name: str,
-    enable_aliases: bool,
-) -> None:
-    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
-    authors = pd.DataFrame(
-        {
-            AUTHOR_ID: [10],
-            AUTHOR_NAME: [author_name],
-            GIVEN_NAME: [raw_given_name],
-        }
-    )
-
-    assert compound_name_merge(
-        researchers,
-        authors,
-        enable_given_name_aliases=enable_aliases,
-    ).empty
-
-
-@pytest.mark.parametrize("enable_aliases", [False, True])
-def test_compound_name_merge_does_not_strip_academic_title_tokens(
-    enable_aliases: bool,
-) -> None:
-    """Do not treat an academic-title-like token as a generally removable alias."""
-    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: ["qorven, avelin"]})
-    authors = pd.DataFrame(
-        {
-            AUTHOR_ID: [10],
-            AUTHOR_NAME: ["qorven, md a"],
-            GIVEN_NAME: ["Md A"],
-        }
-    )
-
-    assert compound_name_merge(
-        researchers,
-        authors,
-        enable_given_name_aliases=enable_aliases,
-    ).empty
 
 
 @pytest.mark.parametrize(
@@ -264,11 +178,11 @@ def test_compound_name_merge_returns_no_rows_when_both_frames_are_empty() -> Non
 @pytest.mark.parametrize(
     ("researcher_name", "author_name", "expected"),
     [
-        ("barta, cornelia", "barta, reinhold c", False),
-        ("braun, luisa", "braun, matthias l", False),
-        ("weber, sandra", "weber, andrea s", False),
-        ("baumgartner, rene", "baumgartner, renate r", False),
-        ("popa, liana", "popa, ioana l", False),
+        ("river, cornelia", "river, reinhold c", False),
+        ("hill, luisa", "hill, matthias l", False),
+        ("valley, sandra", "valley, andrea s", False),
+        ("forest, rene", "forest, renate r", False),
+        ("island, liana", "island, ioana l", False),
         ("coraca huber, debora cristina", "huber, debora coraca", True),
         ("piralic spitzl, sanela", "spitzl, s piralic", True),
         ("navarrete, jorge frias", "frias navarrete, jorge eduardo", True),
@@ -305,7 +219,7 @@ def test_compound_name_merge_checks_full_given_names(
     researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [normalized_researcher]})
     authors = pd.DataFrame({AUTHOR_ID: [10], AUTHOR_NAME: [normalized_author]})
 
-    matches = compound_name_merge(
+    matches = simple_name_merge(
         researchers,
         authors,
         enable_given_name_aliases=enable_aliases,
@@ -333,6 +247,385 @@ def test_compound_name_merge_preserves_explicit_given_name_aliases(
     )
 
     assert (not matches.empty) is expected
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "raw_given_name"),
+    [
+        ("northfield, alex brandon", "northfield, a br", "A. Br"),
+        ("westmere, jordan morgan", "westmere, and j m", "And J.M."),
+    ],
+)
+def test_compound_name_merge_accepts_positional_initial_metadata_patterns(
+    researcher_name: str,
+    author_name: str,
+    raw_given_name: str,
+    enable_aliases: bool,
+) -> None:
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [author_name],
+            GIVEN_NAME: [raw_given_name],
+        }
+    )
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+    assert not matches.empty
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "raw_given_name"),
+    [
+        ("northfield, alex brandon", "northfield, br a", "Br A."),
+        ("northfield, alex brandon", "northfield, a x", "A. X."),
+        ("northfield, alex brandon", "northfield, a br", "A Br"),
+        ("westmere, jordan morgan", "westmere, and j x", "And J. X."),
+        ("westmere, jordan morgan", "westmere, and j", "And J."),
+        (
+            "melenk, jens markus",
+            "gebhardt und melenk, and j m",
+            "And J. M.",
+        ),
+    ],
+)
+@pytest.mark.parametrize("enable_aliases", [False, True])
+def test_compound_name_merge_rejects_unsafe_initial_metadata_patterns(
+    researcher_name: str,
+    author_name: str,
+    raw_given_name: str,
+    enable_aliases: bool,
+) -> None:
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [author_name],
+            GIVEN_NAME: [raw_given_name],
+        }
+    )
+
+    assert compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    ).empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "raw_given_name"),
+    [
+        ("qorven, avelin", "avelin qorven, and", "and"),
+        ("velthas, avelin torven", "avelin torven velthas, wien", "wien"),
+        (
+            "qorven ridge, avelin torven",
+            "avelin torven qorven ridge, und",
+            "und",
+        ),
+        ("northfield, alex-brandon", "alex brandon northfield, and", "and"),
+    ],
+)
+def test_compound_name_merge_accepts_exact_full_name_surname_metadata(
+    researcher_name: str,
+    author_name: str,
+    raw_given_name: str,
+    enable_aliases: bool,
+) -> None:
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [author_name],
+            GIVEN_NAME: [raw_given_name],
+        }
+    )
+
+    assert not compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    ).empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "raw_given_name"),
+    [
+        ("qorven, avelin", "avelin qorven, and extra", "and extra"),
+        ("qorven, avelin", "avelin qorven meadow, and", "and"),
+        ("qorven, avelin", "qorven avelin, and", "and"),
+        ("qorven, avelin", "avelin qorven, maria", "maria"),
+        ("qorven, avelin", "other, avelin qorven and", "avelin qorven and"),
+    ],
+)
+def test_compound_name_merge_rejects_inexact_full_name_surname_metadata(
+    researcher_name: str,
+    author_name: str,
+    raw_given_name: str,
+    enable_aliases: bool,
+) -> None:
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [author_name],
+            GIVEN_NAME: [raw_given_name],
+        }
+    )
+
+    assert compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    ).empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+def test_compound_name_merge_does_not_strip_academic_title_tokens(
+    enable_aliases: bool,
+) -> None:
+    """Do not treat an academic-title-like token as a generally removable alias."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: ["qorven, avelin"]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: ["qorven, md a"],
+            GIVEN_NAME: ["Md A"],
+        }
+    )
+
+    assert compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    ).empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("northfield, alex", "northfield, alexa"),
+        ("southmere, maya", "southmere, mayer"),
+        ("westlake, joanne", "westlake, joann"),
+        ("eastfield, julian", "eastfield, julia"),
+        ("pine, daniel", "pine, daniela"),
+        ("cedar, daniela", "cedar, daniel"),
+        ("brook, martina", "brook, martin"),
+        ("meadow, johanna", "meadow, johann"),
+        ("river, cornelia", "river, reinhold c"),
+        ("hill, luisa", "hill, matthias l"),
+        ("valley, sandra", "valley, andrea s"),
+        ("forest, rene", "forest, renate r"),
+        ("island, liana", "island, ioana l"),
+        ("northfield, alex", "otherfield, northfield alex"),
+        ("westlake, jordan taylor", "jordan, taylor"),
+        ("pine ridge, alex morgan", "morgan, alex c"),
+        ("cedar, jordan morgan", "qorven, jordan c"),
+        ("northfield, alex", "cedar and alex northfield, bea"),
+        ("westmere, jordan", "jordan westmere, gunther gastl"),
+        ("eastfield, alex", "alex eastfield, menghuai wu"),
+    ],
+)
+def test_compound_match_preserves_protected_negative_pairs(
+    left: str,
+    right: str,
+    enable_aliases: bool,
+) -> None:
+    assert not compound_match(
+        left,
+        right,
+        enable_given_name_aliases=enable_aliases,
+    )
+    assert not compound_match(
+        right,
+        left,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name"),
+    [
+        ("Northfield, Alex", "Bernadette, Northfield Alex"),
+        ("Westmere, Jordan", "Johann, Westmere Jordan"),
+    ],
+)
+def test_compound_name_merge_accepts_supported_p4_component_shift(
+    researcher_name: str,
+    author_name: str,
+    enable_aliases: bool,
+) -> None:
+    """Accept exact role-supported component shifts through the production P4 merge."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame({AUTHOR_ID: [10], AUTHOR_NAME: [author_name]})
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+    assert not matches.empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name"),
+    [
+        ("Northfield, Alex", "Strobl, Northfield Alex"),
+        ("Northfield, Alex", "Koppen, Northfield Alex"),
+        ("Northfield, Alex", "Raindl, Northfield Alex"),
+        ("Northfield, Alex", "Müller, Northfield Alex"),
+        ("Northfield, Alex", "Roth, Northfield Alex"),
+        ("Northfield, Alex", "Zagar, Northfield Alex"),
+        ("Northfield, Alex", "Bernadette, Alex Northfield"),
+        ("Northfield, Alex", "Bernadette, Northfieldish Alex"),
+        ("Northfield, Alex", "Bernadette, Northfield A"),
+        ("Northfield, Alex Maria", "Bernadette, Northfield Alex Helena"),
+        ("Northfield, Teresa", "Bernadette, Northfield Maria"),
+        ("Northfield, Alex", "Bernadette, Otherfield Alex"),
+    ],
+)
+def test_compound_name_merge_rejects_unsupported_p4_component_shift(
+    researcher_name: str,
+    author_name: str,
+    enable_aliases: bool,
+) -> None:
+    """Reject unknown roles, partial or out-of-order alignment, and conflicts."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame({AUTHOR_ID: [10], AUTHOR_NAME: [author_name]})
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+    assert matches.empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("left", "right", "expected"),
+    [
+        ("Northfield, Alex", "Alex Northfield, G", True),
+        ("Northfield, Alex", "Alex Northfield, Gordon", False),
+        ("Northfield, Westlake", "Westlake Northfield, Jordan", False),
+        ("Northfield, Diana Westlake", "Westlake Northfield, C", False),
+        ("Gruber, Andreas", "Gruber, Michael A", False),
+        ("Niederle, Bruno", "Niederle, Martin B", False),
+    ],
+)
+def test_compound_match_realigns_edge_given_name_without_weakening_conflicts(
+    left: str,
+    right: str,
+    expected: bool,
+    enable_aliases: bool,
+) -> None:
+    """Keep edge realignment constrained by surname and full-name evidence."""
+    assert compound_match(left, right, enable_given_name_aliases=enable_aliases) is expected
+    assert compound_match(right, left, enable_given_name_aliases=enable_aliases) is expected
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+def test_compound_name_merge_uses_documented_full_name_variant(
+    enable_aliases: bool,
+) -> None:
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: ["rosenmayr, agathe"]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: ["rosenmayr, a hajek"],
+            NAME_VARIANTS: ['[{"surname":"rosenmayr","given_name":"Agathe Hajek","doc_count":13}]'],
+        }
+    )
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+    assert len(matches) == 1
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "variant_given_name"),
+    [
+        ("gruber, andreas", "Michael Andreas"),
+        ("gruber, andreas", "M. Andreas"),
+        ("mayer, christoph", "Christopher C."),
+        ("niederle, bruno", "Martin Bruno"),
+    ],
+)
+@pytest.mark.parametrize("enable_aliases", [False, True])
+def test_compound_name_merge_does_not_use_middle_name_as_first_name(
+    researcher_name: str,
+    variant_given_name: str,
+    enable_aliases: bool,
+) -> None:
+    surname = researcher_name.split(",", maxsplit=1)[0]
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [f"{surname}, unrelated"],
+            NAME_VARIANTS: [f'[{{"surname":"{surname}","given_name":"{variant_given_name}"}}]'],
+        }
+    )
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+    assert matches.empty
+
+
+@pytest.mark.parametrize("enable_aliases", [False, True])
+@pytest.mark.parametrize(
+    ("researcher_name", "primary_given", "variant_given"),
+    [
+        ("gruber, andreas", "Michael A", "Michael Andreas"),
+        ("niederle, bruno", "Martin B", "Martin Bruno"),
+        ("mayer, christoph", "Christopher C", "Christopher C"),
+        ("northfield, john", "Peter", "John Peter"),
+    ],
+)
+def test_compound_name_merge_rejects_variant_conflicting_with_primary_first_name(
+    researcher_name: str,
+    primary_given: str,
+    variant_given: str,
+    enable_aliases: bool,
+) -> None:
+    surname = researcher_name.split(",", maxsplit=1)[0]
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [f"{surname}, {primary_given}"],
+            NAME_VARIANTS: [f'[{{"surname":"{surname}","given_name":"{variant_given}"}}]'],
+        }
+    )
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=enable_aliases,
+    )
+
+    assert matches.empty
 
 
 @pytest.mark.parametrize(

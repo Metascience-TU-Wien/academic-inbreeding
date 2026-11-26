@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from fuzzywuzzy import fuzz
 
 from acib.common.names import (
     compound_match,
+    given_name_compatible,
     normalize_person_name,
     split_name,
     surname_compatible,
@@ -38,6 +40,7 @@ from acib.name_matching.constants import (
     MAPPING_ID,
     MATCH_PRIORITY,
     NAME,
+    NAME_VARIANTS,
     PARENT_AFFILIATION_COLUMNS,
     PERSON_FULLNAME,
     RESEARCHER_COLUMNS,
@@ -51,6 +54,7 @@ _logger = structlog.getLogger(__name__)
 _NORMALIZED_NAME_COLUMN = "norm_name"
 _INPUT_RESEARCHER_GIVEN_NAME_COLUMN = "_input_researcher_given_name"
 _INPUT_RESEARCHER_SURNAME_COLUMN = "_input_researcher_surname"
+_P4_DISPLACED_GIVEN_NAME_ROLE_TOKENS = frozenset({"bernadette", "johann"})
 _METADATA_ARTIFACTS = frozenset({"and", "und", "wien"})
 _FUZZY_TOKEN_SIMILARITY_THRESHOLD = 0.8
 _FUZZY_CANDIDATE_OVERLAP_THRESHOLD = 0.5
@@ -712,6 +716,21 @@ def compound_name_merge(
             row[AUTHOR_NAME],
             enable_given_name_aliases=enable_given_name_aliases,
         )
+        or _structured_variant_match(
+            row[RESEARCHER_NAME],
+            row,
+            enable_given_name_aliases=enable_given_name_aliases,
+        )
+        or _misassigned_name_component_match(
+            row[RESEARCHER_NAME],
+            row[AUTHOR_NAME],
+            enable_given_name_aliases=enable_given_name_aliases,
+        )
+        or _p4_metadata_initial_match(
+            row[RESEARCHER_NAME],
+            row[AUTHOR_NAME],
+            raw_given_name=row.get(f"{GIVEN_NAME}_a", row.get(GIVEN_NAME)),
+        )
         or _p4_full_name_surname_metadata_match(
             row[RESEARCHER_NAME],
             row[AUTHOR_NAME],
@@ -764,6 +783,225 @@ def _p4_full_name_surname_metadata_match(
     )
     candidate_given_tokens = normalize_person_name(candidate_given).split()
     return len(candidate_given_tokens) == 1 and candidate_given_tokens[0] in _METADATA_ARTIFACTS
+
+
+def _p4_metadata_initial_match(
+    researcher_name: str,
+    author_name: str,
+    *,
+    raw_given_name: object = None,
+) -> bool:
+    """Match positional initials with narrowly identified Scopus metadata artifacts.
+
+    The candidate surname must exactly equal the researcher surname after
+    existing name normalization. Supported structures are either a complete
+    sequence of positional given-name initials preceded by a leading
+    conjunction, or positional exact-prefix abbreviations with explicit
+    punctuation evidence. This helper is reached only after existing P4 rules
+    reject the pair.
+
+    :param researcher_name: Researcher name in surname-first form.
+    :param author_name: Candidate Scopus name in surname-first form.
+    :param raw_given_name: Unnormalized structured candidate given-name field.
+    :return: Whether the constrained metadata/initial pattern matches.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    author_surname, parsed_author_given = split_name(author_name)
+    if not all((researcher_surname, researcher_given, author_surname, parsed_author_given)):
+        return False
+    assert researcher_surname is not None and researcher_given is not None
+    assert author_surname is not None and parsed_author_given is not None
+    if normalize_person_name(researcher_surname) != normalize_person_name(author_surname):
+        return False
+
+    full_names = normalize_person_name(researcher_given).split()
+    if not full_names or any(len(token) == 1 for token in full_names):
+        return False
+    candidate_given = (
+        raw_given_name.strip()
+        if isinstance(raw_given_name, str) and raw_given_name.strip()
+        else parsed_author_given
+    )
+    raw_tokens = re.findall(r"[^\W_]+\.?", candidate_given, flags=re.UNICODE)
+    normalized_tokens = [normalize_person_name(token) for token in raw_tokens]
+    if any(not token for token in normalized_tokens):
+        return False
+
+    if (
+        len(normalized_tokens) == len(full_names) + 1
+        and normalized_tokens[0] in {"and", "und"}
+        and all(len(token) == 1 for token in normalized_tokens[1:])
+    ):
+        return normalized_tokens[1:] == [name[0] for name in full_names]
+
+    if len(normalized_tokens) != len(full_names):
+        return False
+    explicit_initial_evidence = any(
+        len(token.rstrip(".")) == 1 and token.endswith(".") for token in raw_tokens
+    )
+    if not explicit_initial_evidence:
+        return False
+    abbreviations = [token.rstrip(".") for token in raw_tokens]
+    return all(
+        1 <= len(abbreviation) < len(full_name) and full_name.startswith(abbreviation.casefold())
+        for abbreviation, full_name in zip(abbreviations, full_names, strict=True)
+    )
+
+
+def _misassigned_name_component_match(
+    researcher_name: str,
+    author_name: str,
+    *,
+    enable_given_name_aliases: bool,
+) -> bool:
+    """Recognize a narrowly supported Scopus surname/given-name field shift.
+
+    The researcher's complete surname followed immediately by the first
+    fully spelled given name must occur, in order, at the start of the Scopus
+    given-name component. Every token in the Scopus surname component must be
+    in the P4-only given-name-role registry. The registry establishes only a
+    plausible name role; existing given-name compatibility rules still validate
+    the reconstructed given-name tokens.
+
+    :param researcher_name: Researcher name in surname-first form.
+    :param author_name: Scopus name in surname-first form.
+    :param enable_given_name_aliases: Whether existing name aliases are enabled.
+    :return: Whether the exact structural reconstruction is supported.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    author_surname, author_given = split_name(author_name)
+    if not all((researcher_surname, researcher_given, author_surname, author_given)):
+        return False
+    assert researcher_surname is not None and researcher_given is not None
+    assert author_surname is not None and author_given is not None
+
+    researcher_surname_tokens = tuple(normalize_person_name(researcher_surname).split())
+    researcher_given_tokens = tuple(normalize_person_name(researcher_given).split())
+    author_surname_tokens = tuple(normalize_person_name(author_surname).split())
+    author_given_tokens = tuple(normalize_person_name(author_given).split())
+    if not all(
+        (
+            researcher_surname_tokens,
+            researcher_given_tokens,
+            author_surname_tokens,
+            author_given_tokens,
+        )
+    ):
+        return False
+
+    first_full_given_name = next(
+        (token for token in researcher_given_tokens if len(token) > 1),
+        None,
+    )
+    if first_full_given_name is None:
+        return False
+
+    expected_given_prefix = (*researcher_surname_tokens, first_full_given_name)
+    if author_given_tokens[: len(expected_given_prefix)] != expected_given_prefix:
+        return False
+    if any(token not in _P4_DISPLACED_GIVEN_NAME_ROLE_TOKENS for token in author_surname_tokens):
+        return False
+
+    reconstructed_given_tokens = author_given_tokens[len(researcher_surname_tokens) :]
+    researcher_full_given_names = tuple(
+        token for token in researcher_given_tokens if len(token) > 1
+    )
+    for token in reconstructed_given_tokens:
+        if len(token) > 1:
+            if not any(
+                given_name_compatible(
+                    token,
+                    researcher_token,
+                    enable_given_name_aliases=enable_given_name_aliases,
+                )
+                for researcher_token in researcher_full_given_names
+            ):
+                return False
+        elif token not in {name[0] for name in researcher_full_given_names} | {
+            name for name in researcher_given_tokens if len(name) == 1
+        }:
+            return False
+
+    return True
+
+
+def _structured_variant_match(
+    researcher_name: str,
+    author_row: pd.Series,
+    *,
+    enable_given_name_aliases: bool,
+) -> bool:
+    """Match only structured alternatives whose first full given name agrees.
+
+    Scopus can preserve a better complete-name record than an initial-only
+    primary display. A conflicting fully spelled primary first name blocks the
+    variant, and positional first-name agreement prevents an unrelated shared
+    middle name from making an alternative sufficient evidence.
+
+    :param researcher_name: Parsed researcher name.
+    :param author_row: Candidate-author record.
+    :param enable_given_name_aliases: Whether configured aliases are enabled.
+    :return: Whether a structured name or recorded variant supports P4 matching.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    if not researcher_surname or not researcher_given:
+        return False
+    researcher_first = _first_full_given_name(researcher_given)
+    if not researcher_first:
+        return False
+    primary_surname, primary_given = split_name(str(author_row.get(AUTHOR_NAME, "")))
+    if not primary_surname or not primary_given:
+        return False
+    primary_first = _first_full_given_name(primary_given)
+    if primary_first and primary_first != researcher_first:
+        return False
+
+    alternatives: list[tuple[object, object]] = []
+    alternatives.append(
+        (
+            author_row.get(f"{SURNAME}_a", author_row.get(SURNAME)),
+            author_row.get(f"{GIVEN_NAME}_a", author_row.get(GIVEN_NAME)),
+        )
+    )
+    raw_variants = author_row.get(NAME_VARIANTS)
+    if isinstance(raw_variants, str):
+        try:
+            raw_variants = json.loads(raw_variants)
+        except json.JSONDecodeError:
+            raw_variants = []
+    if isinstance(raw_variants, list):
+        alternatives.extend(
+            (variant.get("surname"), variant.get("given_name"))
+            for variant in raw_variants
+            if isinstance(variant, dict)
+        )
+
+    for surname, given in alternatives:
+        if not isinstance(surname, str) or not isinstance(given, str):
+            continue
+        surname = surname.strip()
+        given = given.strip()
+        if not surname or not given:
+            continue
+        if _first_full_given_name(given) != researcher_first:
+            continue
+        if compound_match(
+            researcher_name,
+            f"{surname}, {given}",
+            enable_given_name_aliases=enable_given_name_aliases,
+        ):
+            return True
+    return False
+
+
+def _first_full_given_name(value: str) -> str:
+    """Return the first given-name token only when it is fully spelled.
+
+    :param value: Given-name component.
+    :return: First normalized full token, or an empty string when it is initial-only.
+    """
+    tokens = _name_tokens(value, allow_initials=True)
+    return tokens[0] if tokens and len(tokens[0]) > 1 else ""
 
 
 def simple_name_merge(
