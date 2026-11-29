@@ -8,12 +8,28 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from acib.constants import FIRST_YEAR
+from acib.mobility.constants import (
+    COAFFILIATION_PUBLICATION_SHARE,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS,
+    N_AWAY_YEARS_ABROAD,
+    N_AWAY_YEARS_DOMESTIC,
+)
 from acib.regression.constants import (
+    ACADEMIC_AGE_MODEL_TERM,
+    ACADEMIC_AGE_SQUARED_MODEL_TERM,
+    ACADEMIC_TITLE_MODEL_TERM,
     BROAD_FIELD_SHARE_TERMS,
+    COAUTHORS_50_REACHABLE,
     FIELD_SHARE_TERMS,
-    MODEL9_LOG_ROBUSTNESS_TERMS,
-    MODEL9_REFERENCE_TERMS,
-    PAPER_REGRESSION_MODEL_TERMS,
+    INBREEDING_MODEL_TERM,
+    LOG1P_N_COAUTHORS_50,
+    N_COAUTHORS_50,
 )
 from acib.regression.fields import (
     included_domain_share_terms,
@@ -21,6 +37,110 @@ from acib.regression.fields import (
     omitted_reference_domain,
     omitted_reference_field,
 )
+
+MODEL9_REFERENCE_TERMS = (
+    INBREEDING_MODEL_TERM,
+    ACADEMIC_AGE_MODEL_TERM,
+    ACADEMIC_TITLE_MODEL_TERM,
+    COAFFILIATION_PUBLICATION_SHARE,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    FIRST_YEAR,
+    FIELD_SHARE_TERMS,
+)
+MODEL9_LOG_ROBUSTNESS_TERMS = (
+    *MODEL9_REFERENCE_TERMS,
+    LOG1P_N_COAUTHORS_50,
+    COAUTHORS_50_REACHABLE,
+)
+MODEL9_PERIOD_TERMS = (
+    INBREEDING_MODEL_TERM,
+    ACADEMIC_AGE_MODEL_TERM,
+    ACADEMIC_TITLE_MODEL_TERM,
+    COAFFILIATION_PUBLICATION_SHARE,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    FIRST_YEAR,
+    FIELD_SHARE_TERMS,
+    N_COAUTHORS_50,
+    COAUTHORS_50_REACHABLE,
+)
+
+PAPER_REGRESSION_MODEL_TERMS: dict[str, tuple[str, ...]] = {
+    "m1": (INBREEDING_MODEL_TERM, ACADEMIC_AGE_MODEL_TERM, ACADEMIC_TITLE_MODEL_TERM),
+    "m2": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        N_AWAY_YEARS,
+    ),
+    "m3": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        N_AWAY_YEARS_DOMESTIC,
+        N_AWAY_YEARS_ABROAD,
+    ),
+    "m4": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        N_AWAY_YEARS,
+        N_AWAY_YEARS_ABROAD,
+    ),
+    "m5": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        N_AWAY_YEARS_DOMESTIC,
+        N_AWAY_YEARS_ABROAD,
+        COAFFILIATION_PUBLICATION_SHARE,
+    ),
+    "m6": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        COAFFILIATION_PUBLICATION_SHARE,
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        N_AWAY_YEARS_DOMESTIC,
+        N_AWAY_YEARS_ABROAD,
+    ),
+    "m7": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        COAFFILIATION_PUBLICATION_SHARE,
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        N_AWAY_YEARS_DOMESTIC,
+        N_AWAY_YEARS_ABROAD,
+        ACADEMIC_AGE_SQUARED_MODEL_TERM,
+    ),
+    "m8": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        COAFFILIATION_PUBLICATION_SHARE,
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        N_AWAY_YEARS_DOMESTIC,
+        N_AWAY_YEARS_ABROAD,
+        FIELD_SHARE_TERMS,
+    ),
+    "m9": (*MODEL9_REFERENCE_TERMS, N_COAUTHORS_50, COAUTHORS_50_REACHABLE),
+    "m10": (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_TITLE_MODEL_TERM,
+        COAFFILIATION_PUBLICATION_SHARE,
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        N_AWAY_YEARS_DOMESTIC,
+        FIRST_YEAR,
+        FIELD_SHARE_TERMS,
+        N_COAUTHORS_50,
+        COAUTHORS_50_REACHABLE,
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,9 +213,9 @@ class RegressionModelSpec:
 
 
 def regression_model_specs() -> list[RegressionModelSpec]:
-    """Return the ten ordered paper regression model specifications.
+    """Return paper regression models and configured M9 alternatives.
 
-    :return: Default regression model specifications in m1 through m10 order.
+    :return: Default m1 through m10 models followed by M9 reference and alternatives.
     """
     specs = [
         RegressionModelSpec(model_id=model_id, terms=terms)
@@ -103,6 +223,7 @@ def regression_model_specs() -> list[RegressionModelSpec]:
     ]
     specs.extend(
         (
+            RegressionModelSpec("m9_period", MODEL9_PERIOD_TERMS),
             RegressionModelSpec("m9_reference", MODEL9_REFERENCE_TERMS),
             RegressionModelSpec("m9_log_robustness", MODEL9_LOG_ROBUSTNESS_TERMS),
         )

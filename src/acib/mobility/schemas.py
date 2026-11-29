@@ -34,6 +34,12 @@ from acib.mobility.constants import (
     IS_INBREEDING_PROXY,
     MEDIAN_COAUTHORS_PER_PUBLICATION,
     MOBILITY_AUTHOR_PROFILE_ID,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
     UNMAPPED_AFFILIATION_ID,
 )
 from acib.name_disambiguation.constants import AUTHOR_IDS, SELECTED_AUTHOR_IDS
@@ -114,6 +120,36 @@ class MobilityAuthorInbreedingOutputSchema(pa.DataFrameModel):
     median_coauthors_per_publication: Series[Any] | None = pa.Field(
         alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
         nullable=True,
+    )
+    n_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
     )
 
     @pa.check(IS_INBREEDING_PROXY)

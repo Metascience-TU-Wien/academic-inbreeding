@@ -66,21 +66,22 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
             "eid": ["paper-1", "paper-2"],
             "subtype": ["ar", "cp"],
             "author_ids": ["1001", "1001"],
-            "author_afids": ["60025988", "60025988"],
+            "author_afids": ["60025988", "9001"],
             "cover_date": ["2010-01-01", "2020-01-01"],
+            "affiliation_country": ["Austria", "Austria"],
         }
     )
     affiliations = gpd.GeoDataFrame(
         {
-            "affiliation_id": [60025988],
-            "affiliation_id_parent": pd.Series([pd.NA], dtype="Int64"),
-            "preferred_name": ["University of Vienna"],
-            "type": ["education"],
-            "address_part": ["Universitätsring 1"],
-            "city": ["Vienna"],
-            "country": ["Austria"],
+            "affiliation_id": [60025988, 9001],
+            "affiliation_id_parent": pd.Series([pd.NA, pd.NA], dtype="Int64"),
+            "preferred_name": ["University of Vienna", "Example University"],
+            "type": ["education", "education"],
+            "address_part": ["Universitätsring 1", "Example Road 1"],
+            "city": ["Vienna", "Berlin"],
+            "country": ["Austria", "Germany"],
         },
-        geometry=[Point(0, 0)],
+        geometry=[Point(0, 0), Point(1, 1)],
         crs="EPSG:4326",
     )
     frames = {
@@ -137,6 +138,16 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     assert summary.loc[0, "sc_id"] == 1
     assert summary.loc[0, "title"] == "Full Prof."
     assert summary.loc[0, "median_coauthors_per_publication"] == 0.0
+    assert summary.loc[0, "n_away_years_abroad_period"] == 0
+    assert summary.loc[0, "n_away_years_domestic_period"] == 1
+    assert summary.loc[0, "n_author_away_years_abroad"] == 1
+    assert summary.loc[0, "n_author_away_years_abroad_period"] == 1
+    assert summary.loc[0, "n_author_away_years_domestic"] == 0
+    assert summary.loc[0, "n_author_away_years_domestic_period"] == 0
+    assert pd.api.types.is_integer_dtype(summary["n_away_years_abroad_period"])
+    assert summary["n_away_years_abroad_period"].ge(0).all()
+    assert pd.api.types.is_integer_dtype(summary["n_away_years_domestic_period"])
+    assert summary["n_away_years_domestic_period"].ge(0).all()
     expected_method = (
         "institution_publication_share"
         if inbreeding_method == "institution_publication_share"

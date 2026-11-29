@@ -83,6 +83,8 @@ def test_names_match_applies_token_guards(left: str, right: str, expected: bool)
         ("Miller, Johann", "Miller, J.", True),
         ("Miller, Anna Maria", "Miller, Anna", True),
         ("Northfield, Paul Michal", "Paul, Michal C", False),
+        ("Paul, Jean", "Vernant, Jean Paul", False),
+        ("Paul, Jean", "Squifflet, Jean Paul", False),
         ("Beringer, Elena", "Elena Beringer, D I", True),
         ("Almer, Gunter", "Gunter Almer, Mag", True),
         ("Doci, Viliam Stefan", "Viliam Stefan Doci, O P", True),
@@ -124,14 +126,15 @@ def test_names_match_uses_role_and_relocated_surname_evidence(
     assert matched is expected
 
 
-def test_names_match_is_symmetric_and_deterministic() -> None:
+def test_names_match_preserves_researcher_to_candidate_transposition() -> None:
     left = "Northfield, Alex Westlake"
     right = "Westlake, Alex D"
 
     forward = names_match(left, right)
     reverse = names_match(right, left)
 
-    assert forward == reverse
+    assert forward == (True, 100.0)
+    assert reverse == (False, 0.0)
     assert names_match(left, right) == forward
 
 
@@ -151,6 +154,35 @@ def test_find_fuzzy_matches_blocks_on_partial_surname_relocation() -> None:
     authors = pd.DataFrame({"name": ["Westlake, Alex D"]})
 
     assert find_fuzzy_matches("Northfield, Alex Westlake", authors, "name") == ["Westlake, Alex D"]
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "expected"),
+    [
+        ("Paul, Jean", "Vernant, Jean Paul", []),
+        ("Paul, Jean", "Squifflet, Jean Paul", []),
+        ("Northfield, Alex Westlake", "Westlake, Alex D", ["Westlake, Alex D"]),
+        (
+            "Riverside Meadows, Alex Brookfield Cedar",
+            "Cedar Brookfield, Alex",
+            ["Cedar Brookfield, Alex"],
+        ),
+    ],
+)
+def test_p3_fuzzy_matches_account_for_candidate_surname(
+    researcher_name: str,
+    author_name: str,
+    expected: list[str],
+) -> None:
+    """Verify P3 accepts explained surname shifts and rejects unexplained surnames.
+
+    :param researcher_name: Researcher name in surname-first format.
+    :param author_name: Candidate name in surname-first format.
+    :param expected: Expected P3 candidate names.
+    """
+    authors = pd.DataFrame({"name": [author_name]})
+
+    assert find_fuzzy_matches(researcher_name, authors, "name") == expected
 
 
 def test_compound_name_merge_returns_no_rows_when_researchers_are_empty() -> None:
@@ -476,6 +508,121 @@ def test_compound_name_merge_accepts_supported_p4_component_shift(
     )
 
     assert not matches.empty
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "raw_given_name", "expected"),
+    [
+        ("Northfield, Alex", "Graz, Alex Northfield", "Alex Northfield", True),
+        ("Northfield, Alex", "And, Alex Northfield", "Alex Northfield", True),
+        ("Northfield, Alex", "Graz, Alex", "Alex", False),
+        ("Northfield, Alex", "Graz, Alex Northfield River", "Alex Northfield River", False),
+        ("Northfield, Alex", "Graz, Jordan Northfield", "Jordan Northfield", False),
+        ("Northfield, Alex", "Graz, Northfield Alex", "Northfield Alex", False),
+        ("Northfield, Alex", "Alex, Graz Northfield", "Graz Northfield", False),
+        ("Northfield, Alex", "Vienna, Alex Northfield", "Alex Northfield", False),
+    ],
+)
+def test_p4_metadata_surname_artifacts_require_complete_ordered_names(
+    researcher_name: str,
+    author_name: str,
+    raw_given_name: str,
+    expected: bool,
+) -> None:
+    """Verify exact name reconstruction for the restricted metadata artifact rule."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10],
+            AUTHOR_NAME: [author_name],
+            GIVEN_NAME: [raw_given_name],
+        }
+    )
+
+    assert (not compound_name_merge(researchers, authors).empty) is expected
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "expected"),
+    [
+        ("Raven Willow, Ava Stone", "Stone Ravenwillow, Ava", True),
+        ("Raven Willow, Ava Stone", "Stone Ravenfield, Ava", False),
+        ("Raven Willow, Ava Stone", "Stone Ravenwillow, Eva", False),
+        ("Raven Willow, Ava Stone", "Other Ravenwillow, Ava", False),
+        ("Barnfield Willow, Alex", "Bamfield Willow, Alex", True),
+        ("Barnfield Willow, Alex", "Bamfield Other, Alex", False),
+        ("Barnfield Willow, Alex", "Bamfield Willow, Alec", False),
+        ("van de Northfield, Alex", "van den Northfield, Alex", True),
+        ("van de Northfield, Alex", "van den Other, Alex", False),
+        ("van de Northfield, Alex", "van den Northfield, Arlo", False),
+    ],
+)
+def test_p4_constrained_surname_variants_require_complete_alignment(
+    researcher_name: str,
+    author_name: str,
+    expected: bool,
+) -> None:
+    """Verify only the approved fused, transcription, and particle variants."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame({AUTHOR_ID: [10], AUTHOR_NAME: [author_name]})
+
+    assert (not compound_name_merge(researchers, authors).empty) is expected
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name", "aliases", "expected"),
+    [
+        ("Northfield, Ava Bella", "Northfield, Bella Ava", False, True),
+        ("Northfield, Gertrude", "Northfield, Gerti", True, True),
+        ("Northfield, Alex", "Northfield, A.", False, True),
+        ("Northfield, Ava", "Northfield, Dana Ava", False, False),
+        ("Northfield, Bella", "Northfield, Carla Bella", False, False),
+        ("Northfield, Dana Alex", "Northfield, Alex", False, False),
+        ("Northfield, Ava Bella", "Northfield, Carla", False, False),
+    ],
+)
+def test_p4_given_name_alignment_blocks_partial_overlap(
+    researcher_name: str,
+    author_name: str,
+    aliases: bool,
+    expected: bool,
+) -> None:
+    """Prevent a matching middle name from overriding a conflicting first name."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame({AUTHOR_ID: [10], AUTHOR_NAME: [author_name]})
+
+    matches = compound_name_merge(
+        researchers,
+        authors,
+        enable_given_name_aliases=aliases,
+    )
+    assert (not matches.empty) is expected
+
+
+@pytest.mark.parametrize(
+    ("researcher_name", "author_name"),
+    [
+        ("Paul, Jean", "Vernant, Jean Paul"),
+        ("Paul, Jean", "Squifflet, Jean Paul"),
+        ("Northfield, Ava", "Northfield, Jordan A"),
+        ("Westlake, Bella", "Westlake, Carla B"),
+        ("Eastfield, Dana", "Eastfield, Erica D"),
+        ("Southmere, Alex", "Southmere, Casey A"),
+        ("Brookfield, Jordan", "Brookfield, Riley J"),
+        ("Northfield, Alex", "Zagar, Northfield Alex"),
+        ("Windmere, Alex Morgan", "Morgan, Alex"),
+        ("Northfield, Alex Morgan", "Morgan, Alex C"),
+    ],
+)
+def test_p4_protected_false_positives_remain_rejected(
+    researcher_name: str,
+    author_name: str,
+) -> None:
+    """Keep established false-positive name pairs out of the P4 merge."""
+    researchers = pd.DataFrame({RESEARCHER_ID: [1], RESEARCHER_NAME: [researcher_name]})
+    authors = pd.DataFrame({AUTHOR_ID: [10], AUTHOR_NAME: [author_name]})
+
+    assert compound_name_merge(researchers, authors).empty
 
 
 @pytest.mark.parametrize("enable_aliases", [False, True])

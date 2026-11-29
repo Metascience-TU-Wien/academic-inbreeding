@@ -382,6 +382,70 @@ def _p4_full_given_names_compatible(
     return False
 
 
+def _p4_first_full_given_name(given_name: str) -> str:
+    """Return the first full name, joining an immediately preceding initial.
+
+    :param given_name: Aligned given-name component.
+    :return: First full given-name token, or an empty string.
+    """
+    tokens = [token.rstrip(".") for token in re.split(r"[-\s]+", given_name) if token]
+    if not tokens:
+        return ""
+    if len(tokens[0]) == 1 and len(tokens) > 1 and len(tokens[1]) > 1:
+        return tokens[0] + tokens[1]
+    return next((token for token in tokens if len(token) > 1), "")
+
+
+def _p4_all_given_components_compatible(
+    left: str, right: str, *, enable_given_name_aliases: bool
+) -> bool:
+    """Require complete one-to-one compatibility when first names are reordered.
+
+    :param left: First aligned given-name component.
+    :param right: Second aligned given-name component.
+    :param enable_given_name_aliases: Whether configured aliases apply.
+    :return: Whether all complete name components can be paired.
+    """
+
+    def tokens(value: str) -> list[str]:
+        return [
+            unicodedata.normalize("NFKD", token.casefold())
+            for token in re.split(r"[-\s]+", value)
+            if token
+        ]
+
+    left_tokens, right_tokens = tokens(left), tokens(right)
+    if not left_tokens or not right_tokens:
+        return False
+    left_full = [token for token in left_tokens if len(token) > 1]
+    right_full = [token for token in right_tokens if len(token) > 1]
+    if left_full and right_full and "".join(left_full) == "".join(right_full):
+        return True
+    if len(left_tokens) != len(right_tokens):
+        return False
+
+    def compatible(left_token: str, right_token: str) -> bool:
+        if len(left_token) == 1 or len(right_token) == 1:
+            return left_token[0] == right_token[0]
+        return _p4_full_given_names_compatible(
+            left_token,
+            right_token,
+            enable_given_name_aliases=enable_given_name_aliases,
+        )
+
+    def assign(index: int, used_right: set[int]) -> bool:
+        if index == len(left_tokens):
+            return True
+        return any(
+            compatible(left_tokens[index], right_tokens[right_index])
+            and assign(index + 1, used_right | {right_index})
+            for right_index in range(len(right_tokens))
+            if right_index not in used_right
+        )
+
+    return assign(0, set())
+
+
 def _p4_maria_marie_with_initial_support(left: str, right: str) -> bool:
     """Require Maria/Marie plus independent initial evidence for P4.
 
@@ -451,6 +515,25 @@ def compound_match(left: str, right: str, *, enable_given_name_aliases: bool = F
             full_given_right_text = _p4_aligned_given_name_text(
                 candidate_given_right, shifted_right_surname_tokens
             )
+            first_full_left = _p4_first_full_given_name(full_given_left_text)
+            first_full_right = _p4_first_full_given_name(full_given_right_text)
+            ordered_first_names_compatible = _p4_full_given_names_compatible(
+                first_full_left,
+                first_full_right,
+                enable_given_name_aliases=enable_given_name_aliases,
+            )
+            if (
+                not ordered_first_names_compatible
+                and not _p4_all_given_components_compatible(
+                    full_given_left_text,
+                    full_given_right_text,
+                    enable_given_name_aliases=enable_given_name_aliases,
+                )
+                and not _p4_maria_marie_with_initial_support(
+                    full_given_left_text, full_given_right_text
+                )
+            ):
+                continue
             full_given_compatible = _p4_full_given_names_compatible(
                 full_given_left_text,
                 full_given_right_text,

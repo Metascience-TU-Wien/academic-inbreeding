@@ -46,6 +46,12 @@ def _authors() -> pd.DataFrame:
             "last_date": ["2020-01-01"],
             "median_coauthors_per_publication": [2.0],
             "mean_coauthors_per_publication": [3.0],
+            "n_away_years_domestic_period": [1],
+            "n_away_years_abroad_period": [2],
+            "n_author_away_years_domestic": [1],
+            "n_author_away_years_abroad": [2],
+            "n_author_away_years_domestic_period": [1],
+            "n_author_away_years_abroad_period": [2],
         }
     )
 

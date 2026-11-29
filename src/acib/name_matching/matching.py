@@ -56,6 +56,9 @@ _INPUT_RESEARCHER_GIVEN_NAME_COLUMN = "_input_researcher_given_name"
 _INPUT_RESEARCHER_SURNAME_COLUMN = "_input_researcher_surname"
 _P4_DISPLACED_GIVEN_NAME_ROLE_TOKENS = frozenset({"bernadette", "johann"})
 _METADATA_ARTIFACTS = frozenset({"and", "und", "wien"})
+_P4_SURNAME_FIELD_ARTIFACTS = frozenset(
+    {"and", "und", "wien", "graz", "boku", "gasteditor", "institute", "instituts"}
+)
 _FUZZY_TOKEN_SIMILARITY_THRESHOLD = 0.8
 _FUZZY_CANDIDATE_OVERLAP_THRESHOLD = 0.5
 _FUZZY_NAME_STOPWORDS = frozenset(
@@ -97,10 +100,15 @@ def names_match(
     min_shared_tokens: int = 2,
     min_fuzzy_ratio: int = 90,
 ) -> tuple[bool, float]:
-    """Match names using compatible surname and given-name evidence.
+    """Match researcher and candidate names using compatible name evidence.
 
-    :param name_a: First candidate name.
-    :param name_b: Second candidate name.
+    For explicit surname-first names, substantive candidate surname tokens
+    must be accounted for by the researcher name. This check intentionally
+    makes the relocated-surname path directional: researcher names are passed
+    first and candidate names second.
+
+    :param name_a: Researcher name.
+    :param name_b: Candidate author name.
     :param min_shared_tokens: Minimum number of shared normalized tokens.
     :param min_fuzzy_ratio: Minimum mean token similarity, on a 0–100 scale.
     :return: Whether both name parts are compatible and the best score.
@@ -196,6 +204,22 @@ def names_match(
     if not name_a or not name_b:
         return False, 0.0
 
+    if "," in name_a and "," in name_b:
+        source_surname, source_given = _name_variants(name_a)[0]
+        candidate_surname, _ = _name_variants(name_b)[0]
+        substantive_candidate_surname = tuple(
+            token for token in candidate_surname if len(token) > 1
+        )
+        explained_surname = _matching_name_tokens(
+            substantive_candidate_surname,
+            source_surname + source_given,
+            min_coverage=1.0,
+        )
+        if substantive_candidate_surname and len(explained_surname) < len(
+            substantive_candidate_surname
+        ):
+            return False, 0.0
+
     best_score = 0.0
     for surname_a, given_a in _name_variants(name_a):
         for surname_b, given_b in _name_variants(name_b):
@@ -235,12 +259,14 @@ def names_match(
             best_score = max(
                 best_score,
                 _relocated_surname_score(
+                    surname_a,
                     given_a,
                     surname_b,
                     given_b,
                     min_shared_tokens=min_shared_tokens,
                 ),
                 _relocated_surname_score(
+                    surname_b,
                     given_b,
                     surname_a,
                     given_a,
@@ -371,6 +397,7 @@ def _compound_surname_fallback_score(
 
 
 def _relocated_surname_score(
+    source_surname: tuple[str, ...],
     source_given: tuple[str, ...],
     candidate_surname: tuple[str, ...],
     candidate_given: tuple[str, ...],
@@ -379,6 +406,7 @@ def _relocated_surname_score(
 ) -> float:
     """Score a surname appearing as a trailing token in the other name.
 
+    :param source_surname: Surname tokens from the source name.
     :param source_given: Given-name tokens that may end with the surname.
     :param candidate_surname: Surname from the second record.
     :param candidate_given: Given-name tokens from the second record.
@@ -390,8 +418,21 @@ def _relocated_surname_score(
 
     best_score = 0.0
     for suffix_start in range(1, len(source_given)):
+        relocated_surname = source_given[suffix_start:]
+        substantive_candidate_surname = tuple(
+            token for token in candidate_surname if len(token) > 1
+        )
+        accounted_surname_tokens = _matching_name_tokens(
+            substantive_candidate_surname,
+            source_surname + source_given,
+            min_coverage=1.0,
+        )
+        if substantive_candidate_surname and len(accounted_surname_tokens) < len(
+            substantive_candidate_surname
+        ):
+            continue
         surname_scores = _matching_name_tokens(
-            source_given[suffix_start:],
+            relocated_surname,
             candidate_surname,
         )
         given_scores = _matching_name_tokens(
@@ -716,6 +757,8 @@ def compound_name_merge(
             row[AUTHOR_NAME],
             enable_given_name_aliases=enable_given_name_aliases,
         )
+        or _p4_fused_compound_surname_match(row[RESEARCHER_NAME], row[AUTHOR_NAME])
+        or _p4_surname_spelling_match(row[RESEARCHER_NAME], row[AUTHOR_NAME])
         or _structured_variant_match(
             row[RESEARCHER_NAME],
             row,
@@ -738,10 +781,212 @@ def compound_name_merge(
         ),
         axis=1,
     )
-    matches = candidates.loc[mask] if not candidates.empty else candidates.copy()
+    metadata_artifact_match = candidates.apply(
+        lambda row: _p4_surname_field_artifact_match(
+            row[RESEARCHER_NAME],
+            row[AUTHOR_NAME],
+            raw_given_name=row.get(f"{GIVEN_NAME}_a", row.get(GIVEN_NAME)),
+        ),
+        axis=1,
+    )
+    invalid_artifact_position = candidates.apply(
+        lambda row: _p4_invalid_surname_artifact_position(
+            row[RESEARCHER_NAME],
+            row[AUTHOR_NAME],
+            raw_given_name=row.get(f"{GIVEN_NAME}_a", row.get(GIVEN_NAME)),
+        ),
+        axis=1,
+    )
+    matches = (
+        candidates.loc[(mask | metadata_artifact_match) & ~invalid_artifact_position]
+        if not candidates.empty
+        else candidates.copy()
+    )
     return matches.drop(
         columns=[column for column in matches.columns if column.startswith("_")]
     ).reset_index(drop=True)
+
+
+def _p4_surname_field_artifact_match(
+    researcher_name: str,
+    author_name: str,
+    *,
+    raw_given_name: object = None,
+) -> bool:
+    """Match a complete researcher name shifted behind one known surname artifact.
+
+    :param researcher_name: Researcher name in surname-first format.
+    :param author_name: Candidate author name in surname-first format.
+    :param raw_given_name: Structured candidate given-name field, when present.
+    :return: Whether the exact artifact field-shift structure matches.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    candidate_surname, parsed_candidate_given = split_name(author_name)
+    if not all((researcher_surname, researcher_given, candidate_surname, parsed_candidate_given)):
+        return False
+    assert researcher_surname is not None and researcher_given is not None
+    assert candidate_surname is not None and parsed_candidate_given is not None
+
+    surname_tokens = normalize_person_name(researcher_surname).split()
+    given_tokens = normalize_person_name(researcher_given).split()
+    candidate_surname_tokens = normalize_person_name(candidate_surname).split()
+    if (
+        not surname_tokens
+        or not given_tokens
+        or any(len(token) == 1 for token in (*surname_tokens, *given_tokens))
+        or len(candidate_surname_tokens) != 1
+        or candidate_surname_tokens[0] not in _P4_SURNAME_FIELD_ARTIFACTS
+    ):
+        return False
+
+    candidate_given = (
+        raw_given_name.strip()
+        if isinstance(raw_given_name, str) and raw_given_name.strip()
+        else parsed_candidate_given
+    )
+    candidate_given_tokens = normalize_person_name(candidate_given).split()
+    return candidate_given_tokens == [*given_tokens, *surname_tokens]
+
+
+def _p4_invalid_surname_artifact_position(
+    researcher_name: str,
+    author_name: str,
+    *,
+    raw_given_name: object = None,
+) -> bool:
+    """Reject recognized field artifacts outside their exact supported structure.
+
+    :param researcher_name: Researcher name in surname-first format.
+    :param author_name: Candidate author name in surname-first format.
+    :param raw_given_name: Structured candidate given-name field, when present.
+    :return: Whether a metadata-like field shift lacks a supported alignment.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    author_surname, parsed_author_given = split_name(author_name)
+    if not all((researcher_surname, researcher_given, author_surname, parsed_author_given)):
+        return False
+    assert researcher_surname is not None and researcher_given is not None
+    assert author_surname is not None and parsed_author_given is not None
+
+    candidate_given = (
+        raw_given_name.strip()
+        if isinstance(raw_given_name, str) and raw_given_name.strip()
+        else parsed_author_given
+    )
+    candidate_surname_tokens = normalize_person_name(author_surname).split()
+    candidate_given_tokens = normalize_person_name(candidate_given).split()
+    researcher_full_name = [
+        *normalize_person_name(researcher_given).split(),
+        *normalize_person_name(researcher_surname).split(),
+    ]
+    surname_artifact = (
+        len(candidate_surname_tokens) == 1
+        and candidate_surname_tokens[0] in _P4_SURNAME_FIELD_ARTIFACTS
+    )
+    given_artifact = any(token in _P4_SURNAME_FIELD_ARTIFACTS for token in candidate_given_tokens)
+    complete_name_in_given = candidate_given_tokens == researcher_full_name
+    if not (surname_artifact or given_artifact or complete_name_in_given):
+        return False
+    if _p4_surname_field_artifact_match(
+        researcher_name,
+        author_name,
+        raw_given_name=raw_given_name,
+    ):
+        return False
+    return not (
+        _p4_metadata_initial_match(
+            researcher_name,
+            author_name,
+            raw_given_name=raw_given_name,
+        )
+        or _p4_full_name_surname_metadata_match(
+            researcher_name,
+            author_name,
+            raw_given_name=raw_given_name,
+        )
+    )
+
+
+def _p4_fused_compound_surname_match(researcher_name: str, author_name: str) -> bool:
+    """Recover an exact fused compound surname with one complete shifted component.
+
+    :param researcher_name: Researcher name in surname-first format.
+    :param author_name: Candidate author name in surname-first format.
+    :return: Whether all surname and given-name components align exactly.
+    """
+    for left, right in ((researcher_name, author_name), (author_name, researcher_name)):
+        researcher_surname, researcher_given = split_name(left)
+        candidate_surname, candidate_given = split_name(right)
+        if not all((researcher_surname, researcher_given, candidate_surname, candidate_given)):
+            continue
+        assert researcher_surname is not None and researcher_given is not None
+        assert candidate_surname is not None and candidate_given is not None
+        surname_tokens = normalize_person_name(researcher_surname).split()
+        given_tokens = normalize_person_name(researcher_given).split()
+        candidate_surname_tokens = normalize_person_name(candidate_surname).split()
+        candidate_given_tokens = normalize_person_name(candidate_given).split()
+        if len(surname_tokens) < 2 or not all(
+            token for token in (*surname_tokens, *given_tokens, *candidate_surname_tokens)
+        ):
+            continue
+
+        shifted_tokens = [
+            token
+            for token in candidate_surname_tokens
+            if token in given_tokens and token not in surname_tokens
+        ]
+        remaining_surname = [
+            token for token in candidate_surname_tokens if token not in shifted_tokens
+        ]
+        expected_fused_surname = "".join(surname_tokens)
+        aligned_given = [token for token in given_tokens if token not in shifted_tokens]
+        if (
+            shifted_tokens
+            and remaining_surname == [expected_fused_surname]
+            and candidate_given_tokens == aligned_given
+        ):
+            return True
+    return False
+
+
+def _p4_surname_spelling_match(researcher_name: str, author_name: str) -> bool:
+    """Match only the approved ``rn``/``m`` and ``de``/``den`` surname variants.
+
+    All other surname components and the ordered given-name components must
+    match exactly; at most one ``rn``/``m`` substitution is allowed.
+
+    :param researcher_name: Researcher name in surname-first format.
+    :param author_name: Candidate author name in surname-first format.
+    :return: Whether one of the constrained P4 surname variants matches.
+    """
+    researcher_surname, researcher_given = split_name(researcher_name)
+    author_surname, author_given = split_name(author_name)
+    if not all((researcher_surname, researcher_given, author_surname, author_given)):
+        return False
+    assert researcher_surname is not None and researcher_given is not None
+    assert author_surname is not None and author_given is not None
+    if (
+        normalize_person_name(researcher_given).split()
+        != normalize_person_name(author_given).split()
+    ):
+        return False
+
+    left = normalize_person_name(researcher_surname).split()
+    right = normalize_person_name(author_surname).split()
+    if len(left) != len(right) or not left:
+        return False
+    differences = [
+        (first, second) for first, second in zip(left, right, strict=True) if first != second
+    ]
+    if len(differences) != 1:
+        return False
+
+    first, second = differences[0]
+    if (first, second) in {("de", "den"), ("den", "de")}:
+        return True
+    return (first.count("rn") == 1 and first.replace("rn", "m") == second) or (
+        second.count("rn") == 1 and second.replace("rn", "m") == first
+    )
 
 
 def _p4_full_name_surname_metadata_match(

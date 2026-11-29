@@ -16,9 +16,6 @@ from acib.regression.constants import (
     DOMAIN_SHARE_COLUMNS,
     FIELD_SHARE_COLUMNS,
     FIELD_SHARE_TERMS,
-    MODEL9_LOG_ROBUSTNESS_TERMS,
-    MODEL9_REFERENCE_TERMS,
-    PAPER_REGRESSION_MODEL_TERMS,
 )
 from acib.regression.fields import (
     impact_asjc_subject_area,
@@ -38,6 +35,7 @@ from acib.regression.latex import (
     model_comparison_latex_table,
     model_inference_note,
     outcome_header,
+    performance_latex_table,
     performance_table_note,
     table_preamble,
 )
@@ -53,7 +51,12 @@ from acib.regression.models import (
     required_columns_from_formula,
     validate_mle_fit,
 )
-from acib.regression.specs import RegressionModelSpec
+from acib.regression.specs import (
+    MODEL9_LOG_ROBUSTNESS_TERMS,
+    MODEL9_REFERENCE_TERMS,
+    PAPER_REGRESSION_MODEL_TERMS,
+    RegressionModelSpec,
+)
 from acib.regression.suite import RegressionSuite
 from acib.regression.tables import best_models_by_metric
 
@@ -68,6 +71,12 @@ def tiny_authors(ids: list[str]) -> pd.DataFrame:
             "n_unique": [4] * len(ids),
             "academic_age_years": [10] * len(ids),
             "first_date": ["2010-01-01"] * len(ids),
+            "n_away_years_domestic_period": [0] * len(ids),
+            "n_away_years_abroad_period": [0] * len(ids),
+            "n_author_away_years_domestic": [0] * len(ids),
+            "n_author_away_years_abroad": [0] * len(ids),
+            "n_author_away_years_domestic_period": [0] * len(ids),
+            "n_author_away_years_abroad_period": [0] * len(ids),
         }
     )
 
@@ -449,13 +458,15 @@ def test_default_model_specs_match_source_order_and_terms() -> None:
     specs = regression_model_specs()
     assert [spec.model_id for spec in specs] == [
         *PAPER_REGRESSION_MODEL_TERMS,
+        "m9_period",
         "m9_reference",
         "m9_log_robustness",
     ]
-    assert len(specs) == 12
+    assert len(specs) == 13
     assert specs[9] == RegressionModelSpec("m10", PAPER_REGRESSION_MODEL_TERMS["m10"])
-    assert specs[10] == RegressionModelSpec("m9_reference", MODEL9_REFERENCE_TERMS)
-    assert specs[11] == RegressionModelSpec("m9_log_robustness", MODEL9_LOG_ROBUSTNESS_TERMS)
+    assert specs[10].model_id == "m9_period"
+    assert specs[11] == RegressionModelSpec("m9_reference", MODEL9_REFERENCE_TERMS)
+    assert specs[12] == RegressionModelSpec("m9_log_robustness", MODEL9_LOG_ROBUSTNESS_TERMS)
     assert FIELD_SHARE_TERMS in specs[9].terms
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m8"]
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m9"]
@@ -1314,6 +1325,84 @@ def test_model_comparison_table_reports_specification_and_fit_information() -> N
     assert "Observations" not in table
 
 
+def test_latex_rows_follow_each_model_specification() -> None:
+    count = 40
+    data = pd.DataFrame(
+        {
+            "outcome": np.linspace(0.01, 0.9, count),
+            "academic_age": np.arange(count, dtype=float) + 1,
+            "is_inbred": np.arange(count) % 2 == 0,
+        }
+    )
+    result = RegressionSuite(
+        data=data,
+        config=RegressionSuiteConfig(
+            dependent_variables=("outcome",),
+            model_specs=(
+                RegressionModelSpec("m1", ("academic_age",)),
+                RegressionModelSpec("m2", ("C(is_inbred)",)),
+            ),
+            relative_performance_outcomes=("outcome",),
+            absolute_performance_outcomes=(),
+            exclude_titles=(),
+        ),
+    ).fit()
+
+    age_table = performance_latex_table(
+        result.models,
+        model_id="m1",
+        outcomes=("outcome",),
+        performance_type="relative",
+    )
+    inbreeding_table = performance_latex_table(
+        result.models,
+        model_id="m2",
+        outcomes=("outcome",),
+        performance_type="relative",
+    )
+    comparison = model_comparison_latex_table(
+        result.models,
+        dependent_variable="outcome",
+        model_ids=("m1", "m2"),
+    )
+
+    assert "Academic age" in age_table
+    assert "Inbreeding" not in age_table
+    assert "Inbreeding" in inbreeding_table
+    assert "Academic age" not in inbreeding_table
+    assert "Academic age" in comparison
+    assert "Inbreeding" in comparison
+
+
+def test_regression_suite_model_comparison_discovers_m11() -> None:
+    count = 40
+    data = pd.DataFrame(
+        {
+            "outcome": np.linspace(0.01, 0.9, count),
+            "predictor": np.arange(count, dtype=float) + 1,
+        }
+    )
+    result = RegressionSuite(
+        data=data,
+        config=RegressionSuiteConfig(
+            dependent_variables=("outcome",),
+            model_specs=(
+                RegressionModelSpec("m10", ("predictor",)),
+                RegressionModelSpec("m11", ("predictor", "I(predictor ** 2)")),
+            ),
+            relative_performance_outcomes=("outcome",),
+            absolute_performance_outcomes=(),
+            exclude_titles=(),
+        ),
+    ).fit()
+
+    table = result.latex_tables["model_comparison_outcome.tex"]
+
+    assert r"\textbf{M10}" in table
+    assert r"\textbf{M11}" in table
+    assert "predictor" in table
+
+
 def test_pipeline_settings_conversion_keeps_model_families_and_inflation_formula(
     tmp_path: Path,
 ) -> None:
@@ -1423,6 +1512,8 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
             "median_coauthors_per_publication": [1.0, 3.0, 5.0],
             "n_away_years_domestic": [0, 1, 2],
             "n_away_years_abroad": [0, 0, 3],
+            "n_author_away_years_domestic": [0, 1, 2],
+            "n_author_away_years_abroad": [0, 0, 3],
             "first_year": [2000, 2005, 2010],
         }
     )
@@ -1442,8 +1533,8 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
     assert r"P(top 1\%) [count]" in table
     assert r"Co-affiliation publication share [\%]" in table
     assert "Mean coauthors per publication [-]" in table
-    assert "Domestic mobility [years]" in table
-    assert "International mobility [years]" in table
+    assert "Domestic mobility (author affiliation) [years]" in table
+    assert "International mobility (author affiliation) [years]" in table
     assert "First publication year [year]" in table
     assert (
         r"\quad Full Prof. & \multicolumn{4}{l}{1 (100)} & " r"\multicolumn{4}{l}{1 (50)}" in table
@@ -1548,6 +1639,8 @@ def test_model9_latex_table_preserves_full_professor_and_field_reference_asserti
             "median_coauthors_per_publication": np.linspace(0, 4, count),
             "n_away_years_domestic": [i % 5 for i in range(count)],
             "n_away_years_abroad": [i % 7 for i in range(count)],
+            "n_author_away_years_domestic": [i % 5 for i in range(count)],
+            "n_author_away_years_abroad": [i % 7 for i in range(count)],
             "first_year": np.arange(1980, 1980 + count),
             "n_coauthors_50": np.arange(count) % 8,
             "coauthors_50_reachable": np.ones(count, dtype=int),
@@ -1806,6 +1899,8 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
             "n_away_years": np.arange(count) % 12,
             "n_away_years_domestic": np.arange(count) % 6,
             "n_away_years_abroad": np.arange(count) * 2 % 9,
+            "n_author_away_years_domestic": np.arange(count) % 6,
+            "n_author_away_years_abroad": np.arange(count) * 2 % 9,
             "first_year": 1985 + (np.arange(count) * 3) % 35,
             "n_coauthors_50": np.arange(count) % 8,
             "coauthors_50_reachable": np.ones(count, dtype=int),
@@ -1918,7 +2013,7 @@ def test_n_public_negative_binomial_comparison_uses_full_rows_without_adjusted_r
     assert all(model.fit_statistics["n_obs"] == count for model in result.models.values())
     assert r"\textbf{M10}" in table
     assert table.count(r"\multicolumn{2}{c}{\textit{AME}}") == len(specs)
-    assert "Inbreeding" in table
+    assert "Inbreeding" not in table
     assert "Academic age" in table
     assert "AIC" in table and "BIC" in table
     assert r"Adjusted $R^2$" not in table

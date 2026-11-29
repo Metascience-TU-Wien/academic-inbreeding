@@ -50,6 +50,12 @@ def regression_frame() -> pd.DataFrame:
             "median_coauthors_per_publication": 0.5 + (np.arange(count) % 9) / 3,
             "n_away_years_domestic": np.arange(count) % 6,
             "n_away_years_abroad": np.arange(count) % 8,
+            "n_away_years_domestic_period": np.arange(count) % 8,
+            "n_away_years_abroad_period": np.arange(count) % 10,
+            "n_author_away_years_domestic": np.arange(count) % 6,
+            "n_author_away_years_abroad": np.arange(count) % 8,
+            "n_author_away_years_domestic_period": np.arange(count) % 9,
+            "n_author_away_years_abroad_period": np.arange(count) % 11,
             "first_year": 1980 + np.arange(count) % 40,
             "med_share": med_share,
         }
@@ -88,6 +94,12 @@ def write_build_inputs(root: Path) -> None:
             "academic_age_years": [8, 10, 12, 14, 16, 18],
             "first_date": [f"{year}-01-01" for year in range(2000, 2006)],
             "median_coauthors_per_publication": [1.0, 2.0, 3.0, 1.5, 2.5, 3.5],
+            "n_away_years_domestic_period": [0, 1, 2, 1, 0, 3],
+            "n_away_years_abroad_period": [1, 0, 2, 0, 3, 1],
+            "n_author_away_years_domestic": [2, 0, 1, 3, 1, 0],
+            "n_author_away_years_abroad": [0, 2, 1, 0, 3, 1],
+            "n_author_away_years_domestic_period": [2, 1, 3, 3, 1, 2],
+            "n_author_away_years_abroad_period": [1, 3, 2, 2, 4, 1],
         }
     )
     article_rows = []
@@ -130,7 +142,10 @@ def test_configured_workflow_builds_inputs_and_writes_outputs(tmp_path: Path) ->
     assert outputs.professor_article_input.is_file()
     assert (outputs.latex_dir / "descriptive_statistics.tex").is_file()
     assert result.fit_statistics.loc[0, "n_obs"] == 6
-    assert pd.read_csv(outputs.regression_input)["title"].tolist() == ["Full Prof."] * 6
+    regression_input = pd.read_csv(outputs.regression_input)
+    assert regression_input["title"].tolist() == ["Full Prof."] * 6
+    assert regression_input["n_author_away_years_domestic"].tolist() == [2, 0, 1, 3, 1, 0]
+    assert regression_input["n_author_away_years_abroad_period"].tolist() == [1, 3, 2, 2, 4, 1]
 
 
 def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) -> None:
@@ -146,6 +161,12 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
             "n_coauthors_50": [2] * 6,
             "coauthors_50_reachable": [1] * 6,
             "median_coauthors_per_publication": [1.0] * 6,
+            "n_away_years_domestic_period": [0] * 6,
+            "n_away_years_abroad_period": [0] * 6,
+            "n_author_away_years_domestic": [0] * 6,
+            "n_author_away_years_abroad": [0] * 6,
+            "n_author_away_years_domestic_period": [0] * 6,
+            "n_author_away_years_abroad_period": [0] * 6,
         }
     ).to_csv(config.outputs.regression_input, index=False)
 
@@ -333,6 +354,12 @@ def test_workflow_prints_summaries_before_writing_outputs(
             "n_coauthors_50": [2] * 6,
             "coauthors_50_reachable": [1] * 6,
             "median_coauthors_per_publication": [1.0] * 6,
+            "n_away_years_domestic_period": [0] * 6,
+            "n_away_years_abroad_period": [0] * 6,
+            "n_author_away_years_domestic": [0] * 6,
+            "n_author_away_years_abroad": [0] * 6,
+            "n_author_away_years_domestic_period": [0] * 6,
+            "n_author_away_years_abroad_period": [0] * 6,
         }
     ).to_csv(config.outputs.regression_input, index=False)
     config = replace(config, print_model_summaries=True)

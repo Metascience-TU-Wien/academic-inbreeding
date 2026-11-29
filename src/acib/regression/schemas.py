@@ -31,6 +31,12 @@ from acib.mobility.constants import (
     FIRST_DATE,
     IS_INBREEDING_PROXY,
     MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
 )
 from acib.mobility.schemas import MobilityAuthorInbreedingOutputSchema
 from acib.name_disambiguation.constants import AUTHOR_IDS
@@ -118,6 +124,26 @@ class RegressionMobilityAuthorInputSchema(MobilityAuthorInbreedingOutputSchema):
         alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
         nullable=True,
     )
+    n_author_away_years_abroad: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
 
 
 class RegressionInputOutputSchema(pa.DataFrameModel):
@@ -134,6 +160,36 @@ class RegressionInputOutputSchema(pa.DataFrameModel):
     median_coauthors_per_publication: Series[Any] = pa.Field(
         alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
         nullable=True,
+    )
+    n_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
     )
 
     @pa.check(COAUTHORS_50_REACHABLE)

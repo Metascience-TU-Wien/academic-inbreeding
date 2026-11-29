@@ -112,6 +112,12 @@ def test_inbreeding_output_schema_allows_unclassified_proxy_and_extra_fields() -
         {
             "author_ids": pd.Series([1001, 1002], dtype="int64"),
             "is_inbreeding_proxy": pd.Series([True, pd.NA], dtype="boolean"),
+            "n_away_years_abroad_period": pd.Series([0, 2], dtype="int64"),
+            "n_away_years_domestic_period": pd.Series([1, 0], dtype="int64"),
+            "n_author_away_years_abroad": pd.Series([0, 1], dtype="int64"),
+            "n_author_away_years_abroad_period": pd.Series([0, 2], dtype="int64"),
+            "n_author_away_years_domestic": pd.Series([1, 0], dtype="int64"),
+            "n_author_away_years_domestic_period": pd.Series([1, 0], dtype="int64"),
             "inbreeding_detection_status": ["assigned", "manual_review"],
         }
     )
@@ -120,6 +126,42 @@ def test_inbreeding_output_schema_allows_unclassified_proxy_and_extra_fields() -
 
     assert result.equals(frame)
     assert result["is_inbreeding_proxy"].isna().tolist() == [False, True]
+
+    with pytest.raises(SchemaErrors):
+        MobilityAuthorInbreedingOutputSchema.validate(
+            frame.drop(
+                columns=[
+                    "n_away_years_abroad_period",
+                    "n_away_years_domestic_period",
+                    "n_author_away_years_abroad",
+                    "n_author_away_years_abroad_period",
+                    "n_author_away_years_domestic",
+                    "n_author_away_years_domestic_period",
+                ]
+            ),
+            lazy=True,
+        )
+    with pytest.raises(SchemaErrors):
+        MobilityAuthorInbreedingOutputSchema.validate(
+            frame.assign(n_away_years_abroad_period=[0, -1]),
+            lazy=True,
+        )
+    with pytest.raises(SchemaErrors):
+        MobilityAuthorInbreedingOutputSchema.validate(
+            frame.assign(n_away_years_domestic_period=[0, -1]),
+            lazy=True,
+        )
+    for column in (
+        "n_author_away_years_abroad",
+        "n_author_away_years_abroad_period",
+        "n_author_away_years_domestic",
+        "n_author_away_years_domestic_period",
+    ):
+        with pytest.raises(SchemaErrors):
+            MobilityAuthorInbreedingOutputSchema.validate(
+                frame.assign(**{column: [0, -1]}),
+                lazy=True,
+            )
 
 
 def test_author_articles_schema_requires_eid_and_preserves_article_fields() -> None:

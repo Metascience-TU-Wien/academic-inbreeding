@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Regression-specific outcomes, model terms, and stable data-frame fields."""
+"""Regression outcomes, artifact names, and stable data-frame fields."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from acib.constants import (
     ABSOLUTE_P_TOP_1,
     ABSOLUTE_P_TOP_5,
     ABSOLUTE_P_TOP_10,
+    ACADEMIC_AGE,
     DOMAIN_SHARE_COLUMNS as _DOMAIN_SHARE_COLUMNS,
     EID,
     FIELD_SHARE_COLUMNS as _FIELD_SHARE_COLUMNS,
@@ -33,7 +34,6 @@ from acib.mobility.constants import (
     ARTICLE_DOI as DOI,
     ARTICLE_SUBTYPE,
     IS_INBREEDING_PROXY,
-    MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_UNIQUE,
     PUBLICATION_GENERAL_ASJC_SUBJECT_AREAS as ARTICLE_ASJC_FIELD_COLUMN,
 )
@@ -53,6 +53,11 @@ REGRESSION_INPUT_DIAGNOSTICS_FILENAME = "regression_input_diagnostics.csv"
 MODEL_COEFFICIENTS_FILENAME = "model_coefficients.csv"
 ROBUSTNESS_COEFFICIENTS_FILENAME = "robustness_model_coefficients.csv"
 ROBUSTNESS_FIT_STATISTICS_FILENAME = "robustness_model_fit_statistics.csv"
+MODEL9_PERIOD_COEFFICIENTS_FILENAME = "m9_period_coefficients.csv"
+MODEL9_PERIOD_FIT_STATISTICS_FILENAME = "m9_period_fit_statistics.csv"
+MODEL9_PERIOD_FORMULA_FILENAME = "m9_period_formulas.txt"
+MODEL9_PERIOD_SUMMARY_FILENAME = "m9_period_summaries.txt"
+MODEL9_PERIOD_LATEX_FILENAME = "research_performance_m9_period.tex"
 MODEL_FIT_STATISTICS_FILENAME = "model_fit_statistics.csv"
 DEPENDENT_VARIABLE_DESCRIPTIVES_FILENAME = "dependent_variable_descriptives.csv"
 AIC_BIC_COMPARISON_FILENAME = "aic_bic_comparison.csv"
@@ -104,95 +109,15 @@ OUTCOME_DISPLAY_LABELS: dict[str, str] = {
 
 FIELD_SHARE_TERMS = "FIELD_SHARE_TERMS"
 BROAD_FIELD_SHARE_TERMS = "BROAD_FIELD_SHARE_TERMS"
+INBREEDING_MODEL_TERM = f"C({IS_INBRED})"
+ACADEMIC_AGE_MODEL_TERM = ACADEMIC_AGE
+ACADEMIC_TITLE_MODEL_TERM = f"C({TITLE})"
+ACADEMIC_AGE_SQUARED_MODEL_TERM = f"I({ACADEMIC_AGE} ** 2)"
+INBREEDING_COEFFICIENT_TERM = f"{INBREEDING_MODEL_TERM}[T.True]"
 N_COAUTHORS_50 = "n_coauthors_50"
 COAUTHORS_50_REACHABLE = "coauthors_50_reachable"
 LOG1P_N_COAUTHORS_50 = "log1p_n_coauthors_50"
 
-MODEL9_REFERENCE_TERMS = (
-    "C(is_inbred)",
-    "academic_age",
-    "C(title)",
-    "coaffiliation_publication_share",
-    MEDIAN_COAUTHORS_PER_PUBLICATION,
-    "n_away_years_domestic",
-    "n_away_years_abroad",
-    "first_year",
-    FIELD_SHARE_TERMS,
-)
-MODEL9_LOG_ROBUSTNESS_TERMS = (
-    *MODEL9_REFERENCE_TERMS,
-    LOG1P_N_COAUTHORS_50,
-    COAUTHORS_50_REACHABLE,
-)
-
-PAPER_REGRESSION_MODEL_TERMS: dict[str, tuple[str, ...]] = {
-    "m1": ("C(is_inbred)", "academic_age", "C(title)"),
-    "m2": ("C(is_inbred)", "academic_age", "C(title)", "n_away_years"),
-    "m3": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "n_away_years_domestic",
-        "n_away_years_abroad",
-    ),
-    "m4": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "n_away_years",
-        "n_away_years_abroad",
-    ),
-    "m5": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "n_away_years_domestic",
-        "n_away_years_abroad",
-        "coaffiliation_publication_share",
-    ),
-    "m6": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "coaffiliation_publication_share",
-        MEDIAN_COAUTHORS_PER_PUBLICATION,
-        "n_away_years_domestic",
-        "n_away_years_abroad",
-    ),
-    "m7": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "coaffiliation_publication_share",
-        MEDIAN_COAUTHORS_PER_PUBLICATION,
-        "n_away_years_domestic",
-        "n_away_years_abroad",
-        "I(academic_age ** 2)",
-    ),
-    "m8": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "coaffiliation_publication_share",
-        MEDIAN_COAUTHORS_PER_PUBLICATION,
-        "n_away_years_domestic",
-        "n_away_years_abroad",
-        FIELD_SHARE_TERMS,
-    ),
-    "m9": (*MODEL9_REFERENCE_TERMS, N_COAUTHORS_50, COAUTHORS_50_REACHABLE),
-    "m10": (
-        "C(is_inbred)",
-        "academic_age",
-        "C(title)",
-        "coaffiliation_publication_share",
-        MEDIAN_COAUTHORS_PER_PUBLICATION,
-        "n_away_years_domestic",
-        "first_year",
-        FIELD_SHARE_TERMS,
-        N_COAUTHORS_50,
-        COAUTHORS_50_REACHABLE,
-    ),
-}
 REGRESSION_TITLE_EXCLUSIONS: tuple[str, ...] = ()
 
 # Regression-specific fields and preserved input/output projections.

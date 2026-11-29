@@ -24,6 +24,8 @@ from acib.constants import (
 from acib.mobility.constants import (
     MEAN_COAUTHORS_PER_PUBLICATION,
     MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
 )
 from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
@@ -81,11 +83,14 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
         digits=1,
     ),
     ContinuousVariable(
-        "n_away_years_domestic", "Domestic mobility [years]", digits=0, mean_sd_digits=1
+        N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        "Domestic mobility (author affiliation) [years]",
+        digits=0,
+        mean_sd_digits=1,
     ),
     ContinuousVariable(
-        "n_away_years_abroad",
-        "International mobility [years]",
+        N_AUTHOR_AWAY_YEARS_ABROAD,
+        "International mobility (author affiliation) [years]",
         digits=0,
         mean_sd_digits=1,
     ),

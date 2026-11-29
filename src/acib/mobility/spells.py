@@ -23,10 +23,16 @@ from acib.mobility.constants import (
     LONG_PUBLICATION_MOBILITY,
     MAX_AWAY_SPELL_YEARS,
     MOBILITY_INSTITUTION_KEY as MOBILITY_INSTITUTION_KEY_COLUMN,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
     N_AWAY_PUBLICATIONS,
     N_AWAY_YEARS,
     N_AWAY_YEARS_ABROAD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
     N_AWAY_YEARS_DOMESTIC,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
     N_COAFFILIATION_PUBLICATIONS,
     N_COAFFILIATIONS,
     N_UNIQUE_AFFILIATIONS,
@@ -38,8 +44,12 @@ from acib.name_disambiguation.constants import (
 )
 
 _COUNTRY_SET_COLUMN = "country_set"
+_AUTHOR_COUNTRY_SET_COLUMN = "_author_country_set"
 _HAS_HOME_COLUMN = "has_home"
 _INSTITUTION_SET_COLUMN = "inst_set"
+_IS_AUTHOR_ABROAD_AWAY_COLUMN = "_is_author_abroad_away"
+_IS_AUTHOR_DOMESTIC_AWAY_COLUMN = "_is_author_domestic_away"
+_IS_ABROAD_AWAY_COLUMN = "is_abroad_away"
 _IS_AWAY_COLUMN = "is_away"
 _IS_COAFFILIATED_COLUMN = "is_coaffiliated"
 _MOBILITY_COUNTRY_SET_COLUMN = "_mobility_country_set"
@@ -74,6 +84,8 @@ def detect_publication_mobility_spell(
       from a publication.
     - co-affiliations like {A, B} do not count as away if A is home.
     - domestic away years are away years without a non-Austrian country.
+    - author-affiliation measures use each focal author's joined affiliation
+      country metadata, separately from publication-level country evidence.
     - short mobility: max away spell <= threshold years.
     - long mobility:  max away spell > threshold years.
     """
@@ -87,6 +99,12 @@ def detect_publication_mobility_spell(
         N_AWAY_YEARS: 0,
         N_AWAY_YEARS_DOMESTIC: 0,
         N_AWAY_YEARS_ABROAD: 0,
+        N_AWAY_YEARS_ABROAD_PERIOD: 0,
+        N_AWAY_YEARS_DOMESTIC_PERIOD: 0,
+        N_AUTHOR_AWAY_YEARS_ABROAD: 0,
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD: 0,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC: 0,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD: 0,
         HAS_ANY_COAFFILIATION: False,
         N_COAFFILIATION_PUBLICATIONS: 0,
         N_COAFFILIATIONS: 0,
@@ -113,6 +131,11 @@ def detect_publication_mobility_spell(
     tmp[_MOBILITY_COUNTRY_SET_COLUMN] = (
         tmp[country_column].map(normalized_country_set) if country_column else [set()] * len(tmp)
     )
+    tmp[_AUTHOR_COUNTRY_SET_COLUMN] = (
+        tmp[COUNTRY_COLUMN].map(normalized_country_set)
+        if COUNTRY_COLUMN in tmp.columns
+        else [set()] * len(tmp)
+    )
 
     paper_sets = (
         tmp.groupby(eid_column)
@@ -124,6 +147,7 @@ def detect_publication_mobility_spell(
                     lambda values: set(values.dropna()),
                 ),
                 _COUNTRY_SET_COLUMN: (_MOBILITY_COUNTRY_SET_COLUMN, union_sets),
+                _AUTHOR_COUNTRY_SET_COLUMN: (_AUTHOR_COUNTRY_SET_COLUMN, union_sets),
             }
         )
         .sort_values(ARTICLE_COVER_DATE_COLUMN)
@@ -183,17 +207,73 @@ def detect_publication_mobility_spell(
     away_years = sorted(paper_sets.loc[paper_sets[_IS_AWAY_COLUMN], _YEAR_COLUMN].dropna().unique())
 
     n_away_years = len(away_years)
+    paper_sets[_IS_ABROAD_AWAY_COLUMN] = paper_sets[_IS_AWAY_COLUMN] & paper_sets[
+        _COUNTRY_SET_COLUMN
+    ].map(has_non_austrian_country)
     away_abroad_years = sorted(
-        paper_sets.loc[
-            paper_sets[_IS_AWAY_COLUMN]
-            & paper_sets[_COUNTRY_SET_COLUMN].map(has_non_austrian_country),
-            _YEAR_COLUMN,
-        ]
-        .dropna()
-        .unique()
+        paper_sets.loc[paper_sets[_IS_ABROAD_AWAY_COLUMN], _YEAR_COLUMN].dropna().unique()
     )
     n_away_years_abroad = len(away_abroad_years)
     n_away_years_domestic = len(set(away_years) - set(away_abroad_years))
+    domestic_away_years = sorted(set(away_years) - set(away_abroad_years))
+    contradictory_years = set(
+        paper_sets.loc[
+            paper_sets[_HAS_HOME_COLUMN]
+            | (paper_sets[_IS_AWAY_COLUMN] & ~paper_sets[_IS_ABROAD_AWAY_COLUMN]),
+            _YEAR_COLUMN,
+        ].dropna()
+    )
+    n_away_years_abroad_period = _inferred_period_year_count(
+        observed_years=away_abroad_years,
+        contradictory_years=contradictory_years,
+    )
+    contradictory_domestic_years = set(
+        paper_sets.loc[
+            paper_sets[_HAS_HOME_COLUMN] | paper_sets[_IS_ABROAD_AWAY_COLUMN],
+            _YEAR_COLUMN,
+        ].dropna()
+    )
+    n_away_years_domestic_period = _inferred_period_year_count(
+        observed_years=domestic_away_years,
+        contradictory_years=contradictory_domestic_years,
+    )
+
+    paper_sets[_IS_AUTHOR_ABROAD_AWAY_COLUMN] = paper_sets[_IS_AWAY_COLUMN] & paper_sets[
+        _AUTHOR_COUNTRY_SET_COLUMN
+    ].map(has_non_austrian_country)
+    paper_sets[_IS_AUTHOR_DOMESTIC_AWAY_COLUMN] = (
+        paper_sets[_IS_AWAY_COLUMN]
+        & paper_sets[_AUTHOR_COUNTRY_SET_COLUMN].map(has_austrian_country)
+        & ~paper_sets[_IS_AUTHOR_ABROAD_AWAY_COLUMN]
+    )
+    author_abroad_years = sorted(
+        paper_sets.loc[paper_sets[_IS_AUTHOR_ABROAD_AWAY_COLUMN], _YEAR_COLUMN].dropna().unique()
+    )
+    author_domestic_years = sorted(
+        paper_sets.loc[paper_sets[_IS_AUTHOR_DOMESTIC_AWAY_COLUMN], _YEAR_COLUMN].dropna().unique()
+    )
+    author_abroad_contradictory_years = set(
+        paper_sets.loc[
+            paper_sets[_HAS_HOME_COLUMN] | paper_sets[_IS_AUTHOR_DOMESTIC_AWAY_COLUMN],
+            _YEAR_COLUMN,
+        ].dropna()
+    )
+    author_domestic_contradictory_years = set(
+        paper_sets.loc[
+            paper_sets[_HAS_HOME_COLUMN] | paper_sets[_IS_AUTHOR_ABROAD_AWAY_COLUMN],
+            _YEAR_COLUMN,
+        ].dropna()
+    )
+    n_author_away_years_abroad = len(author_abroad_years)
+    n_author_away_years_domestic = len(author_domestic_years)
+    n_author_away_years_abroad_period = _inferred_period_year_count(
+        observed_years=author_abroad_years,
+        contradictory_years=author_abroad_contradictory_years,
+    )
+    n_author_away_years_domestic_period = _inferred_period_year_count(
+        observed_years=author_domestic_years,
+        contradictory_years=author_domestic_contradictory_years,
+    )
 
     result = {
         **base_result,
@@ -201,6 +281,12 @@ def detect_publication_mobility_spell(
         N_AWAY_YEARS: n_away_years,
         N_AWAY_YEARS_DOMESTIC: n_away_years_domestic,
         N_AWAY_YEARS_ABROAD: n_away_years_abroad,
+        N_AWAY_YEARS_ABROAD_PERIOD: n_away_years_abroad_period,
+        N_AWAY_YEARS_DOMESTIC_PERIOD: n_away_years_domestic_period,
+        N_AUTHOR_AWAY_YEARS_ABROAD: n_author_away_years_abroad,
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD: n_author_away_years_abroad_period,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC: n_author_away_years_domestic,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD: n_author_away_years_domestic_period,
     }
 
     if n_away_publications == 0:
@@ -230,8 +316,32 @@ def detect_publication_mobility_spell(
     return result
 
 
+def _inferred_period_year_count(
+    *,
+    observed_years: list[int],
+    contradictory_years: set[int],
+) -> int:
+    """Count observed mobility years and compatible interpolated years.
+
+    Years without publications are inferred only between consecutive observed
+    years of the same mobility type. Contradictory affiliation evidence in the
+    candidate interval, including an endpoint year, interrupts interpolation.
+
+    :param observed_years: Distinct years observed for the mobility type.
+    :param contradictory_years: Years with evidence incompatible with that type.
+    :return: Number of distinct years in inferred mobility periods.
+    """
+    ordered_observed_years = sorted(set(observed_years))
+    period_years = set(ordered_observed_years)
+    for previous_year, current_year in pairwise(ordered_observed_years):
+        candidate_period = set(range(previous_year, current_year + 1))
+        if not candidate_period.intersection(contradictory_years):
+            period_years.update(range(previous_year, current_year + 1))
+    return len(period_years)
+
+
 def publication_country_column(frame: pd.DataFrame) -> str | None:
-    """Choose the available country field for mobility analysis.
+    """Choose the available publication-level country field for mobility analysis.
 
     :param frame: Publication-affiliation rows.
     :return: Preferred country column, or ``None`` when absent.
@@ -297,3 +407,12 @@ def has_non_austrian_country(countries: set[str]) -> bool:
     :return: Whether any country is not Austria.
     """
     return any(country != "austria" for country in countries)
+
+
+def has_austrian_country(countries: set[str]) -> bool:
+    """Check whether a country set includes Austria.
+
+    :param countries: Normalized country names.
+    :return: Whether Austria is present.
+    """
+    return "austria" in countries

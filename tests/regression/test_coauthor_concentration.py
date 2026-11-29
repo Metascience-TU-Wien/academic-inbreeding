@@ -7,13 +7,10 @@ import pandas as pd
 import pytest
 from pandera.errors import SchemaError
 
-from acib.regression.constants import (
-    MODEL9_REFERENCE_TERMS,
-    PAPER_REGRESSION_MODEL_TERMS,
-)
 from acib.regression.data import prepare_regression_data
 from acib.regression.input import build_regression_input
 from acib.regression.schemas import RegressionInputOutputSchema
+from acib.regression.specs import MODEL9_REFERENCE_TERMS, PAPER_REGRESSION_MODEL_TERMS
 
 
 def _articles(author_lists: list[str]) -> pd.DataFrame:
@@ -40,6 +37,12 @@ def _professor(publication_count: int) -> pd.DataFrame:
             "academic_age_years": [20],
             "first_date": ["2000-01-01"],
             "median_coauthors_per_publication": [1.5],
+            "n_away_years_domestic_period": [0],
+            "n_away_years_abroad_period": [0],
+            "n_author_away_years_domestic": [0],
+            "n_author_away_years_abroad": [0],
+            "n_author_away_years_domestic_period": [0],
+            "n_author_away_years_abroad_period": [0],
         }
     )
 

@@ -20,12 +20,30 @@ from acib.constants import (
     PP_TOP_5,
     PP_TOP_10,
 )
+from acib.mobility.constants import (
+    COAFFILIATION_PUBLICATION_SHARE,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS,
+    N_AWAY_YEARS_ABROAD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
+    N_AWAY_YEARS_DOMESTIC,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
+)
 from acib.regression.config import OLS_MODEL_TYPES
 from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
     ABSOLUTE_TOP_PERCENTILE_OUTCOMES,
+    ACADEMIC_AGE_MODEL_TERM,
+    ACADEMIC_AGE_SQUARED_MODEL_TERM,
+    ACADEMIC_TITLE_MODEL_TERM,
     COAUTHORS_50_REACHABLE,
-    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    FIRST_YEAR,
+    INBREEDING_COEFFICIENT_TERM,
+    INBREEDING_MODEL_TERM,
     N_COAUTHORS_50,
     OUTCOME_DISPLAY_LABELS,
 )
@@ -49,6 +67,49 @@ TITLE_ORDER: tuple[str, ...] = (
 )
 LATEX_ROW_END = r"\\"
 MODEL_COMPARISON_MODEL_IDS: tuple[str, ...] = tuple(f"m{index}" for index in range(1, 11))
+_DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
+    (INBREEDING_MODEL_TERM, "Inbreeding", INBREEDING_COEFFICIENT_TERM),
+    (ACADEMIC_AGE_MODEL_TERM, "Academic age", ACADEMIC_AGE_MODEL_TERM),
+    (ACADEMIC_AGE_SQUARED_MODEL_TERM, r"Academic age$^2$", ACADEMIC_AGE_SQUARED_MODEL_TERM),
+    (N_AWAY_YEARS, "Total mobility", N_AWAY_YEARS),
+    (N_AWAY_YEARS_DOMESTIC, "Domestic mobility", N_AWAY_YEARS_DOMESTIC),
+    (N_AWAY_YEARS_ABROAD, "International mobility", N_AWAY_YEARS_ABROAD),
+    (N_AWAY_YEARS_DOMESTIC_PERIOD, "Domestic mobility", N_AWAY_YEARS_DOMESTIC_PERIOD),
+    (N_AWAY_YEARS_ABROAD_PERIOD, "International mobility", N_AWAY_YEARS_ABROAD_PERIOD),
+    (
+        N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        "Domestic mobility (author affiliation)",
+        N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    ),
+    (
+        N_AUTHOR_AWAY_YEARS_ABROAD,
+        "International mobility (author affiliation)",
+        N_AUTHOR_AWAY_YEARS_ABROAD,
+    ),
+    (
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        "Domestic mobility period (author affiliation)",
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    ),
+    (
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        "International mobility period (author affiliation)",
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    ),
+    (
+        COAFFILIATION_PUBLICATION_SHARE,
+        "Co-affiliation publication share",
+        COAFFILIATION_PUBLICATION_SHARE,
+    ),
+    (
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        "Median coauthors",
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+    ),
+    (N_COAUTHORS_50, r"Co-author core size (>50\%)", N_COAUTHORS_50),
+    (COAUTHORS_50_REACHABLE, "Co-author majority coverage", COAUTHORS_50_REACHABLE),
+    (FIRST_YEAR, "First publication year", FIRST_YEAR),
+)
 _ESTIMATOR_DISPLAY_NAMES = {
     "frac": "Fractional logit",
     "huber": "Huber",
@@ -200,60 +261,52 @@ def performance_latex_table(
     )
     lines.append(r"\midrule")
     lines.append("")
-    lines.append(coefficient_row("Inbreeding", columns, term_name="C(is_inbred)[T.True]"))
-    lines.append("")
-    lines.append(coefficient_row("Academic age", columns, term_name="academic_age"))
-    lines.append("")
-    lines.append(r"\addlinespace[3pt]")
-    lines.append("")
-    lines.append(
-        rf"\multicolumn{{{1 + 3 * len(columns)}}}"
-        r"{@{}l}{\textit{Academic title (ref.: Full Prof.)}} \\[2pt]"
-    )
-    lines.append("")
-    for title in title_rows_for_columns(columns):
-        lines.append(title_row(title, columns))
-        lines.append("")
-    lines.append(
-        coefficient_row(
-            "Co-affiliation publication share",
+    lines.extend(
+        active_coefficient_rows(
             columns,
-            term_name="coaffiliation_publication_share",
+            formula_terms=(
+                INBREEDING_MODEL_TERM,
+                ACADEMIC_AGE_MODEL_TERM,
+                ACADEMIC_AGE_SQUARED_MODEL_TERM,
+            ),
         )
     )
-    lines.append("")
-    lines.append(
-        coefficient_row(
-            "Median coauthors",
+    if any(_model_uses_term(column.model, ACADEMIC_TITLE_MODEL_TERM) for column in columns):
+        lines.extend(
+            [
+                r"\addlinespace[3pt]",
+                "",
+                (
+                    rf"\multicolumn{{{1 + 3 * len(columns)}}}"
+                    r"{@{}l}{\textit{Academic title (ref.: Full Prof.)}} \\[2pt]"
+                ),
+                "",
+            ]
+        )
+        for title in title_rows_for_columns(columns):
+            lines.extend([title_row(title, columns), ""])
+    lines.extend(
+        active_coefficient_rows(
             columns,
-            term_name=MEDIAN_COAUTHORS_PER_PUBLICATION,
+            formula_terms=(
+                COAFFILIATION_PUBLICATION_SHARE,
+                MEDIAN_COAUTHORS_PER_PUBLICATION,
+                N_COAUTHORS_50,
+                COAUTHORS_50_REACHABLE,
+                N_AWAY_YEARS,
+                N_AWAY_YEARS_DOMESTIC,
+                N_AWAY_YEARS_ABROAD,
+                N_AUTHOR_AWAY_YEARS_DOMESTIC,
+                N_AUTHOR_AWAY_YEARS_ABROAD,
+                N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+                N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+                N_AWAY_YEARS_DOMESTIC_PERIOD,
+                N_AWAY_YEARS_ABROAD_PERIOD,
+                FIRST_YEAR,
+            ),
         )
     )
-    lines.append("")
-    lines.append(
-        coefficient_row(
-            r"Co-author core size (>50\%)",
-            columns,
-            term_name=N_COAUTHORS_50,
-        )
-    )
-    lines.append("")
-    lines.append(
-        coefficient_row(
-            "Co-author majority coverage",
-            columns,
-            term_name=COAUTHORS_50_REACHABLE,
-        )
-    )
-    lines.append("")
-    lines.append(coefficient_row("Domestic mobility", columns, term_name="n_away_years_domestic"))
-    lines.append("")
-    lines.append(
-        coefficient_row("International mobility", columns, term_name="n_away_years_abroad")
-    )
-    lines.append("")
-    lines.append(coefficient_row("First publication year", columns, term_name="first_year"))
-    lines.append("")
+    lines.extend(additional_coefficient_rows(columns))
     lines.append(r"\addlinespace[3pt]")
     lines.append("")
     lines.extend(discipline_control_rows(columns))
@@ -287,7 +340,9 @@ def can_render_model10_without_international_mobility_table(
 ) -> bool:
     outcomes = (*relative_outcomes, *absolute_outcomes)
     return bool(relative_outcomes and absolute_outcomes) and all(
-        (outcome, "m10") in models for outcome in outcomes
+        (outcome, "m10") in models
+        and _model_uses_term(models[(outcome, "m10")], INBREEDING_MODEL_TERM)
+        for outcome in outcomes
     )
 
 
@@ -598,60 +653,63 @@ def absolute_top_percentile_latex_table(
         ),
         r"\midrule",
         "",
-        coefficient_row("Inbreeding", columns, term_name="C(is_inbred)[T.True]"),
-        "",
-        coefficient_row("Academic age", columns, term_name="academic_age"),
-        "",
-        r"\addlinespace[3pt]",
-        "",
-        r"\multicolumn{10}{@{}l}{\textit{Academic title (ref.: Full Prof.)}} \\[2pt]",
-        "",
     ]
-    for title in title_rows_for_columns(columns):
-        lines.extend([title_row(title, columns), ""])
     lines.extend(
-        [
-            coefficient_row(
-                "Co-affiliation publication share",
-                columns,
-                term_name="coaffiliation_publication_share",
+        active_coefficient_rows(
+            columns,
+            formula_terms=(
+                INBREEDING_MODEL_TERM,
+                ACADEMIC_AGE_MODEL_TERM,
+                ACADEMIC_AGE_SQUARED_MODEL_TERM,
             ),
-            "",
-            coefficient_row(
-                "Median coauthors", columns, term_name=MEDIAN_COAUTHORS_PER_PUBLICATION
-            ),
-            "",
-            coefficient_row(
-                r"Co-author core size (>50\%)",
-                columns,
-                term_name=N_COAUTHORS_50,
-            ),
-            "",
-            coefficient_row(
-                "Co-author majority coverage",
-                columns,
-                term_name=COAUTHORS_50_REACHABLE,
-            ),
-            "",
-            coefficient_row("Domestic mobility", columns, term_name="n_away_years_domestic"),
-            "",
-            coefficient_row("International mobility", columns, term_name="n_away_years_abroad"),
-            "",
-            coefficient_row("First publication year", columns, term_name="first_year"),
-            "",
-            r"\addlinespace[3pt]",
-            "",
-            latex_row(
-                [
-                    "ASJC field shares",
-                    (rf"\multicolumn{{9}}{{c}}{{" f"{field_share_description}}}"),
-                ]
-            ),
-            "",
-            r"\midrule",
-            "",
-        ]
+        )
     )
+    if any(_model_uses_term(column.model, ACADEMIC_TITLE_MODEL_TERM) for column in columns):
+        lines.extend(
+            [
+                r"\addlinespace[3pt]",
+                "",
+                r"\multicolumn{10}{@{}l}{\textit{Academic title (ref.: Full Prof.)}} \\[2pt]",
+                "",
+            ]
+        )
+        for title in title_rows_for_columns(columns):
+            lines.extend([title_row(title, columns), ""])
+    lines.extend(
+        active_coefficient_rows(
+            columns,
+            formula_terms=(
+                COAFFILIATION_PUBLICATION_SHARE,
+                MEDIAN_COAUTHORS_PER_PUBLICATION,
+                N_COAUTHORS_50,
+                COAUTHORS_50_REACHABLE,
+                N_AWAY_YEARS,
+                N_AWAY_YEARS_DOMESTIC,
+                N_AWAY_YEARS_ABROAD,
+                N_AUTHOR_AWAY_YEARS_DOMESTIC,
+                N_AUTHOR_AWAY_YEARS_ABROAD,
+                N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+                N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+                FIRST_YEAR,
+            ),
+        )
+    )
+    lines.extend(additional_coefficient_rows(columns))
+    if any(column.model.share_control_type == "detailed_asjc_shares" for column in columns):
+        lines.extend(
+            [
+                r"\addlinespace[3pt]",
+                "",
+                latex_row(
+                    [
+                        "ASJC field shares",
+                        (rf"\multicolumn{{9}}{{c}}{{" f"{field_share_description}}}"),
+                    ]
+                ),
+                "",
+            ]
+        )
+    lines.extend([r"\midrule", ""])
     if len(set(sample_sizes)) > 1:
         lines.extend([observations_row(columns), ""])
     if all(column.model.model_type in OLS_MODEL_TYPES for column in columns):
@@ -933,6 +991,165 @@ def coefficient_row(label: str, columns: list[LatexModelColumn], *, term_name: s
     for column in columns:
         cells.extend(format_coefficient_cells(column.term(term_name)))
     return latex_row(cells)
+
+
+def _model_uses_term(model: FittedRegressionModel, formula_term: str) -> bool:
+    """Return whether a fitted model's specification includes a formula term.
+
+    :param model: Fitted model whose configured specification is inspected.
+    :param formula_term: Formula term to check.
+    :return: Whether the term is present before or after dynamic share expansion.
+    """
+    return formula_term in model.spec.terms or formula_term in model.spec.expanded_terms(
+        data=model.model_data
+    )
+
+
+def active_coefficient_rows(
+    columns: list[LatexModelColumn],
+    *,
+    formula_terms: tuple[str, ...],
+) -> list[str]:
+    """Render only the known coefficient rows included by the fitted models.
+
+    :param columns: Model columns represented in the table.
+    :param formula_terms: Ordered formula terms considered in this section.
+    :return: LaTeX rows and their standard separating blank lines.
+    """
+    rows: list[str] = []
+    for formula_term in formula_terms:
+        if not any(_model_uses_term(column.model, formula_term) for column in columns):
+            continue
+        label, coefficient_term = _displayed_term_label(formula_term)
+        rows.extend([coefficient_row(label, columns, term_name=coefficient_term), ""])
+    return rows
+
+
+def _displayed_term_label(formula_term: str) -> tuple[str, str]:
+    """Return the established label and fitted coefficient name for a term.
+
+    :param formula_term: Formula term in a regression specification.
+    :return: The display label and corresponding fitted term name.
+    """
+    for term, label, coefficient_term in _DISPLAYED_COEFFICIENT_TERMS:
+        if term == formula_term:
+            return label, coefficient_term
+    return _fallback_term_label(formula_term, formula_term), formula_term
+
+
+def additional_coefficient_rows(columns: list[LatexModelColumn]) -> list[str]:
+    """Render table rows for active model terms without a standard display row.
+
+    Dynamic field-share columns are represented by the existing share summary,
+    while other formula terms receive a readable fallback label.
+
+    :param columns: Model columns represented in the table.
+    :return: LaTeX rows for additional active formula terms.
+    """
+    known_terms = {formula_term for formula_term, _, _ in _DISPLAYED_COEFFICIENT_TERMS} | {
+        ACADEMIC_TITLE_MODEL_TERM
+    }
+    ordered_terms: list[str] = []
+    share_terms: set[str] = set()
+    for column in columns:
+        expanded_terms = column.model.spec.expanded_terms(data=column.model.model_data)
+        for term in expanded_terms:
+            if term not in column.model.spec.terms:
+                share_terms.add(term)
+            if term not in ordered_terms:
+                ordered_terms.append(term)
+
+    rows: list[str] = []
+    for formula_term in ordered_terms:
+        if formula_term in known_terms or formula_term in share_terms:
+            continue
+        coefficient_names = _coefficient_names_for_formula_term(columns, formula_term)
+        for coefficient_name in coefficient_names:
+            label = _fallback_term_label(formula_term, coefficient_name)
+            rows.extend(
+                [
+                    coefficient_row(label, columns, term_name=coefficient_name),
+                    "",
+                ]
+            )
+    return rows
+
+
+def append_additional_comparison_rows(
+    lines: list[str],
+    columns: list[LatexModelColumn],
+) -> None:
+    """Append rows for nonstandard formula terms to a model-comparison table.
+
+    :param lines: LaTeX lines being assembled.
+    :param columns: Model columns represented in the comparison.
+    """
+    known_terms = {formula_term for formula_term, _, _ in _DISPLAYED_COEFFICIENT_TERMS} | {
+        ACADEMIC_TITLE_MODEL_TERM
+    }
+    ordered_terms: list[str] = []
+    share_terms: set[str] = set()
+    for column in columns:
+        expanded_terms = column.model.spec.expanded_terms(data=column.model.model_data)
+        for term in expanded_terms:
+            if term not in column.model.spec.terms:
+                share_terms.add(term)
+            if term not in ordered_terms:
+                ordered_terms.append(term)
+
+    for formula_term in ordered_terms:
+        if formula_term in known_terms or formula_term in share_terms:
+            continue
+        for coefficient_name in _coefficient_names_for_formula_term(columns, formula_term):
+            label = _fallback_term_label(formula_term, coefficient_name)
+            append_comparison_coefficient_rows(
+                lines,
+                label,
+                columns,
+                term_name=coefficient_name,
+            )
+
+
+def _coefficient_names_for_formula_term(
+    columns: list[LatexModelColumn],
+    formula_term: str,
+) -> list[str]:
+    """Find fitted coefficient names represented by a formula term.
+
+    :param columns: Model columns in the rendered table.
+    :param formula_term: Formula term whose fitted parameter names are wanted.
+    :return: Ordered unique parameter names for this term.
+    """
+    names: list[str] = []
+    categorical_prefix = f"{formula_term}[" if formula_term.startswith("C(") else None
+    for column in columns:
+        parameters = column.model.fit.params
+        if formula_term in parameters.index and formula_term not in names:
+            names.append(formula_term)
+        elif categorical_prefix is not None:
+            names.extend(
+                name
+                for name in parameters.index
+                if str(name).startswith(categorical_prefix) and name not in names
+            )
+    return names
+
+
+def _fallback_term_label(formula_term: str, coefficient_name: str) -> str:
+    """Create a readable LaTeX label for a predictor without a registered label.
+
+    :param formula_term: Formula expression used by the model.
+    :param coefficient_name: Encoded fitted parameter name.
+    :return: Human-readable and LaTeX-escaped label.
+    """
+    if formula_term.startswith("C(") and coefficient_name.startswith(f"{formula_term}[T."):
+        variable = formula_term[2:-1]
+        level = coefficient_name[len(formula_term) + 3 : -1]
+        return f"{latex_escape(variable.replace('_', ' '))}: {latex_escape(level)}"
+    variable = formula_term
+    if variable.startswith("I(") and variable.endswith(")"):
+        variable = variable[2:-1]
+    return latex_escape(variable.replace("_", " "))
 
 
 def title_row(title: str, columns: list[LatexModelColumn]) -> str:
@@ -1378,6 +1595,12 @@ def performance_table_note(
             "All models include the explanatory variables of the full specification except "
             "international mobility. "
         )
+    if model_id == "m9_period":
+        note += (
+            "Mobility period measures count observed away years and infer intervening years "
+            "only between consecutive compatible observations; no years are extrapolated "
+            "beyond observed endpoints. "
+        )
     note += r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
     note += (
         r"Definitions and calculations of the analytical variables are provided in "
@@ -1817,6 +2040,8 @@ def renderable_model_comparison_outcomes(
     ),
 ) -> tuple[str, ...]:
     """Return outcomes with all model specifications needed for comparison tables."""
+    if len(model_ids) < 2:
+        return ()
     available_outcomes = {outcome for outcome, _ in models}
     return tuple(
         outcome
@@ -1907,6 +2132,32 @@ def append_comparison_coefficient_rows(
 ) -> None:
     coefficients = [column.term(term_name) for column in columns]
     append_comparison_rows(lines, label, coefficients)
+
+
+def append_active_comparison_coefficient_row(
+    lines: list[str],
+    label: str,
+    columns: list[LatexModelColumn],
+    *,
+    formula_term: str,
+    coefficient_term: str | None = None,
+) -> None:
+    """Add a comparison row only when at least one displayed model uses it.
+
+    :param lines: LaTeX lines being assembled.
+    :param label: Human-readable coefficient label.
+    :param columns: Model columns represented in the comparison.
+    :param formula_term: Formula term controlling row inclusion.
+    :param coefficient_term: Fitted term name, if different from the formula term.
+    """
+    if not any(_model_uses_term(column.model, formula_term) for column in columns):
+        return
+    append_comparison_coefficient_rows(
+        lines,
+        label,
+        columns,
+        term_name=coefficient_term or formula_term,
+    )
 
 
 def append_comparison_title_rows(
@@ -2242,82 +2493,53 @@ def model_comparison_latex_table(
     ):
         lines.append(model_comparison_effect_header(columns))
     lines.append(r"\midrule")
-    append_comparison_coefficient_rows(
-        lines,
-        "Inbreeding",
-        columns,
-        term_name="C(is_inbred)[T.True]",
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "Academic age",
-        columns,
-        term_name="academic_age",
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        r"Academic age$^2$",
-        columns,
-        term_name="I(academic_age ** 2)",
-    )
-    lines.append(r"\addlinespace[4pt]")
-    lines.append(
-        rf"\multicolumn{{{len(columns) * 2 + 1}}}{{@{{}}l}}"
-        r"{\textit{Academic title (ref.: Full Prof.)}} \\[1pt]"
-    )
-    for title in title_rows_for_columns(columns):
-        append_comparison_title_rows(lines, title, columns)
-    lines.append(r"\addlinespace[3pt]")
-    append_comparison_coefficient_rows(
-        lines,
-        "Total mobility",
-        columns,
-        term_name="n_away_years",
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "Domestic mobility",
-        columns,
-        term_name="n_away_years_domestic",
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "International mobility",
-        columns,
-        term_name="n_away_years_abroad",
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "Co-affiliation publication share",
-        columns,
-        term_name="coaffiliation_publication_share",
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "Median coauthors per publication",
-        columns,
-        term_name=MEDIAN_COAUTHORS_PER_PUBLICATION,
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        r"Co-author core size (>50\%)",
-        columns,
-        term_name=N_COAUTHORS_50,
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "Co-author majority coverage",
-        columns,
-        term_name=COAUTHORS_50_REACHABLE,
-    )
-    append_comparison_coefficient_rows(
-        lines,
-        "First publication year",
-        columns,
-        term_name="first_year",
-    )
-    lines.append(r"\addlinespace[4pt]")
-    lines.append(model_comparison_inclusion_row("ASJC field shares", columns))
+    for formula_term in (
+        INBREEDING_MODEL_TERM,
+        ACADEMIC_AGE_MODEL_TERM,
+        ACADEMIC_AGE_SQUARED_MODEL_TERM,
+    ):
+        label, coefficient_term = _displayed_term_label(formula_term)
+        append_active_comparison_coefficient_row(
+            lines,
+            label,
+            columns,
+            formula_term=formula_term,
+            coefficient_term=coefficient_term,
+        )
+    if any(_model_uses_term(column.model, ACADEMIC_TITLE_MODEL_TERM) for column in columns):
+        lines.append(r"\addlinespace[4pt]")
+        lines.append(
+            rf"\multicolumn{{{len(columns) * 2 + 1}}}{{@{{}}l}}"
+            r"{\textit{Academic title (ref.: Full Prof.)}} \\[1pt]"
+        )
+        for title in title_rows_for_columns(columns):
+            append_comparison_title_rows(lines, title, columns)
+    for formula_term in (
+        N_AWAY_YEARS,
+        N_AWAY_YEARS_DOMESTIC,
+        N_AWAY_YEARS_ABROAD,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        N_AUTHOR_AWAY_YEARS_ABROAD,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        COAFFILIATION_PUBLICATION_SHARE,
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        N_COAUTHORS_50,
+        COAUTHORS_50_REACHABLE,
+        FIRST_YEAR,
+    ):
+        label, coefficient_term = _displayed_term_label(formula_term)
+        append_active_comparison_coefficient_row(
+            lines,
+            label,
+            columns,
+            formula_term=formula_term,
+            coefficient_term=coefficient_term,
+        )
+    append_additional_comparison_rows(lines, columns)
+    if any(column.model.share_control_type is not None for column in columns):
+        lines.append(r"\addlinespace[4pt]")
+        lines.append(model_comparison_inclusion_row("ASJC field shares", columns))
     lines.append(r"\midrule")
     if all(column.model.model_type in OLS_MODEL_TYPES for column in columns):
         lines.append(model_comparison_adjusted_r_squared_row(columns))

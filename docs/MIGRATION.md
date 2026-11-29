@@ -1,5 +1,380 @@
 # Migration plan and results
 
+## Targeted P4 matching verification — Name Matching Phase 4
+
+- Follow-up full-data audit report and CSV evidence are in
+  `reports/name_matching_p4_full_comparison/`. The P3-corrected baseline and
+  current implementation used the same configured inputs. P0–P3 resolved
+  pair sets and priorities are unchanged; there are 12 new P4 pairs, 160
+  removed P4 pairs, zero retained-pair priority changes, one researcher
+  gaining coverage, and 60 losing all resolved candidates. The report records
+  per-pair audit fields and identifies a possible false negative for
+  `(sc_id=70758, author_id=56727702300)` for review.
+- A second full integration-suite run completed with 26 passed and one
+  unrelated statistical-matching fixture failure: the fixture omits required
+  `n_coauthors_50`. The name-matching stage tests and name-matching workflow
+  integration test passed; no statistical-matching files were changed.
+- Migrated the source name-matching stage tests and added focused P4 regressions
+  for exact metadata-artifact reconstruction, constrained surname changes,
+  full-given-name overlap rejection, and protected false positives.
+- Verification commands:
+  - `uv run pytest tests/name_matching/ -q` — 368 passed.
+  - `uv run pytest tests/integration/test_name_matching_workflow.py -q` — 5 passed.
+  - `uv run ruff check src/acib/common/names.py src/acib/name_matching/matching.py tests/name_matching/test_matching.py` — passed.
+  - `uv run pre-commit run --files src/acib/common/names.py src/acib/name_matching/matching.py tests/name_matching/test_matching.py` — passed, including Flake8, Black, mypy, and isort.
+- The name-matching and workflow tests emitted three existing pandas
+  `FutureWarning`s about concatenation with empty entries; no test failures
+  occurred.
+- Ran a controlled full-data comparison with the same configured inputs
+  (`config/pipeline_v2_asjc_fix.toml`, 93,855 researcher rows and 679,324
+  candidate author rows). The baseline retained current P3 `names_match`
+  behavior but restored the prior P4 matching functions; pipeline outputs were
+  captured under `/tmp/opencode`, not written to configured production output
+  locations. Baseline: 38,695 resolved pairs. Updated: 38,547. Pair-level
+  comparison: 38,535 retained, 160 removed, and 12 added; all 12 additions
+  were at priority 4, and retained pairs had no priority changes.
+- The 12 added priority-4 pairs were `sc_id` 4198, 21760, 29326, 39741, 40230,
+  49622, 51138, 68664, 68731, 70073, 74463, and 79436. The requested
+  non-recovery cases 30643, 34715, and 73749 have the same resolved pairs and
+  priorities as baseline. The removed pairs are full-data behavioral changes
+  from the approved P4 name-compatibility safeguard; per-pair results are in
+  `/tmp/opencode/name_matching_p4_baseline.csv` and
+  `/tmp/opencode/name_matching_p4_updated.csv`.
+- Comparison limitations: the run used the configured research datasets and
+  compared resolved `(sc_id, author_id)` pairs and priority, not intermediate
+  candidate sets or byte-for-byte output files. Full-data run warnings included
+  mixed CSV column types and pandas concatenation with empty entries.
+
+## Targeted P4 recall and precision updates — Name Matching Phase 3
+
+- User-approved Phase 3 changes: P4 compound matching now checks first
+  full-given-name compatibility after field-shift alignment. Explicit P4
+  aliases and reordered complete given-name sets remain eligible; a shared
+  later name cannot by itself bridge conflicting full first names.
+- Added a separate P4 surname-field artifact rule, without changing the
+  existing metadata-artifact set or normalization behavior. It accepts only
+  one recognized artifact surname followed by the researcher's complete
+  given-name tokens and surname tokens, in that exact order.
+- Added three constrained P4 surname reconstructions: exact fused compound
+  surname with a complete shifted given-name component; one `rn`/`m`
+  transcription substitution with every other surname and ordered given-name
+  token identical; and a single `de`/`den` particle difference with all other
+  surname and given-name tokens identical. No generic fuzzy surname matching
+  was added. Cases `30643`, `34715`, and `73749` remain out of scope and are
+  intended to remain rejected.
+- The P3 safeguard, P0–P3 logic, priority ordering, inputs, downstream
+  disambiguation, and generated pipeline outputs were not changed. The
+  Paul–Vernant and Paul–Squifflet candidates remain protected by the existing
+  P3 surname-accounting check.
+- Phase 3 implementation is complete. Ruff and all applicable pre-commit
+  hooks, including Flake8, Black, isort, and mypy, passed for the modified
+  source files. No tests or controlled full-dataset comparison were run;
+  both are reserved for separately approved Phase 4.
+
+## P3 relocated-surname false-positive correction — Name Matching
+
+- User-approved behavior change: P3 name matching now requires every
+  substantive surname token in an explicit candidate surname-first name to be
+  accounted for in the corresponding researcher name. The relocated-surname
+  scorer enforces complete token coverage rather than allowing a compatible
+  token to obscure an unexplained substantive surname component.
+- This is deliberately directional: the matching API treats the first name as
+  the researcher and the second as the candidate. P0, P1, P2, P4, inputs, and
+  disambiguation scoring are unchanged. The change rejects the confirmed
+  Paul–Vernant and Paul–Squifflet cases while retaining the tested researcher-
+  to-candidate surname-transposition and compound-surname cases.
+- Disambiguation audit: `score_surname_evidence` detects incompatible
+  normalized surnames, but `_ENABLE_SURNAME_CONFLICT_BLOCKER` is false in the
+  current behavior, so `surname_conflict` contributes 0 points rather than a
+  negative blocker. This is unchanged; no disambiguation scoring modification
+  is included in this correction.
+- Controlled full-dataset comparison used the same unchanged inputs and
+  `pipeline_v2_asjc_fix.toml` for both runs (93,855 researchers; 679,324
+  candidate-affiliation rows; 1,695 researchers skipped due to existing
+  Scopus IDs). Baseline output contained 38,825 rows and 32,475 researchers
+  with candidate coverage; corrected output contained 38,695 rows and 32,438
+  covered researchers. Of 393 baseline P3 pairs no longer at P3, 263 remain as
+  P4 matches; 130 researcher-author pairs are absent from the corrected final
+  output. No distinct author pair was newly introduced. Thirty-seven
+  researchers lose all candidate coverage. The pair-level changes are recorded
+  in `reports/name_matching_p3_candidate_changes.csv` (393 rows: 263 P3-to-P4
+  reclassifications and 130 removals).
+- `sc_id=35196` now has only `author_id=56118749200` (priority 2); the
+  Vernant (`7102953298`) and Squifflet (`10044078300`) profiles are rejected.
+  No input data, P0/P1/P2/P4 implementation, or disambiguation scoring was
+  changed.
+- Verification: `uv run pytest tests/name_matching/ -q`: 333 passed, 3
+  pre-existing pandas FutureWarnings. `uv run pytest
+  tests/integration/test_name_matching_workflow.py -q`: 5 passed, 2
+  pre-existing pandas FutureWarnings. Ruff passed for the modified
+  implementation and tests. Mypy passed through the project's pre-commit hook;
+  direct `uv run mypy` is unavailable because the environment has no `mypy`
+  executable.
+
+## Author-affiliation mobility in M9 — Regression Phase 2
+
+- Explicitly approved scientific change: Model 9's reference terms now use
+  `n_author_away_years_domestic` and `n_author_away_years_abroad`, derived from
+  the focal author's own affiliation-country metadata. `m9`, `m9_reference`,
+  and `m9_log_robustness` inherit these observed-year terms.
+- `m9_period` now uses
+  `n_author_away_years_domestic_period` and
+  `n_author_away_years_abroad_period`. These replace, rather than accompany,
+  the observed author-specific mobility terms in that specification.
+- All four author-specific columns are carried from the canonical
+  `mobility.outputs.author_inbreeding_proxy` artifact into Regression's
+  researcher-level input and validated as nonnegative integers. The existing
+  publication-country mobility fields remain in that input and unchanged.
+  M1–M8 and M10 retain their existing terms. No TOML paths or output paths are
+  added.
+- Model coefficient rows and the M9-based descriptive-statistics table identify
+  the author-affiliation source in their labels, distinguishing them from
+  publication-country mobility terms that remain in other models. The dedicated
+  `performance_without_international_mobility.tex` remains based on M10 only.
+- Existing Mobility proxy artifacts without the four author-specific columns
+  fail the Regression input contract when inputs are rebuilt; rerun Mobility
+  explicitly before rebuilding Regression. Existing Regression input artifacts
+  without the new columns fail validation when reused. No freshness detection
+  or automatic replacement of present artifacts is implemented.
+- Phase 2 implementation is complete. Ruff and all applicable pre-commit hooks
+  passed, including Flake8, Black, isort, and mypy. No tests were modified or run
+  in Phase 2.
+- Phase 4: updated Regression tests for the new required input fields, model
+  terms, aggregation validation, and coefficient/descriptive LaTeX labels.
+  `uv run pytest tests/regression/ -q`: 125 passed, 2 existing statsmodels
+  runtime warnings. `uv run pytest tests/integration/test_regression_outputs.py
+  -q`: 8 passed. Ruff passed for Regression source and tests. Mypy passed via
+  `uv run pre-commit run mypy --files src/acib/regression tests/regression
+  tests/integration/test_regression_outputs.py`; standalone `uv run mypy
+  src/acib/regression` was unavailable because the project environment has no
+  `mypy` executable.
+- Broader `uv run pytest tests/integration/ -q`: 26 passed, 1 failed in the
+  unrelated Statistical Matching workflow test
+  `test_workflow_runs_from_toml_without_regression_upstream_execution`, whose
+  fixture lacks the already-required `n_coauthors_50` column. No changes were
+  made to Statistical Matching. Two existing Name Matching pandas
+  `FutureWarning`s also occurred. No direct source-vs-target regression run was
+  possible because the original Regression implementation is absent.
+
+## Author-affiliation mobility measures — Mobility Phase 2
+
+- Approved addition: four producer fields distinguish observed and
+  publication-inferred domestic/abroad away years using the focal author's own
+  affiliation-country metadata:
+  `n_author_away_years_domestic`,
+  `n_author_away_years_abroad`,
+  `n_author_away_years_domestic_period`, and
+  `n_author_away_years_abroad_period`.
+- The author-specific measures use `country` from the Mobility affiliation
+  metadata joined to the focal author's affiliation rows. They do not use the
+  publication-level `affiliation_country` union. The existing home-institution
+  rule remains: a publication with a home institution is not an away
+  publication, including a home/foreign co-affiliation. Austria remains the
+  domestic reference country. A publication with multiple focal-author
+  affiliations is classified abroad if any known focal-author affiliation is
+  outside Austria; it is classified domestic only when Austria is present and
+  no foreign country is present. Missing country metadata supplies neither
+  domestic nor abroad evidence.
+- Period fields apply the existing bounded interpolation algorithm to the new
+  author-specific observed years. Home evidence and observed mobility of the
+  opposite type interrupt interpolation. No extrapolation occurs before or
+  after observed endpoints. These remain publication-based affiliation proxies,
+  not evidence of physical residence or work location between publications.
+- Existing publication-country fields and classifications remain unchanged.
+  Regression continues consuming the existing fields; this addition does not
+  change M9, M10, regression inputs, TOML configuration, or existing output
+  paths. The four new fields are part of the Mobility author-proxy producer
+  contract. Regression does not use them; its derived consumer contract allows
+  them to be absent so existing compatible Mobility artifacts remain consumable.
+- Phase 2 implementation and scope-limited Ruff checks are complete. Ruff
+  passed for the changed Mobility modules. Standalone mypy was attempted but
+  could not start because the executable is unavailable in the `uv` environment.
+  Standalone mypy remains unavailable; the configured pre-commit mypy hook passed.
+- Phase 4 added Mobility tests proving that focal-author country metadata can
+  classify a publication differently from its publication-level country,
+  author-specific period interpolation and missing-country behavior. The
+  Mobility output-schema test validates presence and nonnegative integer values
+  for all four fields. The Mobility workflow integration verifies persistence
+  and that Regression's consumer contract remains compatible with proxies
+  containing the new fields; Regression also continues to accept legacy proxies
+  without the unused author-specific fields.
+- `uv run pytest tests/mobility/ tests/integration/test_mobility_workflow.py
+  tests/pipeline/test_dependencies.py tests/regression/test_mobility_period.py
+  -q`: **112 passed**, with four existing multiprocessing fork deprecation
+  warnings. This covers Mobility algorithms and contracts, persisted outputs,
+  stage dependency behavior, and the existing Regression mobility consumer
+  contract.
+- Ruff and all applicable pre-commit hooks passed, including Flake8, Black,
+  isort, and the configured mypy hook. Standalone `uv run mypy` cannot start
+  because its executable is unavailable.
+- The original repository contains Mobility behavior tests but no importable
+  Mobility implementation. Therefore source-versus-target execution was
+  unavailable. Regression coverage verifies that the original
+  publication-country measures remain unchanged when they disagree with the
+  new author-affiliation-country measures; no full-research-dataset comparison
+  was run.
+
+## Publication-inferred international-away periods — Mobility Phase 2
+
+- Approved Mobility-stage scope adds the producer-side field
+  `n_away_years_abroad_period`. The existing `n_away_years_abroad` measure
+  remains publication-year based. The existing publication-level away and
+  away-abroad classification is evaluated once and reused; its classification
+  rules, EID deduplication, date handling, subtype filtering, and existing
+  output value are preserved.
+- The user subsequently approved the analogous
+  `n_away_years_domestic_period` measure. It starts with the years counted by
+  the existing `n_away_years_domestic`; it fills only between consecutive
+  observed domestic-away years. Home-affiliation or international-away
+  publication evidence interrupts a candidate interval, including its endpoint
+  years. The original domestic calculation remains unchanged.
+- The period measure starts with all observed international-away publication
+  years. It fills calendar years only between consecutive such years and only
+  when no intervening year has evidence of a home-affiliation publication or a
+  domestic-only away publication. Either type of evidence interrupts the span,
+  including when it occurs in an endpoint year that also has a distinct
+  international-away publication. A year with missing/invalid affiliation
+  data does not itself provide international evidence. There is no extrapolation
+  before or after observed away years.
+- The configured article dataset is the observation window. No new TOML
+  parameters are added. The resulting years are consequently bounded by
+  observed international-away endpoints in that dataset.
+- Both period measures infer continuity, not verified physical presence abroad
+  or domestic mobility during publication-free years. A researcher may have
+  moved during those intervals without publishing; the existing observed-year
+  measures remain available without this interpolation assumption.
+- This phase changes only Mobility's producer calculation, output field
+  constant, and producer artifact contract. Regression input/model/table work
+  is deferred to its separate stage phase. The approved future Regression
+  design is an additional `m9_period` alternative with separate artifacts;
+  default M9 remains the reference, and a controlled comparison must precede
+  any proposed default change.
+- Phase 4 added focused tests for publication-free interpolation, home and
+  domestic interruptions, mixed same-year evidence, co-affiliated
+  home/foreign papers, duplicate EIDs/affiliations, missing evidence, bounded
+  endpoints, and both period measures being at least their corresponding
+  observed-year measures. The artifact schema requires both period fields to
+  be nonnegative integers; a Mobility workflow test verifies persisted values
+  and dtypes.
+- `uv run pytest tests/mobility/ -q`: **96 passed**, with four existing
+  multiprocessing fork deprecation warnings. `uv run pytest
+  tests/integration/test_mobility_workflow.py -q`: **2 passed**. Ruff and all
+  applicable pre-commit hooks, including mypy, passed. Standalone `uv run
+  mypy` remains unavailable.
+- The original source test for observed away years was inspected. It could not
+  be executed against the source repository because the imported
+  `nmp.mobility.inbreeding` implementation is absent; the corresponding
+  observed-year behavior remains covered by the migrated target test. The
+  configured full-data in-memory Mobility check was explicitly stopped before
+  author-chunk processing completed. It produced no complete-dataset invariant
+  results and wrote no configured artifacts.
+
+## Regression period-based mobility alternative — Phase 2
+
+- Approved addition: Regression input carries both
+  `n_away_years_domestic_period` and `n_away_years_abroad_period`, while
+  preserving the corresponding observed-year fields. The input contract requires
+  both period fields as nonnegative integers. Rebuilding uses the existing
+  Mobility author-proxy producer artifact; no duplicate TOML path or config
+  field was added. Existing Mobility artifacts lacking the producer fields fail
+  schema validation; existing artifacts are not freshness-checked or
+  automatically replaced when present.
+- Added `m9_period` as an alternative to default M9. It replaces both observed
+  mobility terms with their corresponding period measures and preserves the
+  remaining M9 terms. Default M9's formula and identifier remain unchanged.
+  Both observed and period versions of a mobility measure are not included
+  together in `m9_period`.
+- Dedicated coefficient, fit-statistics, formula, and summary artifacts are
+  derived under the configured Regression output directory; the period model's
+  LaTeX table has its own filename under the existing LaTeX output directory.
+  Existing aggregate model artifacts also report the added alternative so the
+  model remains visible for comparison. No output directory or TOML key was
+  added. The LaTeX mobility row uses the exact label “International mobility”;
+  the table note explains period inference and the lack of extrapolation.
+- The source repository contains Regression tests, the input-build script, and
+  TOML configuration but no Regression implementation package. Therefore its
+  tests/configuration can inform interface expectations, but direct
+  source-implementation comparison is unavailable.
+- Phase 2 implementation and static checks are complete: Ruff passed, and
+  `uv run pre-commit run --files ...` passed all applicable hooks, including its
+  mypy hook. Standalone `uv run mypy` could not start because the executable is
+  unavailable. No tests were added, migrated, or run in Phase 2.
+
+### Phase 4 — Regression period-based mobility verification
+
+- Added `tests/regression/test_mobility_period.py` for preservation of observed
+  mobility input values, M9-period term substitution, Mobility and Regression
+  input contracts, nonnegative/integer validation, and distinct coefficient,
+  fit-statistics, formula, summary, and LaTeX outputs. The LaTeX test verifies
+  the exact international-mobility label and period-inference note. Existing
+  Regression fixtures were updated to represent the now-required Mobility
+  producer fields; no other stage's tests were changed.
+- `uv run pytest tests/regression/ -q`: **122 passed**, with two existing
+  statsmodels ZINB runtime warnings.
+- `uv run pytest tests/integration/test_regression_outputs.py
+  tests/integration/test_stage_output_directories.py
+  tests/pipeline/test_dependencies.py -q`: **17 passed**. This covers explicit
+  Regression CLI/config behavior, output-directory ownership, and the existing
+  dependency behavior that ensures Mobility when Regression rebuilds inputs.
+- Full `uv run pytest tests/integration/ -q`: **26 passed, 1 failed**. The
+  unrelated Statistical Matching workflow test
+  `test_workflow_runs_from_toml_without_regression_upstream_execution` supplies
+  an input missing its required `n_coauthors_50` column. This failure is outside
+  the Regression changes; no Statistical Matching files or tests were changed.
+- The source Regression test module was inspected read-only. Collection could
+  not proceed because `scripts.run_regressions` is absent; `src/nmp/regression`
+  contains cached bytecode but no Python implementation files. Thus direct
+  source-versus-target fitting/output comparison was unavailable. The target
+  tests verify unchanged default M1–M10 registry and M9 terms against the
+  original test expectations, plus the approved additive alternative on
+  deterministic synthetic data. No full research-dataset comparison was run.
+- Ruff passed. All applicable pre-commit hooks passed, including the mypy hook;
+  standalone `uv run mypy` remains unavailable. No generated research outputs
+  were written.
+
+## Regression formula-driven LaTeX coefficient rows — Phase 2
+
+- Approved scope: render coefficient rows from the terms of each fitted
+  `RegressionModelSpec`, rather than emitting fixed coefficient rows regardless
+  of formula membership. In a single-model table, only included terms are
+  rendered. In a comparison table, rows are the ordered union of included
+  terms; models without a union term retain the existing unavailable-value
+  marker.
+- The regression suite passes its configured fitted model IDs to the general
+  model-comparison renderers, so adding a specification such as `m11` to
+  `PAPER_REGRESSION_MODEL_TERMS` also includes it in general model-comparison
+  tables. Existing M9 and M10-specialized reports remain specialized.
+- Known predictor labels and ordering are retained. Additional fitted terms
+  receive a readable fallback label derived from the formula term. Dynamic
+  field-share expansions continue to use the existing compact share-control
+  rows rather than being expanded into unrelated coefficient labels.
+- This necessarily removes placeholder `--` coefficient rows for omitted
+  terms in single-model tables. It also displays any active model term that a
+  previous fixed LaTeX row list did not show. Table typography, headers,
+  estimate formatting, and inference semantics are unchanged. Model formulas,
+  input artifacts, model fitting, scientific methods, and schemas are
+  unchanged.
+- Formula-term and coefficient names used by the renderer are imported from
+  `acib.regression.constants` (including shared source-field constants), rather
+  than repeating their string values in the LaTeX module. Variable construction
+  remains in Regression input preparation; it is intentionally distinct from
+  the per-model inclusion list in `PAPER_REGRESSION_MODEL_TERMS`.
+- Implementation touched `src/acib/regression/constants.py`,
+  `src/acib/regression/latex.py`, and `src/acib/regression/suite.py`. No
+  regression inputs, TOML configuration, generated artifacts, fitting
+  functions, or scientific calculations were changed.
+- Phase 4 added coverage for model-specific omitted rows, union rows in model
+  comparisons, M11 discovery, and the no-placeholder behavior in a comparison
+  where none of the models specifies inbreeding. `uv run pytest
+  tests/regression/ -q`: **117 passed**, with two existing statsmodels ZINB
+  runtime warnings.
+- The original repository's regression Python implementation is absent (only
+  regression tests and cached bytecode remain). Its source tests were inspected
+  read-only and confirm the default M1–M10 model IDs and formula-term
+  expectations; its implementation could not be executed for a numerical or
+  LaTeX-output comparison. Regression fitting and numerical output code were
+  not changed. No full research-dataset rerun was performed.
+
 ## P4 full-name surname metadata and academic-title experiment
 
 - The approved Rule A adds a P4-only fallback for a candidate surname field

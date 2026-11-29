@@ -46,6 +46,12 @@ from acib.mobility.constants import (
     LAST_DATE,
     MEAN_COAUTHORS_PER_PUBLICATION,
     MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
     N_UNIQUE,
     PERSON_TITLE_RAW,
     PUBLICATION_GENERAL_ASJC_SUBJECT_AREA_PUBLICATION_COUNTS as ARTICLE_GENERAL_ASJC_COUNTS,
@@ -934,6 +940,12 @@ def aggregate_regression_input(author_articles: pd.DataFrame) -> pd.DataFrame:
         "n_away_years": ("n_away_years", "first"),
         "n_away_years_domestic": ("n_away_years_domestic", "first"),
         "n_away_years_abroad": ("n_away_years_abroad", "first"),
+        N_AWAY_YEARS_DOMESTIC_PERIOD: (N_AWAY_YEARS_DOMESTIC_PERIOD, "first"),
+        N_AWAY_YEARS_ABROAD_PERIOD: (N_AWAY_YEARS_ABROAD_PERIOD, "first"),
+        N_AUTHOR_AWAY_YEARS_DOMESTIC: (N_AUTHOR_AWAY_YEARS_DOMESTIC, "first"),
+        N_AUTHOR_AWAY_YEARS_ABROAD: (N_AUTHOR_AWAY_YEARS_ABROAD, "first"),
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD: (N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD, "first"),
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD: (N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD, "first"),
         "total_coauthors_across_publications": ("total_coauthors_across_publications", "first"),
         MEAN_COAUTHORS_PER_PUBLICATION: (MEAN_COAUTHORS_PER_PUBLICATION, "first"),
         MEDIAN_COAUTHORS_PER_PUBLICATION: (MEDIAN_COAUTHORS_PER_PUBLICATION, "first"),
@@ -956,6 +968,34 @@ def aggregate_regression_input(author_articles: pd.DataFrame) -> pd.DataFrame:
         if output != grouping_column and spec[0] in aggregation_data.columns
     }
     result = aggregation_data.groupby(grouping_column).agg(**existing)
+    for period_column in (N_AWAY_YEARS_DOMESTIC_PERIOD, N_AWAY_YEARS_ABROAD_PERIOD):
+        if period_column not in result.columns:
+            continue
+        period_values = pd.to_numeric(result[period_column], errors="raise")
+        if period_values.isna().any() or not period_values.mod(1).eq(0).all():
+            raise ValueError(
+                f"Regression mobility period field '{period_column}' must be integral."
+            )
+        result[period_column] = period_values.astype("int64")
+    for author_mobility_column in (
+        N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        N_AUTHOR_AWAY_YEARS_ABROAD,
+        N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    ):
+        if author_mobility_column not in result.columns:
+            continue
+        mobility_values = pd.to_numeric(result[author_mobility_column], errors="raise")
+        if (
+            mobility_values.isna().any()
+            or not mobility_values.mod(1).eq(0).all()
+            or mobility_values.lt(0).any()
+        ):
+            raise ValueError(
+                f"Regression mobility field '{author_mobility_column}' must be "
+                "a nonnegative integer."
+            )
+        result[author_mobility_column] = mobility_values.astype("int64")
     if {"_first_impact_year", "_last_impact_year"}.issubset(result.columns):
         impact_span = result["_last_impact_year"] - result["_first_impact_year"] + 1
         result["public_prod_impact"] = result["n_public_impact"].div(
