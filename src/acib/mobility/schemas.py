@@ -27,13 +27,22 @@ from acib.mobility.constants import (
     AFFILIATION_TYPE,
     ARTICLE_AFFILIATION_ID,
     ARTICLE_COVER_DATE,
+    ARTICLE_SUBTYPE,
     AUTHOR_AFFILIATION_TYPE,
     CITY,
     COUNTRY,
     IS_INBREEDING_PROXY,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    MOBILITY_AUTHOR_PROFILE_ID,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
     UNMAPPED_AFFILIATION_ID,
 )
-from acib.name_disambiguation.constants import AUTHOR_IDS
+from acib.name_disambiguation.constants import AUTHOR_IDS, SELECTED_AUTHOR_IDS
 
 
 class MobilityArticleAuthorSchema(pa.DataFrameModel):
@@ -108,6 +117,40 @@ class MobilityAuthorInbreedingOutputSchema(pa.DataFrameModel):
 
     author_ids: Series[int] = pa.Field(alias=AUTHOR_IDS, nullable=False)
     is_inbreeding_proxy: Series[Any] | None = pa.Field(alias=IS_INBREEDING_PROXY, nullable=True)
+    median_coauthors_per_publication: Series[Any] | None = pa.Field(
+        alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
+        nullable=True,
+    )
+    n_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
 
     @pa.check(IS_INBREEDING_PROXY)
     @classmethod
@@ -127,12 +170,27 @@ class MobilityAuthorInbreedingOutputSchema(pa.DataFrameModel):
 
 
 class MobilityAuthorArticlesOutputSchema(pa.DataFrameModel):
-    """Validate author-article rows with grouped affiliation identifiers."""
+    """Validate profile-article rows with grouped and selected author identifiers."""
 
     eid: Series[Any] = pa.Field(alias=EID, nullable=False)
     author_ids: Series[int] = pa.Field(alias=AUTHOR_IDS, nullable=False)
     author_afids: Series[str] = pa.Field(alias=ARTICLE_AFFILIATION_ID, nullable=False)
     unmapped_id: Series[str] = pa.Field(alias=UNMAPPED_AFFILIATION_ID, nullable=False)
+    mobility_author_profile_id: Series[int] = pa.Field(
+        alias=MOBILITY_AUTHOR_PROFILE_ID, nullable=False
+    )
+    selected_author_ids: Series[Any] = pa.Field(alias=SELECTED_AUTHOR_IDS, nullable=True)
+    subtype: Series[Any] = pa.Field(alias=ARTICLE_SUBTYPE, nullable=True)
+
+    @pa.dataframe_check
+    @classmethod
+    def profile_article_pairs_are_unique(cls, frame: pd.DataFrame) -> bool:
+        """Require one article row per mobility profile/EID pair.
+
+        :param frame: Mobility author-article artifact.
+        :return: Whether all profile/EID pairs are unique.
+        """
+        return not frame.duplicated([AUTHOR_IDS, EID]).any()
 
     class Config:
         """Retain article metadata without coercion."""

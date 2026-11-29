@@ -71,14 +71,31 @@ GeoPackage datasets from `[data]`. It validates the tabular input boundaries,
 optionally restores title/university metadata by researcher ID, then delegates
 to `acib.mobility.inbreeding.analyze_academic_inbreeding`.
 That function invokes stage-local input preparation before classification.
-Results are written to the three explicit mobility output paths as author
-affiliation history, inbreeding proxies, and author articles. The author-articles
-artifact contains one row per mobility author profile and EID, with resolved
-`author_afids` and original `unmapped_id` values joined by semicolons. The
+Results are written to the explicit mobility output paths as author
+affiliation history, inbreeding proxies, and unique processed articles. The
+`author_articles.csv` artifact contains one row per unique Mobility
+author-profile/EID pair retained after affiliation and resolved-author
+filtering. It preserves `selected_author_ids` and article metadata including
+`subtype`. Mobility retains Affiliation subtype groups (`ar`, `cp`, `re`, `ch`,
+`sh`, `bk`, `dp`, `le`, `ed`, `no`) for affiliation histories and classification,
+and derives Research subtype groups (`ar`, `cp`, `re`, `ch`, `sh`, `bk`, `dp`)
+for research-derived profile variables. Missing or other subtype values are
+excluded from Mobility calculations and this artifact. The
+Mobility author-proxy artifact also contains both the existing mean and the
+median number of coauthors per Research publication; Regression uses the median
+as a separate predictor while retaining the mean field. The
 approved decision is that `professor_author_profiles.csv` must never be written
 to disk, including when professor merging is enabled. The mobility workflow
 remains a standalone command rather than a step in the minimal
 matching/disambiguation runner.
+
+Regression uses the Research subtype set (`ar`, `cp`, `re`, `ch`, `sh`, `bk`,
+`dp`) only for its ASJC field shares, coauthor-core measures, and
+Research-derived `first_year`. This filtering does not apply to publication
+counts, impact or disruption outcomes, Mobility classifications, or other
+Regression variables. Missing or unlisted subtype values are excluded from
+those three calculations; rebuilding Regression input requires the `subtype`
+column. Existing Regression artifacts reused without rebuilding are unchanged.
 
 ## Dependency-Aware Pipeline Configuration
 

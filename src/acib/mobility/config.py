@@ -34,7 +34,7 @@ class MobilityOutputs:
 
     @property
     def author_articles(self) -> Path:
-        """Return the author-articles artifact path."""
+        """Return the profile-author articles artifact path."""
         return self.directory / AUTHOR_ARTICLES_FILENAME
 
     def all_paths(self) -> tuple[Path, ...]:
@@ -57,7 +57,7 @@ class MobilityConfig:
     :param researcher_metadata: Researcher metadata artifact from name matching.
     :param article_author: External article-author evidence dataset.
     :param affiliations: External GeoPackage affiliation dataset.
-    :param outputs: Explicit paths for the three mobility artifacts.
+    :param outputs: Explicit paths for the mobility artifacts.
     :param enable_university_affiliation_inbreeding_detection: Use the stricter
         university/early-affiliation inbreeding rule.
     :param enable_coaffiliated_professor_merge: Merge professor rows for the

@@ -22,6 +22,11 @@ from acib.regression.constants import (
     DEPENDENT_VARIABLE_DESCRIPTIVES_FILENAME,
     INBREEDING_DISCIPLINE_SPEC_COMPARISON_FILENAME,
     LATEX_DIRECTORY_NAME,
+    MODEL9_PERIOD_COEFFICIENTS_FILENAME,
+    MODEL9_PERIOD_FIT_STATISTICS_FILENAME,
+    MODEL9_PERIOD_FORMULA_FILENAME,
+    MODEL9_PERIOD_LATEX_FILENAME,
+    MODEL9_PERIOD_SUMMARY_FILENAME,
     MODEL_COEFFICIENTS_FILENAME,
     MODEL_FIT_STATISTICS_FILENAME,
     MODEL_FORMULAS_FILENAME,
@@ -133,6 +138,31 @@ class RegressionOutputs:
         return self.directory / MODEL_FIT_STATISTICS_FILENAME
 
     @property
+    def model9_period_coefficients(self) -> Path:
+        """Return the dedicated M9-period coefficient artifact path."""
+        return self.directory / MODEL9_PERIOD_COEFFICIENTS_FILENAME
+
+    @property
+    def model9_period_fit_statistics(self) -> Path:
+        """Return the dedicated M9-period fit-statistics artifact path."""
+        return self.directory / MODEL9_PERIOD_FIT_STATISTICS_FILENAME
+
+    @property
+    def model9_period_formulas(self) -> Path:
+        """Return the dedicated M9-period formula report path."""
+        return self.directory / MODEL9_PERIOD_FORMULA_FILENAME
+
+    @property
+    def model9_period_summaries(self) -> Path:
+        """Return the dedicated M9-period summaries report path."""
+        return self.directory / MODEL9_PERIOD_SUMMARY_FILENAME
+
+    @property
+    def model9_period_latex(self) -> Path:
+        """Return the dedicated M9-period LaTeX table path."""
+        return self.latex_dir / MODEL9_PERIOD_LATEX_FILENAME
+
+    @property
     def dependent_variable_descriptives(self) -> Path:
         """Return the dependent-variable descriptives path."""
         return self.directory / DEPENDENT_VARIABLE_DESCRIPTIVES_FILENAME
@@ -197,6 +227,11 @@ class RegressionOutputs:
             self.robustness_model_coefficients,
             self.robustness_model_fit_statistics,
             self.model_fit_statistics,
+            self.model9_period_coefficients,
+            self.model9_period_fit_statistics,
+            self.model9_period_formulas,
+            self.model9_period_summaries,
+            self.model9_period_latex,
             self.dependent_variable_descriptives,
             self.aic_bic_comparison,
             self.aic_bic_ranked,

@@ -89,6 +89,7 @@ def test_scalar_cluster_alias_maps_to_canonical_profile_and_one_summary() -> Non
     articles = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "synthetic-eid",
                 "author_ids": "101,102,999",
                 "author_afids": "10,10,10",
@@ -197,12 +198,14 @@ def test_analyze_authors_marks_overlapping_nonidentical_profiles_for_manual_revi
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "1",
                 "author_ids": prepared.loc[0, MOBILITY_AUTHOR_PROFILE_ID_COLUMN],
                 "author_afids": 10,
                 "cover_date": "2020-03-01",
             },
             {
+                "subtype": "ar",
                 "eid": "2",
                 "author_ids": prepared.loc[1, MOBILITY_AUTHOR_PROFILE_ID_COLUMN],
                 "author_afids": 20,
@@ -301,9 +304,27 @@ def test_clean_affiliations_skips_empty_parent_columns_without_dtype_warning() -
 def test_analyze_authors_adds_academic_age_years_to_summary() -> None:
     article_author_df = pd.DataFrame(
         [
-            {"eid": "1", "author_ids": 1001, "author_afids": 10, "cover_date": "2010-03-01"},
-            {"eid": "middle", "author_ids": 1001, "author_afids": 30, "cover_date": "2015-03-01"},
-            {"eid": "2", "author_ids": 1001, "author_afids": 20, "cover_date": "2024-09-01"},
+            {
+                "subtype": "ar",
+                "eid": "1",
+                "author_ids": 1001,
+                "author_afids": 10,
+                "cover_date": "2010-03-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "middle",
+                "author_ids": 1001,
+                "author_afids": 30,
+                "cover_date": "2015-03-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "2",
+                "author_ids": 1001,
+                "author_afids": 20,
+                "cover_date": "2024-09-01",
+            },
         ]
     )
     resolved_authors = pd.DataFrame(
@@ -338,8 +359,20 @@ def test_analyze_authors_adds_academic_age_years_to_summary() -> None:
 def test_analyze_authors_keeps_multiple_researchers_for_same_author_id() -> None:
     article_author_df = pd.DataFrame(
         [
-            {"eid": "1", "author_ids": 1001, "author_afids": 10, "cover_date": "2010-03-01"},
-            {"eid": "2", "author_ids": 1001, "author_afids": 20, "cover_date": "2024-09-01"},
+            {
+                "subtype": "ar",
+                "eid": "1",
+                "author_ids": 1001,
+                "author_afids": 10,
+                "cover_date": "2010-03-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "2",
+                "author_ids": 1001,
+                "author_afids": 20,
+                "cover_date": "2024-09-01",
+            },
         ]
     )
     resolved_authors = pd.DataFrame(
@@ -377,10 +410,34 @@ def test_analyze_authors_keeps_multiple_researchers_for_same_author_id() -> None
 def test_parallel_analyze_authors_matches_sequential_outputs() -> None:
     article_author_df = pd.DataFrame(
         [
-            {"eid": "1", "author_ids": 1001, "author_afids": 10, "cover_date": "2010-03-01"},
-            {"eid": "2", "author_ids": 1001, "author_afids": 20, "cover_date": "2024-09-01"},
-            {"eid": "3", "author_ids": 1002, "author_afids": 30, "cover_date": "2012-05-01"},
-            {"eid": "4", "author_ids": 1002, "author_afids": 40, "cover_date": "2023-05-01"},
+            {
+                "subtype": "ar",
+                "eid": "1",
+                "author_ids": 1001,
+                "author_afids": 10,
+                "cover_date": "2010-03-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "2",
+                "author_ids": 1001,
+                "author_afids": 20,
+                "cover_date": "2024-09-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "3",
+                "author_ids": 1002,
+                "author_afids": 30,
+                "cover_date": "2012-05-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "4",
+                "author_ids": 1002,
+                "author_afids": 40,
+                "cover_date": "2023-05-01",
+            },
         ]
     )
     resolved_authors = pd.DataFrame(
@@ -454,6 +511,7 @@ def test_parallel_input_preparation_matches_sequential_for_chunked_articles() ->
     articles = pd.DataFrame(
         {
             "eid": [f"paper-{index}" for index in range(5_001)],
+            "subtype": ["ar"] * 5_001,
             "author_ids": ["1001"] * 5_001,
             "author_afids": ["10"] * 5_001,
             "cover_date": ["2020-01-01"] * 5_001,
@@ -510,8 +568,20 @@ def test_analyze_authors_preserves_disambiguation_metadata_in_proxy() -> None:
     ]
     article_author_df = pd.DataFrame(
         [
-            {"eid": "1", "author_ids": profile_id, "author_afids": 10, "cover_date": "2010-03-01"},
-            {"eid": "2", "author_ids": profile_id, "author_afids": 20, "cover_date": "2024-09-01"},
+            {
+                "subtype": "ar",
+                "eid": "1",
+                "author_ids": profile_id,
+                "author_afids": 10,
+                "cover_date": "2010-03-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "2",
+                "author_ids": profile_id,
+                "author_afids": 20,
+                "cover_date": "2024-09-01",
+            },
         ]
     )
     affiliations = pd.DataFrame(
@@ -540,14 +610,28 @@ def test_analyze_authors_adds_university_detection_article_eids() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first_1",
                 "author_ids": 1001,
                 "author_afids": 60025988,
                 "cover_date": "2010-01-01",
             },
-            {"eid": "first_2", "author_ids": 1001, "author_afids": 30, "cover_date": "2011-01-01"},
-            {"eid": "middle", "author_ids": 1001, "author_afids": 40, "cover_date": "2012-01-01"},
             {
+                "subtype": "ar",
+                "eid": "first_2",
+                "author_ids": 1001,
+                "author_afids": 30,
+                "cover_date": "2011-01-01",
+            },
+            {
+                "subtype": "ar",
+                "eid": "middle",
+                "author_ids": 1001,
+                "author_afids": 40,
+                "cover_date": "2012-01-01",
+            },
+            {
+                "subtype": "ar",
                 "eid": "last",
                 "author_ids": 1001,
                 "author_afids": 60025988,
@@ -591,6 +675,7 @@ def test_first_publication_affiliation_estimate_deduplicates_doi_events() -> Non
     group = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first_graz",
                 "doi": "10.1000/first",
                 "cover_date": "2010-01-01",
@@ -599,6 +684,7 @@ def test_first_publication_affiliation_estimate_deduplicates_doi_events() -> Non
                 "publication_name": "First Article",
             },
             {
+                "subtype": "ar",
                 "eid": "monash_chapter",
                 "doi": "10.4324/book",
                 "cover_date": "2012-01-01",
@@ -607,6 +693,7 @@ def test_first_publication_affiliation_estimate_deduplicates_doi_events() -> Non
                 "publication_name": "Book Title",
             },
             {
+                "subtype": "ar",
                 "eid": "monash_editorial_duplicate",
                 "doi": "https://doi.org/10.4324/book",
                 "cover_date": "2012-01-01",
@@ -615,6 +702,7 @@ def test_first_publication_affiliation_estimate_deduplicates_doi_events() -> Non
                 "publication_name": "Book Title",
             },
             {
+                "subtype": "ar",
                 "eid": "later_graz",
                 "doi": "",
                 "cover_date": "2016-01-01",
@@ -640,6 +728,7 @@ def test_first_publication_affiliation_estimate_keeps_ambiguous_same_doi_eids() 
     group = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first_graz",
                 "doi": "10.1000/first",
                 "cover_date": "2010-01-01",
@@ -648,6 +737,7 @@ def test_first_publication_affiliation_estimate_keeps_ambiguous_same_doi_eids() 
                 "publication_name": "First Article",
             },
             {
+                "subtype": "ar",
                 "eid": "monash_chapter",
                 "doi": "10.4324/book",
                 "cover_date": "2012-01-01",
@@ -656,6 +746,7 @@ def test_first_publication_affiliation_estimate_keeps_ambiguous_same_doi_eids() 
                 "publication_name": "Book Title",
             },
             {
+                "subtype": "ar",
                 "eid": "monash_related_record",
                 "doi": "https://doi.org/10.4324/book",
                 "cover_date": "2012-01-01",
@@ -664,6 +755,7 @@ def test_first_publication_affiliation_estimate_keeps_ambiguous_same_doi_eids() 
                 "publication_name": "Book Title",
             },
             {
+                "subtype": "ar",
                 "eid": "later_graz",
                 "doi": "",
                 "cover_date": "2016-01-01",
@@ -689,18 +781,21 @@ def test_first_n_years_method_classifies_target_present_in_early_window() -> Non
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "early",
                 "author_ids": 1001,
                 "author_afids": 60018163,
                 "cover_date": "1999-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -747,12 +842,14 @@ def test_first_n_years_method_ignores_target_after_early_window() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -798,24 +895,28 @@ def test_first_n_years_method_counts_coaffiliation_as_target_presence() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "coaff",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1999-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "coaff",
                 "author_ids": 1001,
                 "author_afids": 60018163,
                 "cover_date": "1999-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -860,18 +961,21 @@ def test_first_n_years_method_deduplicates_publication_events() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -914,12 +1018,14 @@ def test_min_publication_history_years_blocks_short_histories() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60018163,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -960,12 +1066,14 @@ def test_implausibly_long_publication_history_requires_manual_review() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60018163,
                 "cover_date": "1950-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -1006,18 +1114,21 @@ def test_first_n_publications_method_remains_selectable() -> None:
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "first",
                 "author_ids": 1001,
                 "author_afids": 60018163,
                 "cover_date": "1998-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "second",
                 "author_ids": 1001,
                 "author_afids": 60009999,
                 "cover_date": "1999-01-01",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
@@ -1063,6 +1174,7 @@ def test_author_article_export_groups_affiliations_per_author_and_article() -> N
     article_author_df = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "paper",
                 "author_ids": 1001,
                 "author_afids": 10,
@@ -1072,6 +1184,7 @@ def test_author_article_export_groups_affiliations_per_author_and_article() -> N
                 "source_id": "journal-1",
             },
             {
+                "subtype": "ar",
                 "eid": "paper",
                 "author_ids": 1001,
                 "author_afids": 20,
@@ -1081,6 +1194,7 @@ def test_author_article_export_groups_affiliations_per_author_and_article() -> N
                 "source_id": "journal-1",
             },
             {
+                "subtype": "ar",
                 "eid": "paper",
                 "author_ids": 1002,
                 "author_afids": 30,
@@ -1090,6 +1204,7 @@ def test_author_article_export_groups_affiliations_per_author_and_article() -> N
                 "source_id": "journal-1",
             },
             {
+                "subtype": "ar",
                 "eid": "unassigned-paper",
                 "author_ids": None,
                 "author_afids": 40,
@@ -1116,7 +1231,7 @@ def test_author_article_export_groups_affiliations_per_author_and_article() -> N
     assert result["author_ids"].dtype == "int64"
 
 
-def test_write_inbreeding_outputs_writes_three_artifacts(tmp_path: Path) -> None:
+def test_write_inbreeding_outputs_persists_author_articles_export(tmp_path: Path) -> None:
     result = InbreedingResult(
         author_affiliations=pd.DataFrame(
             {"author_ids": [1001], "affiliation_id": [10], "affiliation_id_parent": [pd.NA]}
@@ -1125,7 +1240,10 @@ def test_write_inbreeding_outputs_writes_three_artifacts(tmp_path: Path) -> None
         author_articles=pd.DataFrame(
             {
                 "eid": ["paper"],
+                "subtype": ["ar"],
                 "author_ids": [1001],
+                "mobility_author_profile_id": [1001],
+                "selected_author_ids": [[1001]],
                 "author_afids": ["10;20"],
                 "unmapped_id": ["100;200"],
                 "doi": ["10/example"],
@@ -1136,11 +1254,20 @@ def test_write_inbreeding_outputs_writes_three_artifacts(tmp_path: Path) -> None
     outputs = MobilityOutputs(directory=tmp_path)
     write_inbreeding_outputs(result=result, outputs=outputs)
 
-    articles = pd.read_csv(tmp_path / "author_articles.csv")
-    assert articles.to_dict(orient="records") == [
+    assert outputs.author_affiliations.is_file()
+    assert outputs.author_inbreeding_proxy.is_file()
+    assert outputs.author_articles.is_file()
+    exported = pd.read_csv(outputs.author_articles)
+    assert exported.loc[0, "eid"] == "paper"
+    assert exported.loc[0, "selected_author_ids"] == "[1001]"
+    assert exported.loc[0, "subtype"] == "ar"
+    assert result.author_articles.to_dict(orient="records") == [
         {
             "eid": "paper",
+            "subtype": "ar",
             "author_ids": 1001,
+            "mobility_author_profile_id": 1001,
+            "selected_author_ids": [1001],
             "author_afids": "10;20",
             "unmapped_id": "100;200",
             "doi": "10/example",
@@ -1158,6 +1285,7 @@ def test_detect_publication_mobility_counts_away_years_abroad() -> None:
     publications = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "home",
                 "author_afids": 10,
                 "inst_key": 10,
@@ -1165,6 +1293,7 @@ def test_detect_publication_mobility_counts_away_years_abroad() -> None:
                 "affiliation_country": "Austria",
             },
             {
+                "subtype": "ar",
                 "eid": "away_austria",
                 "author_afids": 20,
                 "inst_key": 20,
@@ -1172,6 +1301,7 @@ def test_detect_publication_mobility_counts_away_years_abroad() -> None:
                 "affiliation_country": "Austria",
             },
             {
+                "subtype": "ar",
                 "eid": "away_abroad_1",
                 "author_afids": 30,
                 "inst_key": 30,
@@ -1179,6 +1309,7 @@ def test_detect_publication_mobility_counts_away_years_abroad() -> None:
                 "affiliation_country": "Germany",
             },
             {
+                "subtype": "ar",
                 "eid": "away_abroad_2",
                 "author_afids": 40,
                 "inst_key": 40,
@@ -1202,6 +1333,7 @@ def publication_rows_for_parent_sets(parent_sets: list[list[int]]) -> pd.DataFra
         for parent_id in parent_set:
             rows.append(
                 {
+                    "subtype": "ar",
                     "eid": f"paper_{publication_index}",
                     "author_afids": raw_affiliation_id,
                     "inst_key": parent_id,
@@ -1249,6 +1381,7 @@ def test_author_affiliation_positions_prevent_coauthor_institutions_from_countin
     articles = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "shared_paper",
                 "author_ids": "1,2",
                 "author_afids": "10,20",
@@ -1305,6 +1438,7 @@ def test_author_affiliation_positions_count_only_focal_author_group() -> None:
     articles = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "shared_paper",
                 "author_ids": "1,2",
                 "author_afids": "10-20,30",
@@ -1371,6 +1505,7 @@ def test_coaffiliation_harmonization_collapses_raw_ids_to_same_parent() -> None:
     articles = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "paper",
                 "author_ids": "1",
                 "author_afids": "10-20",
@@ -1417,6 +1552,7 @@ def test_coaffiliation_harmonization_keeps_genuinely_different_parents() -> None
     articles = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "paper",
                 "author_ids": "1",
                 "author_afids": "10-20",
@@ -1453,6 +1589,7 @@ def test_coaffiliation_harmonization_keeps_genuinely_different_parents_directly(
         pd.DataFrame(
             [
                 {
+                    "subtype": "ar",
                     "eid": "paper",
                     "author_afids": 10,
                     "inst_key": 100,
@@ -1460,6 +1597,7 @@ def test_coaffiliation_harmonization_keeps_genuinely_different_parents_directly(
                     "affiliation_country": "Austria",
                 },
                 {
+                    "subtype": "ar",
                     "eid": "paper",
                     "author_afids": 20,
                     "inst_key": 200,
@@ -1487,6 +1625,7 @@ def test_author_summary_counts_mobility_relative_to_professor_university_for_non
     publications = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "early",
                 "author_afids": 100,
                 "institution_parent_id": 100,
@@ -1495,6 +1634,7 @@ def test_author_summary_counts_mobility_relative_to_professor_university_for_non
                 "affiliation_country": "Austria",
             },
             {
+                "subtype": "ar",
                 "eid": "current",
                 "author_afids": 60025988,
                 "institution_parent_id": 60025988,
@@ -1503,6 +1643,7 @@ def test_author_summary_counts_mobility_relative_to_professor_university_for_non
                 "affiliation_country": "Austria",
             },
             {
+                "subtype": "ar",
                 "eid": "coaffiliated",
                 "author_afids": 60025988,
                 "institution_parent_id": 60025988,
@@ -1511,6 +1652,7 @@ def test_author_summary_counts_mobility_relative_to_professor_university_for_non
                 "affiliation_country": "Austria",
             },
             {
+                "subtype": "ar",
                 "eid": "coaffiliated",
                 "author_afids": 300,
                 "institution_parent_id": 300,
@@ -1526,6 +1668,8 @@ def test_author_summary_counts_mobility_relative_to_professor_university_for_non
         author_match,
         publications,
         publications,
+        research_group=publications,
+        prepared_research_group=publications,
         enable_university_affiliation_inbreeding_detection=True,
         first_affiliation_publication_count=1,
     )
@@ -1571,6 +1715,7 @@ def test_analyze_authors_adds_mean_coauthors_from_full_publication_author_list()
     articles = pd.DataFrame(
         [
             {
+                "subtype": "ar",
                 "eid": "paper_1",
                 "author_ids": "1001;9001;2002",
                 "author_afids": "10;10;20",
@@ -1578,6 +1723,7 @@ def test_analyze_authors_adds_mean_coauthors_from_full_publication_author_list()
                 "subject_areas": '[{"area": "Bioengineering", "code": 1502}]',
             },
             {
+                "subtype": "ar",
                 "eid": "paper_2",
                 "author_ids": "1001;4004",
                 "author_afids": "10;40",
@@ -1585,6 +1731,7 @@ def test_analyze_authors_adds_mean_coauthors_from_full_publication_author_list()
                 "subject_areas": '[{"area": "Chemical Engineering (miscellaneous)", "code": 1501}]',
             },
             {
+                "subtype": "ar",
                 "eid": "paper_3",
                 "author_ids": "1001;5005",
                 "author_afids": "20;40",

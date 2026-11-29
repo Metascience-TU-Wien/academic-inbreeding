@@ -143,8 +143,24 @@ directory = "data/test-regression"
 @pytest.mark.parametrize(
     "frame",
     [
-        pd.DataFrame({"sc_id": [1, 1], "is_inbred": [False, True], "title": ["Full Prof."] * 2}),
-        pd.DataFrame({"sc_id": [1], "is_inbred": ["True"], "title": ["Full Prof."]}),
+        pd.DataFrame(
+            {
+                "sc_id": [1, 1],
+                "is_inbred": [False, True],
+                "title": ["Full Prof."] * 2,
+                "n_coauthors_50": [1, 1],
+                "coauthors_50_reachable": [1, 1],
+            }
+        ),
+        pd.DataFrame(
+            {
+                "sc_id": [1],
+                "is_inbred": ["True"],
+                "title": ["Full Prof."],
+                "n_coauthors_50": [0],
+                "coauthors_50_reachable": [0],
+            }
+        ),
     ],
     ids=("duplicate-researcher-id", "non-boolean-inbreeding-status"),
 )

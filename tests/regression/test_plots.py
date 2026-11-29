@@ -60,6 +60,8 @@ def regression_frame() -> pd.DataFrame:
         inbred = index % 2 == 1
         age = 4 + index % 17
         year = 1995 + index % 23
+        reachable = int(index % 7 != 0)
+        n_coauthors = index % 8 if reachable else 0
         value = 54.0 - (2.0 if inbred else 0.0) + 0.15 * age + 0.04 * (year - 1995)
         rows.append(
             {
@@ -72,11 +74,16 @@ def regression_frame() -> pd.DataFrame:
                 "title": titles[index % len(titles)],
                 "coaffiliation_publication_share": index % 5 / 10,
                 "mean_coauthors_per_publication": 2 + index % 7 / 3,
+                "median_coauthors_per_publication": 1 + index % 7 / 3,
                 "med_share": (index % 4) / 4,
                 "eng_share": 1 - (index % 4) / 4,
                 "first_year": year,
                 "n_away_years_domestic": index % 4,
                 "n_away_years_abroad": index % 6,
+                "n_author_away_years_domestic": index % 4,
+                "n_author_away_years_abroad": index % 6,
+                "n_coauthors_50": n_coauthors,
+                "coauthors_50_reachable": reachable,
             }
         )
     return pd.DataFrame(rows)
@@ -139,8 +146,7 @@ def test_model9_plot_can_load_configured_csv_and_format(tmp_path: Path) -> None:
 
 def test_model9_predictions_from_fitted_suite_result() -> None:
     from acib.regression.analysis_config import RegressionSuiteConfig
-    from acib.regression.constants import PAPER_REGRESSION_MODEL_TERMS
-    from acib.regression.specs import RegressionModelSpec
+    from acib.regression.specs import PAPER_REGRESSION_MODEL_TERMS, RegressionModelSpec
     from acib.regression.suite import RegressionSuite
 
     outcomes = ("hazen_perc_med", "pp_top_10", "pp_top_5", "pp_top_1")

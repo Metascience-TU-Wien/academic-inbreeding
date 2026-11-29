@@ -21,7 +21,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from patsy import build_design_matrices
 
-from acib.regression.constants import PAPER_REGRESSION_MODEL_TERMS, TITLE
+from acib.regression.constants import TITLE
 from acib.regression.plots.professor_violin import DEFAULT_PROFESSOR_TITLE_ORDER
 from acib.regression.plots.style import (
     BACKGROUND_COLOR,
@@ -29,6 +29,7 @@ from acib.regression.plots.style import (
     GRID_COLOR,
     INBREEDING_COLORS,
 )
+from acib.regression.specs import PAPER_REGRESSION_MODEL_TERMS
 
 DEFAULT_OUTPUT_BASENAME = "model9_inbreeding_predictions"
 _PLOT_TEXT_COLOR = "#2D2A26"

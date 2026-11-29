@@ -27,18 +27,30 @@ from acib.constants import (
     RESEARCHER_ID,
     TITLE,
 )
-from acib.mobility.constants import FIRST_DATE, IS_INBREEDING_PROXY
+from acib.mobility.constants import (
+    FIRST_DATE,
+    IS_INBREEDING_PROXY,
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+    N_AWAY_YEARS_ABROAD_PERIOD,
+    N_AWAY_YEARS_DOMESTIC_PERIOD,
+)
 from acib.mobility.schemas import MobilityAuthorInbreedingOutputSchema
 from acib.name_disambiguation.constants import AUTHOR_IDS
 from acib.regression.constants import (
     ARTICLE_IMPACT_ID,
     CLASS_NAME,
+    COAUTHORS_50_REACHABLE,
     DI1,
     DI5,
     FOCAL_EID,
     LEIDEN_P_TOP_1,
     LEIDEN_P_TOP_5,
     LEIDEN_P_TOP_10,
+    N_COAUTHORS_50,
     PTOP_1_FRACTION,
     PTOP_5_FRACTION,
     PTOP_10_FRACTION,
@@ -108,6 +120,30 @@ class RegressionMobilityAuthorInputSchema(MobilityAuthorInbreedingOutputSchema):
     sc_id: Series[Any] = pa.Field(alias=RESEARCHER_ID, nullable=False)
     is_inbreeding_proxy: Series[Any] = pa.Field(alias=IS_INBREEDING_PROXY, nullable=True)
     first_date: Series[Any] = pa.Field(alias=FIRST_DATE, nullable=True)
+    median_coauthors_per_publication: Series[Any] = pa.Field(
+        alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
+        nullable=True,
+    )
+    n_author_away_years_abroad: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
 
 
 class RegressionInputOutputSchema(pa.DataFrameModel):
@@ -119,6 +155,52 @@ class RegressionInputOutputSchema(pa.DataFrameModel):
     academic_age: Series[Any] | None = pa.Field(alias=ACADEMIC_AGE, nullable=True)
     n_public: Series[Any] | None = pa.Field(alias=N_PUBLIC, nullable=True)
     first_year: Series[Any] | None = pa.Field(alias=FIRST_YEAR, nullable=True)
+    n_coauthors_50: Series[int] = pa.Field(alias=N_COAUTHORS_50, nullable=False)
+    coauthors_50_reachable: Series[int] = pa.Field(alias=COAUTHORS_50_REACHABLE, nullable=False)
+    median_coauthors_per_publication: Series[Any] = pa.Field(
+        alias=MEDIAN_COAUTHORS_PER_PUBLICATION,
+        nullable=True,
+    )
+    n_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_domestic_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+    n_author_away_years_abroad_period: Series[int] = pa.Field(
+        alias=N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        ge=0,
+        nullable=False,
+    )
+
+    @pa.check(COAUTHORS_50_REACHABLE)
+    @classmethod
+    def coauthor_threshold_reachability_is_binary(cls, values: pd.Series) -> pd.Series:
+        """Restrict the reachability indicator to zero and one.
+
+        :param values: Reachability indicator values.
+        :return: Row-wise validity mask.
+        """
+        return values.isin([0, 1])
 
     @pa.check(IS_INBRED)
     @classmethod

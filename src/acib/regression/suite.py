@@ -154,6 +154,7 @@ class RegressionSuiteResult:
         )
 
         latex_models = self.models
+        comparison_model_ids = tuple(dict.fromkeys(model_id for _, model_id in latex_models))
         tables = {
             f"research_performance_{mid}.tex": research_performance_latex_table(
                 latex_models,
@@ -164,6 +165,7 @@ class RegressionSuiteResult:
             for mid in renderable_research_performance_model_ids(
                 latex_models, outcomes=self.relative_performance_outcomes
             )
+            if mid != "m9_period"
         }
         tables.update(
             {
@@ -183,10 +185,12 @@ class RegressionSuiteResult:
                 f"model_comparison_{outcome}.tex": model_comparison_latex_table(
                     latex_models,
                     dependent_variable=outcome,
+                    model_ids=comparison_model_ids,
                     outcome_aliases=self.outcome_aliases,
                 )
                 for outcome in renderable_model_comparison_outcomes(
                     latex_models,
+                    model_ids=comparison_model_ids,
                     outcomes=(
                         *self.relative_performance_outcomes,
                         *self.absolute_performance_outcomes,
@@ -327,6 +331,44 @@ class RegressionSuiteResult:
         self.write_professor_violin_plot(
             plots_dir=outputs.plots_dir,
             professor_articles=professor_articles,
+        )
+        self.write_model9_period_outputs(outputs=outputs)
+
+    def write_model9_period_outputs(self, *, outputs: RegressionOutputs) -> None:
+        """Write separate model results for the period-based M9 alternative.
+
+        :param outputs: Stage-owned regression artifact paths.
+        """
+        model_ids = {model_id for _, model_id in self.models}
+        if "m9_period" not in model_ids:
+            return
+        coefficients = self.coefficients
+        if not coefficients.empty:
+            coefficients = coefficients.loc[coefficients["model_id"].eq("m9_period")]
+        fit_statistics = self.fit_statistics
+        if not fit_statistics.empty:
+            fit_statistics = fit_statistics.loc[fit_statistics["model_id"].eq("m9_period")]
+        outputs.model9_period_coefficients.parent.mkdir(parents=True, exist_ok=True)
+        coefficients.to_csv(outputs.model9_period_coefficients, index=False)
+        fit_statistics.to_csv(outputs.model9_period_fit_statistics, index=False)
+        formulas = {
+            key: value for key, value in self.formulas.items() if key.endswith("_m9_period")
+        }
+        summaries = {
+            key: value for key, value in self.summaries.items() if key.endswith("_m9_period")
+        }
+        outputs.model9_period_formulas.write_text(
+            "\n".join(f"{key}: {value}" for key, value in sorted(formulas.items())) + "\n",
+            encoding="utf-8",
+        )
+        outputs.model9_period_summaries.write_text(
+            "\n\n".join(summaries[key] for key in sorted(summaries)) + "\n",
+            encoding="utf-8",
+        )
+        outputs.model9_period_latex.parent.mkdir(parents=True, exist_ok=True)
+        outputs.model9_period_latex.write_text(
+            self.latex_table_for_model("m9_period") + "\n",
+            encoding="utf-8",
         )
 
     def write_model9_inbreeding_prediction_plot(

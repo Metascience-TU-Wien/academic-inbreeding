@@ -114,8 +114,10 @@ def test_mobility_relative_paths_ignore_current_working_directory(
     config = load_mobility_config(config_path)
 
     assert config.authors.is_relative_to(PROJECT_ROOT)
-    assert config.outputs.author_articles == (
-        PROJECT_ROOT / "data/slurm/output/mobility/author_articles.csv"
+    assert config.outputs.all_paths() == (
+        PROJECT_ROOT / "data/slurm/output/mobility/author_affiliations.csv",
+        PROJECT_ROOT / "data/slurm/output/mobility/author_inbreeding_proxy.csv",
+        PROJECT_ROOT / "data/slurm/output/mobility/author_articles.csv",
     )
 
 

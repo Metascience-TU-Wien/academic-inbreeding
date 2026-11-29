@@ -62,7 +62,11 @@ Fixed outputs: `pair_decisions.csv`, `author_clusters.csv`,
 
 Consumes the disambiguation selection and matching metadata, plus external
 article-author and affiliation data. Outputs are `author_affiliations.csv`,
-`author_inbreeding_proxy.csv`, and `author_articles.csv`.
+`author_inbreeding_proxy.csv`, and `author_articles.csv`. The latter contains
+one row per unique Mobility author-profile/EID pair retained after affiliation
+and resolved-author filtering. It preserves `selected_author_ids` and the
+source `subtype` field so the publications can be identified with the selected
+disambiguated author IDs used to calculate Mobility variables.
 
 | Key | Type; default | Behavior |
 | --- | --- | --- |
@@ -116,6 +120,10 @@ The default specifications are source-defined M1–M10. Optional custom model
 terms can replace them; field-share markers expand using available fields and
 an omitted reference category. Formula encoding and reference categories follow
 the implemented statsmodels/Patsy specifications.
+The default M6–M10 specifications use `median_coauthors_per_publication`.
+Regression retains `mean_coauthors_per_publication` in its input for
+compatibility and descriptive reporting. Custom model specifications that
+should use the median must name `median_coauthors_per_publication` explicitly.
 
 ### Outcomes and estimators
 

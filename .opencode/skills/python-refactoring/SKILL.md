@@ -9,11 +9,34 @@ Apply these standards when changing migrated Python implementation code. Improve
 
 ## Behavior preservation
 
+- Before refactoring, inspect the complete relevant codebase, project architecture,
+  and established module conventions. Review implementations and call sites, not
+  only filenames or imports.
+- Search for duplicate functionality and reuse opportunities before creating
+  utilities. Reuse or consolidate only when semantics, inputs, outputs, and
+  side effects match; keep domain-specific behavior in its package.
 - Preserve algorithms, thresholds, classification rules, statistical methods, ordering, side effects, and output semantics exactly unless the user explicitly approves a behavior change.
 - Preserve the semantics of TOML configuration, including defaults and interpretation.
 - Compare related implementations before deduplicating. Reuse an existing target function only when its semantics match. Similar-looking functions with different behavior must remain distinct.
 - Avoid speculative abstractions. Extract shared utilities only for genuinely shared behavior; document who uses them and consider dependencies with future stages.
 - Keep stage-specific code in its stage package and avoid circular imports.
+- Separate input/output, in-memory computation, scientific classification, and
+  workflow orchestration where those responsibilities are distinct.
+- Preserve public interfaces and downstream compatibility when moving code;
+  account for monkeypatches, serialization/pickling, and other runtime contracts.
+- Establish a behavioral baseline before changing behavior-sensitive code, then
+  compare exact DataFrame schemas, values, ordering, dtypes, and serialized
+  outputs where the contract requires exact equivalence.
+
+## Module cohesion and size
+
+- Prefer focused modules of approximately 200–300 lines; treat 500 lines as a
+  soft review limit and strongly prioritize modules exceeding 1,000 lines.
+- Treat line counts as review signals, not hard limits. Do not split cohesive
+  functionality arbitrarily just to meet a target; document a clear reason for
+  larger modules.
+- During repository-level reviews, record oversized modules and prioritize
+  follow-up work without restructuring unrelated packages in a focused task.
 
 ## Python style and documentation
 
