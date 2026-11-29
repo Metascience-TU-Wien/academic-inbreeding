@@ -80,6 +80,9 @@ class NameDisambiguationConfig:
     :param same_author_score_threshold: Minimum same-author pair score.
     :param possible_author_score_threshold: Minimum possible-match pair score.
     :param max_workers: Maximum batch worker processes.
+    :param candidate_authors_file: Original candidate CSV with direct affiliation IDs.
+    :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
+    :param candidate_authors_encoding: Encoding already configured for the original candidate CSV.
     """
 
     matching_output: Path
@@ -90,6 +93,9 @@ class NameDisambiguationConfig:
     same_author_score_threshold: float = 6.0
     possible_author_score_threshold: float = 3.0
     max_workers: int = 1
+    candidate_authors_file: Path | None = None
+    author_affiliations_file_path: Path | None = None
+    candidate_authors_encoding: str = "utf-8-sig"
 
     def __post_init__(self) -> None:
         """Enforce the original scoring and worker constraints.
@@ -111,20 +117,36 @@ class NameDisambiguationConfig:
             or self.max_workers < 1
         ):
             raise ValueError("max_workers must be a positive integer")
+        if self.author_affiliations_file_path is not None and self.candidate_authors_file is None:
+            raise ValueError("Author affiliation lookup requires the original candidate CSV")
+
+    def external_inputs(self) -> tuple[tuple[str, Path], ...]:
+        """List the canonical external inputs consumed by this configuration.
+
+        :return: TOML keys and resolved paths for required datasets.
+        """
+        inputs = (
+            ("[data].article_author_file_path", self.article_author_file_path),
+            ("[data].article_reference_file_path", self.article_reference_file_path),
+        )
+        if self.author_affiliations_file_path is None:
+            return inputs
+        assert self.candidate_authors_file is not None
+        return (
+            *inputs,
+            ("[data].candidate_authors_file", self.candidate_authors_file),
+            ("[data].author_affiliations_file_path", self.author_affiliations_file_path),
+        )
 
     def check_external_inputs_exist(self) -> None:
-        """Verify required article-level evidence inputs.
+        """Verify required external evidence inputs.
 
-        :raises FileNotFoundError: If an article-level input is absent.
+        :raises FileNotFoundError: If an enabled external input is absent.
         """
-        missing = [
-            path
-            for path in (self.article_author_file_path, self.article_reference_file_path)
-            if not path.is_file()
-        ]
+        missing = [f"{key}: {path}" for key, path in self.external_inputs() if not path.is_file()]
         if missing:
             raise FileNotFoundError(
-                "Missing name-disambiguation external inputs: " + ", ".join(map(str, missing))
+                "Missing name-disambiguation external inputs: " + ", ".join(missing)
             )
 
     def check_output_paths(self, *, overwrite: bool = False) -> None:

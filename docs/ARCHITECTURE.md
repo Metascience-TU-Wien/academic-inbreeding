@@ -149,7 +149,10 @@ article data; statistical matching consumes the regression input artifact.
 The currently established artifact dependencies are:
 
 - `name_disambiguation` consumes
-  `name_matching.outputs.resolved_researchers`.
+  `name_matching.outputs.resolved_researchers` and the external article-author
+  and citation-edge datasets. When `[data].author_affiliations_file_path` is
+  configured, it also consumes that GeoPackage for both address rules and the
+  original `[data].candidate_authors_file` for direct author address evidence.
 - `mobility` consumes
   `name_disambiguation.outputs.final_author_selection`,
   `name_matching.outputs.resolved_researchers`, and the external
@@ -256,7 +259,8 @@ The explicit `run-acib-pipeline` command remains a convenience for the matching
 and disambiguation sequence, not a general DAG scheduler.
 
 The disambiguation workflow validates the matcher artifact, prepares canonical
-author fields, validates publication-evidence tables, executes researcher
+author fields, validates publication-evidence tables and the configured
+GeoPackage's affiliation ID, city, and country projection, executes researcher
 batches, validates tabular outputs, and persists results. No freshness or stale
 artifact detection is performed; an existing artifact is checked only for
 presence and schema validity before runner reuse.

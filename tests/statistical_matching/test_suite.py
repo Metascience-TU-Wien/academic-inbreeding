@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from pandera.errors import SchemaError
 
+from acib.regression.constants import N_COAUTHORS_50
 from acib.statistical_matching.constants import DEFAULT_METHODS
 from acib.statistical_matching.data import encoded_covariates
 from acib.statistical_matching.reporting import statistical_matching_console_table
@@ -292,6 +294,8 @@ def test_matching_input_requires_producer_and_dynamic_fields(
         sc_id=range(len(synthetic_matching_data)), producer_extra=1
     )
     assert len(validate_matching_input(producer, {"P_top10"})) == len(synthetic_matching_data)
+    with pytest.raises(SchemaError, match=N_COAUTHORS_50):
+        validate_matching_input(producer.drop(columns=N_COAUTHORS_50), {"P_top10"})
     with pytest.raises(ValueError, match="missing configured columns"):
         validate_matching_input(producer.drop(columns="P_top10"), {"P_top10"})
 
@@ -310,11 +314,11 @@ def test_matching_input_requires_producer_and_dynamic_fields(
     ],
     ids=("duplicate-producer-researcher-id", "invalid-producer-treatment-type"),
 )
-def test_matching_input_enforces_regression_producer_contract(frame: pd.DataFrame) -> None:
-    from pandera.errors import SchemaError
-
+def test_matching_input_enforces_regression_producer_contract(
+    frame: pd.DataFrame, synthetic_regression_metadata: dict[str, int]
+) -> None:
     with pytest.raises(SchemaError):
-        validate_matching_input(frame, {"is_inbred"})
+        validate_matching_input(frame.assign(**synthetic_regression_metadata), {"is_inbred"})
 
 
 def test_output_schema_rejects_malformed_artifact() -> None:

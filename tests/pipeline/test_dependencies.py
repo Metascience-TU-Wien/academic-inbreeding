@@ -9,6 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from acib.name_disambiguation.config import (
+    NameDisambiguationConfig,
+    NameDisambiguationOutputs,
+)
 from acib.pipeline import dependencies
 
 
@@ -38,12 +42,11 @@ def test_disambiguation_runs_matching_only_when_match_artifact_is_missing(
     article_author.touch()
     article_reference.touch()
     matching_config = SimpleNamespace(outputs=_outputs(matching_artifact))
-    disambiguation_config = SimpleNamespace(
+    disambiguation_config = NameDisambiguationConfig(
         matching_output=matching_artifact,
         article_author_file_path=article_author,
         article_reference_file_path=article_reference,
-        outputs=_outputs(selection_artifact),
-        check_external_inputs_exist=lambda: None,
+        outputs=NameDisambiguationOutputs(selection_artifact.parent),
     )
     monkeypatch.setattr(dependencies, "load_name_matching_config", lambda _: matching_config)
     monkeypatch.setattr(
@@ -100,11 +103,11 @@ def test_missing_external_input_fails_before_any_producer_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     matching_config = SimpleNamespace(outputs=_outputs(tmp_path / "matches.csv"))
-    disambiguation_config = SimpleNamespace(
+    disambiguation_config = NameDisambiguationConfig(
+        matching_output=tmp_path / "matches.csv",
         article_author_file_path=tmp_path / "absent.parquet",
         article_reference_file_path=tmp_path / "references.parquet",
-        check_external_inputs_exist=lambda: None,
-        outputs=_outputs(tmp_path / "selection.csv"),
+        outputs=NameDisambiguationOutputs(tmp_path),
     )
     monkeypatch.setattr(dependencies, "load_name_matching_config", lambda _: matching_config)
     monkeypatch.setattr(

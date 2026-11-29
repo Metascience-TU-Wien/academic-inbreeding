@@ -96,6 +96,7 @@ def test_matching_config_rejects_duplicate_local_paths_and_outcome_metadata(
 
 def test_workflow_runs_from_toml_without_regression_upstream_execution(
     tmp_path: Path,
+    synthetic_regression_metadata: dict[str, int],
 ) -> None:
     import pandas as pd
 
@@ -112,7 +113,7 @@ def test_workflow_runs_from_toml_without_regression_upstream_execution(
             "hazen_perc_med": [float(i % 10) for i in range(80)],
             "pp_top_10": [i / 100 for i in range(80)],
         }
-    ).to_csv(input_path, index=False)
+    ).assign(**synthetic_regression_metadata).to_csv(input_path, index=False)
     _write_config(config_path)
     text = config_path.read_text().replace(
         'directory = "data/generated"', f'directory = "{input_path.parent}"', 1

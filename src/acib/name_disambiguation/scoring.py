@@ -60,7 +60,12 @@ from .scoring_evidence import (
     score_shared_coauthors,
     score_subject_areas,
 )
-from .scoring_name import AuthorNames, build_author_names, score_name_evidence
+from .scoring_name import (
+    AuthorNames,
+    build_author_names,
+    score_name_evidence,
+    score_shortened_primary_surname,
+)
 
 
 def score_all_pairs(
@@ -124,7 +129,7 @@ def score_pair(
 
     :param left: First author profile.
     :param right: Second author profile.
-    :param context: Optional reusable publication and name-frequency indices.
+    :param context: Optional reusable scoring indices.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
     :return: Pairwise score, confidence, classification, and evidence components.
@@ -143,8 +148,9 @@ def score_pair(
     right_names = build_author_names(right)
 
     components.extend(score_name_evidence(left_names, right_names, context=context))
+    components.extend(score_shortened_primary_surname(left, right))
     components.extend(score_email_evidence(left, right))
-    components.extend(score_author_linked_address(left, right))
+    components.extend(score_author_linked_address(left, right, context=context))
     components.extend(score_current_affiliation_id(left, right))
     components.extend(score_publication_range_consistency(left, right))
     components.extend(score_shared_coauthors(left, right, context=context))

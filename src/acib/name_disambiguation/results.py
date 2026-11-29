@@ -4,10 +4,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
+from acib.common.geography import CityCountry
 from acib.name_disambiguation.models import BatchDisambiguationResult
 
 
@@ -18,11 +19,15 @@ class NameDisambiguationInputs:
     :param matched_researchers: Producer-owned matching rows and their metadata.
     :param article_authors: Publication-author evidence used during scoring.
     :param article_references: Citation edges used during scoring.
+    :param author_addresses: Direct affiliation address pairs keyed by Scopus ID.
+    :param affiliation_addresses: Normalized location pairs keyed by affiliation ID.
     """
 
     matched_researchers: pd.DataFrame
     article_authors: pd.DataFrame
     article_references: pd.DataFrame
+    author_addresses: dict[str, frozenset[CityCountry]] = field(default_factory=dict)
+    affiliation_addresses: dict[str, CityCountry] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

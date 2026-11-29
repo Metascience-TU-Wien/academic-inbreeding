@@ -199,7 +199,7 @@ def _load_name_matching_outputs(raw: Mapping[str, Any]) -> NameMatchingOutputs:
 
 
 def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfig:
-    """Load disambiguation, its matching dependency, and centralized article inputs.
+    """Load disambiguation, its matching dependency, and centralized evidence inputs.
 
     :param path: Pipeline TOML file.
     :return: Disambiguation configuration.
@@ -215,6 +215,8 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
             "author_file_path",
             "article_author_file_path",
             "article_reference_file_path",
+            "candidate_authors_file",
+            "author_affiliations_file_path",
             "disambiguated_author_path",
         ),
     )
@@ -239,6 +241,11 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
             section, "possible_author_score_threshold", 3.0
         ),
         max_workers=_positive_integer(section, "max_workers", 1),
+        candidate_authors_file=matching.candidate_authors_file,
+        candidate_authors_encoding=matching.encoding,
+        author_affiliations_file_path=_data_path(
+            data, "author_affiliations_file_path", required=False
+        ),
     )
 
 
@@ -342,6 +349,8 @@ def load_mobility_config(path: str | Path) -> MobilityConfig:
             "author_file_path",
             "article_author_file_path",
             "article_reference_file_path",
+            "candidate_authors_file",
+            "author_affiliations_file_path",
             "disambiguated_author_path",
         ),
     )

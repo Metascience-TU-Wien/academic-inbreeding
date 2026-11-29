@@ -11,6 +11,7 @@ from typing import Any
 import pandas as pd
 import structlog
 
+from acib.common.geography import CityCountry
 from acib.common.names import given_tokens, split_name
 from acib.constants import (
     AFFILIATION_ID_CURRENT,
@@ -126,6 +127,8 @@ def disambiguate_batches(
     *,
     article_author_df: pd.DataFrame | None = None,
     article_reference_df: pd.DataFrame | None = None,
+    author_addresses: dict[str, frozenset[CityCountry]] | None = None,
+    affiliation_addresses: dict[str, CityCountry] | None = None,
     name_frequency_df: pd.DataFrame | None = None,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
@@ -136,6 +139,8 @@ def disambiguate_batches(
     :param author_df: Matched author candidate rows.
     :param article_author_df: Optional publication-author evidence table.
     :param article_reference_df: Optional citation-edge table.
+    :param author_addresses: Optional normalized direct affiliation address index.
+    :param affiliation_addresses: Optional normalized affiliation location lookup.
     :param name_frequency_df: Optional broad author corpus.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
@@ -159,6 +164,8 @@ def disambiguate_batches(
         authors=author_df,
         article_author_df=article_author_df,
         article_reference_df=article_reference_df,
+        author_addresses=author_addresses,
+        affiliation_addresses=affiliation_addresses,
         name_frequency_df=name_frequency_df,
     )
     _logger.info("Built disambiguation scoring context")

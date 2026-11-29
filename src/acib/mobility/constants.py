@@ -2,12 +2,14 @@
 
 """Mobility-specific DataFrame columns and configuration values."""
 
+from acib import constants as _shared_constants
+
 AUTHOR_AFFILIATIONS_FILENAME = "author_affiliations.csv"
 AUTHOR_INBREEDING_PROXY_FILENAME = "author_inbreeding_proxy.csv"
 AUTHOR_ARTICLES_FILENAME = "author_articles.csv"
 
 # Exploded publication-affiliation and derived publication-evidence columns.
-ARTICLE_AFFILIATION_ID = "author_afids"
+ARTICLE_AFFILIATION_ID = _shared_constants.ARTICLE_AFFILIATION_ID
 ARTICLE_AFFILIATION_INDEX = "affiliation_idx"
 ARTICLE_SUBTYPE = "subtype"
 RESEARCH_PUBLICATION_SUBTYPES = frozenset({"ar", "cp", "re", "ch", "sh", "bk", "dp"})

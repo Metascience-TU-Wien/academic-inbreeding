@@ -44,12 +44,7 @@ def ensure_stage_dependencies(
         return
     if stage == "name_disambiguation":
         config = load_name_disambiguation_config(config_path)
-        _require_external_inputs(
-            (
-                ("[data].article_author_file_path", config.article_author_file_path),
-                ("[data].article_reference_file_path", config.article_reference_file_path),
-            )
-        )
+        _require_external_inputs(config.external_inputs())
         _ensure_matching(config_path)
         return
     if stage == "mobility":
@@ -82,12 +77,8 @@ def _ensure_disambiguation(config_path: str | Path, *, overwrite: bool = False) 
     from acib.name_disambiguation.workflow import run_name_disambiguation
 
     config = load_name_disambiguation_config(config_path)
-    _require_external_inputs(
-        (
-            ("[data].article_author_file_path", config.article_author_file_path),
-            ("[data].article_reference_file_path", config.article_reference_file_path),
-        )
-    )
+    if not config.outputs.final_author_selection.is_file():
+        _require_external_inputs(config.external_inputs())
     _check_partial_outputs(
         stage="name_disambiguation",
         artifact=config.outputs.final_author_selection,

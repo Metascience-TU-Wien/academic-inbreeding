@@ -10,7 +10,7 @@ import pandas as pd
 import pandera.pandas as pa
 from pandera.typing import Series
 
-from acib.constants import AUTHOR_ID, EID, SUBJECT_AREAS
+from acib.constants import ARTICLE_AFFILIATION_ID, AUTHOR_ID, EID, SUBJECT_AREAS
 from acib.name_disambiguation.constants import (
     ARTICLE_AFFILIATION_CITY,
     ARTICLE_AFFILIATION_COUNTRY,
@@ -42,6 +42,7 @@ class ArticleAuthorEvidenceSchema(pa.DataFrameModel):
 
     eid: Series[str] = pa.Field(alias=EID, nullable=True)
     author_ids: Series[Any] | None = pa.Field(alias=AUTHOR_IDS, nullable=True)
+    author_afids: Series[str] | None = pa.Field(alias=ARTICLE_AFFILIATION_ID, nullable=True)
     author_id: Series[Any] | None = pa.Field(alias=AUTHOR_ID, nullable=True)
     subject_areas: Series[Any] | None = pa.Field(alias=SUBJECT_AREAS, nullable=True)
     author_names: Series[Any] | None = pa.Field(alias=ARTICLE_AUTHOR_NAMES, nullable=True)

@@ -517,7 +517,7 @@ def test_final_selection_score_parent_categories_and_coverage_are_exact() -> Non
     assert second["overlap_count"] == 1
 
 
-def test_article_parent_subject_overlap_component_has_source_weight() -> None:
+def test_article_general_code_only_supports_parent_overlap() -> None:
     left = author_from_row(
         {
             "author_id": "1",
@@ -549,9 +549,8 @@ def test_article_parent_subject_overlap_component_has_source_weight() -> None:
         ]
     )
     decision = score_pair(left, right, context=build_scoring_context(articles))
-    component = next(
-        item for item in decision.components if item.label == "article_subject_overlap"
-    )
-    assert component.weight == 3.0
-    assert "profile_subject_overlap" not in {item.label for item in decision.components}
+    component = next(item for item in decision.components if item.label == "subject_area_overlap")
+    assert component.weight == 1.5
+    assert "parent-level" in component.reason
+    assert "specific codes: none" in component.reason
     assert "subject_conflict" not in {item.label for item in decision.components}

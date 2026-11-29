@@ -15,8 +15,12 @@ from acib.statistical_matching.config import (
 
 
 @pytest.fixture
-def synthetic_matching_data() -> pd.DataFrame:
-    """Return the source project's deterministic statistical-matching fixture."""
+def synthetic_matching_data(synthetic_regression_metadata: dict[str, int]) -> pd.DataFrame:
+    """Return deterministic matching data with current regression artifact fields.
+
+    :param synthetic_regression_metadata: Coauthor and mobility artifact values.
+    :return: Synthetic matching rows.
+    """
     rows = []
     titles = ["Full Prof.", "Ao. Prof.", "Ass. Prof.", "FH-Prof."]
     fields = ["Engineering", "Medicine"]
@@ -66,7 +70,7 @@ def synthetic_matching_data() -> pd.DataFrame:
             "P_top1": 99.0,
         }
     )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows).assign(**synthetic_regression_metadata)
 
 
 def matching_config(tmp_path: Path, **kwargs: Any) -> StatisticalMatchingConfig:

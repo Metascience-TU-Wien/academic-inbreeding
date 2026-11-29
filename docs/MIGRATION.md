@@ -2456,3 +2456,283 @@ explicit overwrite option is supplied. See `docs/ARCHITECTURE.md` and
   collection conflict. Re-executing the notebook produced no affiliation
   concatenation warnings; the Agg headless backend emitted its usual display
   warning. Ruff, mypy, and all applicable pre-commit hooks passed.
+
+## Hierarchical ASJC pair scoring — Name Disambiguation follow-up
+
+- Approved behavior change: replace the two additive subject-area components
+  with one `subject_area_overlap` component. Compare the union of reported
+  article and profile ASJC codes for each candidate. Exact shared specific
+  subcategories award 3.0, otherwise shared parent categories award 1.5, and
+  no overlap awards zero. A reported general code such as 1100 supports only
+  parent-level evidence; no specific codes are inferred from general,
+  missing, or unrecognized values. Two-digit broad codes are not scored.
+- The existing article evidence contains detailed codes. Retain them in the
+  in-memory index alongside the existing article parent view, which final
+  cluster selection still uses. No new inputs, paths, dependencies, or output
+  columns were introduced. The component name and reason change in the pair
+  evidence and reports; all other scoring rules, thresholds, clustering, and
+  selection logic are unchanged.
+
+### Phase 4 verification
+
+- A replay for researcher `67944` (`26039304800` and `8618460500`) through the
+  production input projection gives **9.5 → 8.0**. The ASJC contribution is
+  **4.5 → 3.0**, with 14 shared specific codes; the other score components,
+  cluster membership, and selection diagnostics are unchanged. Both scores
+  exceed the existing threshold of 6.0, so the false merge remains. The earlier
+  **19.5 → 18.0** diagnostic bypassed that projection and included
+  funding-sponsor and acronym fields outside the stage contract, accounting
+  for the extraneous +10 grant score.
+- Ran the original disambiguation implementation from a read-only archive
+  of `name-matching-playground` (`name-disambiguation` at `1d5ab4c`) and both
+  target variants against the same synthetic inputs at thresholds 6.0 and 3.0.
+  Across 17 researchers and five pairs, target before/after pair labels
+  were unchanged; the only score change was the intended ASJC reduction
+  **28.5 → 27.0**. The cluster, selection, and selection-score CSVs were
+  byte-identical across target variants. The original already differed from
+  the target baseline on three pair labels due to temporal conflict handling
+  and on three coauthor scores. The original source suite passed 58 tests;
+  three fixture-dependent tests failed because `data/disambiguation/author.csv`
+  is absent in the original checkout.
+- Integration coverage verifies CSV/text/JSONL evidence, explicit CLI
+  invocation from another working directory, repository-root resolution
+  of relative inputs, absolute output directories, producer execution only
+  when its artifact is missing, rejection of an invalid existing artifact,
+  and early failure on missing external evidence. Reusing a present, valid
+  artifact does not imply freshness; stale detection is still absent.
+- The focused disambiguation, workflow, dependency, and output-path suite
+  passed **95 tests**. The full suite with importlib mode had **757 passed,
+  three failed**, and 12 warnings. All three failures also occur on the
+  pre-change target commit: statistical-matching fixtures lack
+  `n_coauthors_50`. No production artifacts or database records were changed.
+
+## Paired publication addresses — Name Disambiguation follow-up
+
+- Approved change: `publication_address_match` still contributes at most 2.0
+  points, now only for a shared normalized city–country pair. The report
+  displays the paired city and country. The separate author-linked address
+  rule, other components, thresholds, clustering, and selection are unchanged.
+- Preserve positions in semicolon-delimited fields on each article row; skip
+  misaligned lists and omit incomplete pairs without shifting positions.
+  Indexed addresses are still article-level evidence and can come from
+  coauthors. No new input fields, paths, artifacts, or dependencies were
+  added to the pipeline configuration.
+- Reuse the already declared country-converter and GeoNames data through
+  `acib.common.geography`. Normalize recognized countries to ISO alpha-3
+  and resolve unambiguous city aliases within that country. If a city cannot
+  be resolved, retain its normalized spelling. Missing or unknown countries
+  do not contribute. This does not verify that the reported country is
+  geographically correct. Pandas splits, aligns, and explodes the columns in
+  bulk; geographic lookups are cached and performed only for distinct raw pairs.
+
+### Verification of paired publication addresses
+
+- The corresponding original address-scoring assertion was already covered
+  by the migrated suite. Added cases for country and city aliases, swapped
+  pairs, unmatched and missing values, unequal list lengths, blank positions,
+  and evidence split across articles. The configured CSV workflow now checks
+  the normalized pair in the evidence CSV, text report, and JSONL report.
+- A controlled comparison against `name-matching-playground` at `1d5ab4c`
+  confirmed that identical addresses still score 2.0 and unrelated addresses
+  still score zero. Swapped and misaligned addresses now score zero rather
+  than 2.0, while `Wien / Österreich` and `Vienna / AT` now score 2.0 rather
+  than zero. A scoped replay of researcher `67944` found seven shared pairs:
+  the address contribution remains 2.0, the total remains 8.0, and both
+  candidates remain selected. No full production replay was performed.
+- Disambiguation: **95 passed**. Integration and dependency tests: **34
+  passed**, two existing warnings. Full suite in importlib mode: **772
+  passed**, 12 existing warnings. Three relevant original tests passed
+  (58 deselected). Existing CLI and dependency tests covered root-relative
+  resolution, external inputs, artifact validation, and missing matcher
+  execution; no freshness checks were introduced. Ruff and applicable
+  pre-commit hooks, including mypy, passed.
+
+## Direct author addresses — Name Disambiguation follow-up
+
+- Approved: `author_address_match` awards 4.0 once when two Scopus profiles
+  share a complete normalized city–country pair. Use the original direct
+  affiliation IDs from `[data].candidate_authors_file`, including historical
+  as well as current links. Do not use parent-mapped matcher affiliation IDs,
+  publication addresses, or independently aggregated profile columns.
+- The existing `[data].author_affiliations_file_path` enables the lookup; an
+  omitted declaration leaves disambiguation usable with no address evidence
+  from either rule. A declared but missing file is an external-input error, not a
+  producer trigger. Both paths retain repository-root/absolute resolution.
+  The name-matching output remains the only generated dependency and
+  determines the eligible Scopus profiles. No output paths, schemas, or
+  freshness checks were added.
+- Open the GeoPackage read-only and project a single location layer with
+  unique positive affiliation IDs and nullable city/country text. Join the
+  projected original author-affiliation links for matched profiles in bulk,
+  normalize distinct complete pairs through `acib.common.geography`, and
+  share the resulting index across scoring workers. Missing locations do
+  not contribute. This measures a shared location, not verified identity
+  or simultaneous employment.
+- Approved: `publication_address_match` awards 2.0 once when there is a shared
+  coauthor city–country pair not already qualifying for the 4.0 direct rule.
+  Use only the source positions in `author_ids` and `author_afids`, not
+  independently aggregated publication fields or profile metadata. Skip
+  unaligned rows, preserve blank slots, and exclude both scored profiles
+  from the address owners. Addresses for both rules use the same normalized
+  direct GeoPackage lookup; unavailable locations do not contribute.
+- A read-only audit found position-aligned
+  `author_ids` and `author_afids` fields in 689,940 of 690,089 article rows;
+  149 lacked at least one field, and no nonempty lists had unequal lengths.
+  Empty affiliation slots must retain their positions. Mobility already
+  consumes this positional encoding; consider reusing its parsing semantics
+  independently of its parent-affiliation mapping. Disambiguation's existing
+  `affiliation_city` and `affiliation_country` fields do not identify the
+  author of an affiliation and must not be used to infer coauthor locations.
+
+### Phase 4 verification of direct and coauthor addresses
+
+- The CLI fixture builds a missing matcher from another working directory,
+  reuses a valid artifact without a freshness check, and rejects invalid
+  artifacts or missing external evidence. It also verifies root-relative
+  GeoPackage resolution and rejection of an invalid GeoPackage. The workflow
+  fixture exercises a historical direct affiliation, distinct IDs and
+  normalized aliases, exclusion of the shared direct pair from the coauthor
+  rule, the configured candidate CSV encoding, and evidence persisted in CSV,
+  text, and JSONL.
+- Compared both address components with original `name-matching-playground`
+  commit `1d5ab4c`: direct plus the same publication address changed from
+  `(4, 2)` to `(4, 0)`; a city/country cross-match with focal-only publication
+  evidence changed from `(4, 2)` to `(0, 0)`; independent usable coauthor
+  evidence preserved `(4, 2)`. Two related original tests passed
+  (59 deselected).
+- Replayed the pre-change address behavior and the new rules from the same
+  saved matcher artifact, article and citation inputs, and 6.0/3.0 thresholds,
+  writing only to temporary directories. The baseline replay matched all
+  9,220 pair scores and labels in the saved `disambiguation` run; cluster
+  and final-selection CSVs were byte-identical to the saved baseline.
+- Holding non-address evidence fixed, scores increased for 9,215 of the
+  9,220 pairs (+2: 5,911; +4: 3,296; +6: 8); five were unchanged. There
+  were 874 upward raw-score crossings at 3.0 and 937 at 6.0, with no
+  downward crossings. Decision labels changed for 937 pairs: 632 distinct
+  to possible, two distinct to same author, and 303 possible to same
+  author. Raw-score crossings and label changes are not interchangeable
+  because existing conflict and weak-name rules can override thresholds.
+- In the two actual runs, cluster membership changed for 189 of 32,379
+  researchers, cluster counts went from 34,791 to 34,596, and selected
+  profile sets changed for 139 researchers (35,806 to 35,991 selected
+  researcher–profile links). Manual selection dropped from 135 to 104.
+  One pair, for `52660`, acquired a pre-existing hash-order-dependent
+  `given_gender_conflict` across the replay processes. Its address-only
+  score was 19.0 to 21.0, rather than the observed 19.0 to −79.0. Holding
+  non-address evidence fixed and rechecking that pair with the existing
+  clustering and selection functions gives 188 changed memberships,
+  34,595 clusters, 138 changed selected profile sets, and 35,992 selected
+  links. No gender rule was modified.
+- For the production files, a standalone normalized location and direct-link
+  load took 11.70 seconds in one local run and produced 110,041 affiliation
+  locations and direct address evidence for 36,214 Scopus profiles. This is
+  not a benchmark of the full disambiguation workflow.
+- A scoped replay of `67944`, using the full matcher corpus for first-name
+  frequencies, changed the score from 8.0 to 12.0 (confidence 0.881 to 0.953).
+  The direct match was `vienna / AUT` (+4.0); Vienna was excluded from the
+  coauthor evidence. Boston, Darmstadt, Freiburg, Karlsruhe, Leiden, and
+  Stanford remained (+2.0 once). The name and ASJC contributions remained
+  +3.0 each. The pair remained `same_author` and both profiles remained
+  selected in cluster `8618460500`. The known false merge was not fixed.
+- Disambiguation: **100 passed**. Integration and pipeline dependencies:
+  **34 passed**, two existing warnings. Full suite in importlib mode:
+  **777 passed**, 12 existing warnings. Ruff, mypy, applicable
+  pre-commit hooks, and `git diff --check` passed.
+
+### Direct author addresses as report-only evidence
+
+- Approved follow-up: reduce `author_address_match` from 4.0 to 0.0 while
+  retaining the matched pairs and explanation in the existing evidence
+  artifacts. In the preceding replay, 9,215 of 9,220 candidate pairs shared a
+  direct address, so the rule added almost the same bonus to every pair.
+- Shared direct pairs remain excluded from `publication_address_match`,
+  which still awards up to 2.0 for additional coauthor locations. The
+  current affiliation ID rule, thresholds, clustering and selection logic,
+  canonical inputs, and artifact contracts are unchanged.
+
+#### Phase 4 verification of the zero-weight change
+
+- Unit coverage verifies that a direct match stays in the evidence without
+  changing the raw score, confidence, or pair label. The configured
+  workflow verifies the 0.0 component in CSV, text, and JSONL while the
+  independent coauthor match still scores 2.0. CLI tests cover external
+  paths and input validity, explicit invocation, and missing matcher
+  execution and reuse; there is no freshness check.
+- Reclassified the 9,220 saved pair decisions from the +4 replay with all
+  other evidence held fixed. Of these, 9,215 decreased by 4.0 and five
+  were unchanged. Raw scores crossed 3.0 downward in 1,654 pairs and 6.0
+  downward in 2,126 pairs. Labels changed in 1,984 pairs: 1,247 possible
+  to distinct, 735 same author to possible, and two same author to
+  distinct. This comparison did not rerun clustering or selection for
+  the full corpus.
+- Recomputed `67944` from the configured evidence and full matcher
+  name-frequency corpus. Its score fell from 12.0 to 8.0 and confidence
+  from 0.953 to 0.881. Only the direct-address weight changed; the
+  coauthor address still scored 2.0. The pair remained `same_author`,
+  with both profiles selected in cluster `8618460500`.
+- Disambiguation: **101 passed**. Integration and dependency suites:
+  **34 passed**, two existing warnings. Full suite: **778 passed**,
+  12 existing warnings (`uv run --no-sync pytest --import-mode=importlib
+  -q`). Two related original tests at `1d5ab4c` passed (59 deselected);
+  the zero weight is an intentional divergence from the original +4.
+
+### Shortened primary surnames — Name Disambiguation follow-up
+
+- Approved: add one soft `shortened_primary_surname` component at −3.0
+  when one normalized primary surname is a strict subset of the other's
+  whole surname tokens. The weight is fixed and not calibrated to case
+  `67944`. Shared aliases do not erase the distinction between the primary
+  surnames. Missing primary surnames, full spelling equivalents (including
+  fused forms), identical token sets in any order, and exact swaps of
+  complete primary given-name and surname fields do not incur the penalty.
+- Reuse the existing canonical primary fields and shared surname tokenizer
+  without changing name matching or legacy name evidence, including its
+  more permissive swap detection. A pair can still reach the existing
+  threshold with sufficient other evidence. No path, config, input,
+  dependency, threshold, clustering, or selection logic changed.
+- Text evidence includes an explicit line; CSV and JSONL carry the
+  component in the existing evidence lists when the penalty applies.
+
+#### Phase 4 verification
+
+- Unit tests cover symmetry, reordered compounds, fused spellings,
+  missing names, exact primary swaps, variant-only overlap, and a strong
+  identity anchor. The configured integration fixture verifies the same
+  −3 component in CSV, text, and JSONL, while the existing CLI tests verify
+  path resolution, validity, explicit invocation, and missing matcher
+  execution and reuse. No freshness check was added.
+- **113** disambiguation tests and **34** integration and dependency tests
+  passed. The full suite passed **790** tests with 12 existing warnings
+  (`uv run --no-sync pytest --import-mode=importlib -q`). Ruff, mypy, and
+  applicable pre-commit checks passed. In the read-only source archive
+  (`1d5ab4c`), eight related tests passed; a focused score comparison
+  preserved the original outcomes for transliteration, fused spelling,
+  and a complete swap, with the approved −3 difference in the shortened
+  surname example.
+- Re-scoring the 9,220 saved production pairs while holding all other
+  evidence fixed applied −3 to 1,744 pairs. Of these, 140 fell from
+  `same_author` to `possible_same_author` and 243 fell from
+  `possible_same_author` to `distinct`. The raw score crossed 3.0
+  downward in 288 pairs and 6.0 downward in 178 pairs.
+- With saved pair evidence and the existing cluster and selection code,
+  `67944` changed from 8.0 to 5.0 and from one cluster to two; the existing
+  current-affiliation selection chose only `26039304800`. As a potential
+  pair-level recall regression, two links for `19847` lost their `same_author`
+  label although the University of Graz publicly documents that its
+  Karin Ardjomand-Wölkart also used Karin Wölkart. Other links nevertheless
+  kept that cluster and selection unchanged. The known mixed-profile case
+  `45141` also remained unchanged. These checks do not establish the
+  purity of every associated Scopus profile or corpus-wide accuracy.
+- Both controlled CLI replays completed in separate temporary directories
+  using the same configured inputs and `PYTHONHASHSEED=2`. Every existing
+  evidence component was identical across all 9,220 pairs. The full replay
+  reproduced the saved-evidence score and label changes and confirmed the
+  `67944`, `19847`, and `45141` outcomes. For `67944`, confidence dropped
+  from 0.881 to 0.777 and selection became `assigned_by_current_affiliation`.
+- Across 32,379 researchers, cluster count rose from 35,074 to 35,149
+  (75 researchers with changed memberships). Selected profile sets
+  changed for 68 researchers; selected researcher–profile links declined
+  from 35,524 to 35,420. Manual selections rose from 206 to 234, with all
+  28 transitions going from automatic to manual. The fixed-seed baseline
+  differs by one manual case from the earlier saved run, not from the
+  penalty itself. No production artifacts were replaced.

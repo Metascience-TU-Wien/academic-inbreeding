@@ -6,29 +6,28 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
+from acib.common.geography import CityCountry
 from acib.constants import (
     AUTHOR_ID as AUTHOR_SCOPUS_ID_COLUMN,
     EID as EID_COLUMN,
     GIVEN_NAME,
     SUBJECT_AREAS as SUBJECT_AREA_COLUMN,
 )
+from acib.name_disambiguation.author_addresses import (
+    PublicationAddressRows,
+    index_publication_address_rows,
+)
 from acib.name_disambiguation.constants import (
-    ARTICLE_AFFILIATION_CITY as ARTICLE_AFFILIATION_CITY_COLUMN,
     ARTICLE_AUTHOR_NAMES,
-    ARTICLE_CITY as CITY_COLUMN,
-    ARTICLE_COUNTRY as COUNTRY_COLUMN,
-    ARTICLE_COUNTRY_CODE,
     ARTICLE_FUND_NUMBER as ARTICLE_FUND_NO_COLUMN,
     ARTICLE_GRANT_ID,
     ARTICLE_GRANT_NUMBER,
     ARTICLE_GRANT_NUMBERS,
     ARTICLE_JOURNAL,
-    ARTICLE_PUBLICATION_CITY,
-    ARTICLE_PUBLICATION_COUNTRY,
     ARTICLE_PUBLICATION_NAME,
     ARTICLE_SOURCE_TITLE,
     ARTICLE_SOURCE_TITLE_SHORT,
@@ -36,7 +35,6 @@ from acib.name_disambiguation.constants import (
     CANONICAL_GIVEN_NAME,
     CITED_EID,
     CITING_EID,
-    ISO3_COUNTRY_CODE as ISO3_COUNTRY_CODE_COLUMN,
 )
 
 from .asjc import asjc_entry, level_two_asjc_code
@@ -45,7 +43,6 @@ from .parsing import author_from_row, parse_subject_areas
 from .scoring_common import (
     canonical_first_name,
     extract_publication_field_values,
-    normalize_country,
     normalize_identifier,
     normalize_text,
     parse_identifier_collection,
@@ -62,11 +59,11 @@ class PublicationEvidenceIndex:
     :param author_journals: Journal names keyed by author ID.
     :param author_coauthor_ids: Coauthor IDs keyed by author ID.
     :param author_coauthor_names: Coauthor names keyed by author ID.
-    :param author_publication_cities: Publication cities keyed by author ID.
-    :param author_publication_countries: Publication countries keyed by author ID.
+    :param article_address_rows: Position-aligned author and affiliation sources keyed by EID.
     :param author_grant_numbers: Grant identifiers keyed by author ID.
-    :param author_article_subject_codes: Subject codes keyed by author ID.
-    :param author_article_subject_labels: Subject descriptions keyed by author ID.
+    :param author_article_subject_codes: Subject parent codes keyed by author ID.
+    :param author_article_subject_labels: Parent descriptions keyed by author ID.
+    :param author_article_raw_subject_codes: Original subject codes keyed by author ID.
     """
 
     author_articles: dict[str, set[str]]
@@ -75,11 +72,11 @@ class PublicationEvidenceIndex:
     author_journals: dict[str, set[str]]
     author_coauthor_ids: dict[str, set[str]]
     author_coauthor_names: dict[str, set[str]]
-    author_publication_cities: dict[str, set[str]]
-    author_publication_countries: dict[str, set[str]]
+    article_address_rows: PublicationAddressRows
     author_grant_numbers: dict[str, set[str]]
     author_article_subject_codes: dict[str, set[int]]
     author_article_subject_labels: dict[str, dict[int, str]]
+    author_article_raw_subject_codes: dict[str, set[int]]
 
 
 @dataclass(slots=True)
@@ -98,14 +95,18 @@ class FirstNameFrequencyIndex:
 
 @dataclass(slots=True)
 class ScoringContext:
-    """Reusable publication and first-name indices for one scoring run.
+    """Reusable evidence indices for one scoring run.
 
     :param publication_index: Optional publication evidence lookup.
     :param first_name_index: Optional corpus frequency lookup.
+    :param author_addresses: Direct affiliation address pairs keyed by Scopus ID.
+    :param affiliation_addresses: Normalized location pairs keyed by affiliation ID.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
     first_name_index: FirstNameFrequencyIndex | None = None
+    author_addresses: dict[str, frozenset[CityCountry]] = field(default_factory=dict)
+    affiliation_addresses: dict[str, CityCountry] = field(default_factory=dict)
 
 
 def build_scoring_context(
@@ -114,6 +115,8 @@ def build_scoring_context(
     name_frequency_df: pd.DataFrame | None = None,
     *,
     article_reference_df: pd.DataFrame | None = None,
+    author_addresses: dict[str, frozenset[CityCountry]] | None = None,
+    affiliation_addresses: dict[str, CityCountry] | None = None,
 ) -> ScoringContext:
     """Assemble reusable scoring indices from author and article corpora.
 
@@ -121,6 +124,8 @@ def build_scoring_context(
     :param article_author_df: Optional article-author evidence table.
     :param name_frequency_df: Optional broad author corpus for name frequency.
     :param article_reference_df: Optional citation-edge table.
+    :param author_addresses: Optional normalized direct affiliation address index.
+    :param affiliation_addresses: Optional normalized affiliation location lookup.
     :return: Context shared by pair and cluster scoring.
     """
     if isinstance(authors, pd.DataFrame) and article_author_df is None:
@@ -134,8 +139,11 @@ def build_scoring_context(
             article_author_df,
             article_reference_df=article_reference_df,
             candidate_author_ids=candidate_author_ids,
+            index_addresses=bool(affiliation_addresses),
         ),
         first_name_index=build_first_name_frequency_index(authors, name_frequency_df),
+        author_addresses=author_addresses if author_addresses is not None else {},
+        affiliation_addresses=affiliation_addresses if affiliation_addresses is not None else {},
     )
 
 
@@ -216,12 +224,14 @@ def build_publication_evidence_index(
     *,
     article_reference_df: pd.DataFrame | None = None,
     candidate_author_ids: set[str] | None = None,
+    index_addresses: bool = False,
 ) -> PublicationEvidenceIndex | None:
     """Index article-level evidence used by Table 2 publication rules.
 
     :param article_author_df: Publication rows linking articles and authors.
     :param article_reference_df: Optional citing-to-cited article edges.
     :param candidate_author_ids: Optional IDs used to filter source rows.
+    :param index_addresses: Retain positional address fields when a location lookup is available.
     :return: Publication evidence index, or ``None`` when input evidence is absent.
     """
     if (
@@ -237,11 +247,10 @@ def build_publication_evidence_index(
     author_journals: dict[str, set[str]] = defaultdict(set)
     author_coauthor_ids: dict[str, set[str]] = defaultdict(set)
     author_coauthor_names: dict[str, set[str]] = defaultdict(set)
-    author_publication_cities: dict[str, set[str]] = defaultdict(set)
-    author_publication_countries: dict[str, set[str]] = defaultdict(set)
     author_grant_numbers: dict[str, set[str]] = defaultdict(set)
     author_article_subject_codes: dict[str, set[int]] = defaultdict(set)
     author_article_subject_labels: dict[str, dict[int, str]] = defaultdict(dict)
+    author_article_raw_subject_codes: dict[str, set[int]] = defaultdict(set)
 
     author_id_column = next(
         (
@@ -263,6 +272,7 @@ def build_publication_evidence_index(
         if article_author_df.empty:
             return None
 
+    address_rows = index_publication_address_rows(article_author_df) if index_addresses else {}
     article_author_df = attach_article_references(
         article_author_df=article_author_df,
         article_reference_df=article_reference_df,
@@ -294,23 +304,6 @@ def build_publication_evidence_index(
             contains=(ARTICLE_JOURNAL, ARTICLE_SOURCE_TITLE, ARTICLE_SOURCE_TITLE_SHORT),
             normalizer=normalize_text,
         )
-        publication_cities = extract_publication_field_values(
-            row_dict,
-            exact_keys=(CITY_COLUMN, ARTICLE_PUBLICATION_CITY, ARTICLE_AFFILIATION_CITY_COLUMN),
-            contains=(CITY_COLUMN,),
-            normalizer=normalize_text,
-        )
-        publication_countries = extract_publication_field_values(
-            row_dict,
-            exact_keys=(
-                COUNTRY_COLUMN,
-                ARTICLE_COUNTRY_CODE,
-                ARTICLE_PUBLICATION_COUNTRY,
-                ISO3_COUNTRY_CODE_COLUMN,
-            ),
-            contains=(COUNTRY_COLUMN, "iso3"),
-            normalizer=normalize_country,
-        )
         grant_numbers = extract_publication_field_values(
             row_dict,
             exact_keys=(
@@ -328,7 +321,8 @@ def build_publication_evidence_index(
             contains=(ARTICLE_AUTHOR_NAMES,),
             normalizer=normalize_text,
         )
-        article_subject_labels = general_article_subject_areas(row_dict.get(SUBJECT_AREA_COLUMN))
+        raw_subject_codes = article_subject_area_codes(row_dict.get(SUBJECT_AREA_COLUMN))
+        article_subject_labels = general_article_subject_areas(raw_subject_codes)
         article_subject_codes = set(article_subject_labels)
 
         for cited_eid in cited_eids:
@@ -345,11 +339,10 @@ def build_publication_evidence_index(
             author_journals[author_id].update(journals)
             author_coauthor_ids[author_id].update(author_ids - {author_id})
             author_coauthor_names[author_id].update(coauthor_names)
-            author_publication_cities[author_id].update(publication_cities)
-            author_publication_countries[author_id].update(publication_countries)
             author_grant_numbers[author_id].update(grant_numbers)
             author_article_subject_codes[author_id].update(article_subject_codes)
             author_article_subject_labels[author_id].update(article_subject_labels)
+            author_article_raw_subject_codes[author_id].update(raw_subject_codes)
 
     add_cited_side_reference_edges(
         article_reference_df=article_reference_df,
@@ -365,8 +358,6 @@ def build_publication_evidence_index(
             author_journals,
             author_coauthor_ids,
             author_coauthor_names,
-            author_publication_cities,
-            author_publication_countries,
             author_grant_numbers,
             author_article_subject_codes,
         ]
@@ -380,11 +371,11 @@ def build_publication_evidence_index(
         author_journals=dict(author_journals),
         author_coauthor_ids=dict(author_coauthor_ids),
         author_coauthor_names=dict(author_coauthor_names),
-        author_publication_cities=dict(author_publication_cities),
-        author_publication_countries=dict(author_publication_countries),
+        article_address_rows=address_rows,
         author_grant_numbers=dict(author_grant_numbers),
         author_article_subject_codes=dict(author_article_subject_codes),
         author_article_subject_labels=dict(author_article_subject_labels),
+        author_article_raw_subject_codes=dict(author_article_raw_subject_codes),
     )
 
 
@@ -438,50 +429,32 @@ def add_cited_side_reference_edges(
         citing_papers_by_cited_article[cited_eid].update(citing_eids)
 
 
-def general_article_subject_areas(value: object) -> dict[int, str]:
-    """Parse article subject areas and collapse codes to parent categories.
+def article_subject_area_codes(value: object) -> set[int]:
+    """Parse article subject codes without losing their original specificity.
 
     :param value: Serialized or structured subject-area value.
-    :return: Parent-code to description mapping.
+    :return: Unique reported codes, without derived parents.
     """
-    if value is None:
-        return {}
-    if isinstance(value, list):
-        return general_article_subject_areas_from_entries(value)
     if isinstance(value, dict):
-        return general_article_subject_areas_from_entries([value])
-    try:
-        if pd.isna(value):
-            return {}
-    except (TypeError, ValueError):
-        pass
-
-    result: dict[int, str] = {}
-    for area in parse_subject_areas(str(value)):
-        if area.code is None:
-            continue
-        parent_code = level_two_asjc_code(int(area.code))
-        if parent_code is None:
-            continue
-        entry = asjc_entry(parent_code)
-        if entry is not None:
-            result[parent_code] = entry.description
-    return dict(sorted(result.items()))
+        value = [value]
+    if isinstance(value, list):
+        return {
+            code
+            for entry in value
+            if isinstance(entry, dict)
+            and (code := parse_subject_area_code(entry.get("code"))) is not None
+        }
+    return {area.code for area in parse_subject_areas(str(value)) if area.code is not None}
 
 
-def general_article_subject_areas_from_entries(entries: list[object]) -> dict[int, str]:
-    """Collapse subject-area entry objects to known parent categories.
+def general_article_subject_areas(codes: set[int]) -> dict[int, str]:
+    """Preserve the parent-category view of article evidence for selection.
 
-    :param entries: Parsed article subject-area objects.
+    :param codes: Original article subject codes.
     :return: Parent-code to description mapping.
     """
     result: dict[int, str] = {}
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        code = parse_subject_area_code(entry.get("code"))
-        if code is None:
-            continue
+    for code in codes:
         parent_code = level_two_asjc_code(code)
         if parent_code is None:
             continue

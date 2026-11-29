@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from acib.common.geography import CityCountry
+from acib.name_disambiguation.author_addresses import load_address_indices
 from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ARTICLE_AUTHOR_EVIDENCE_INPUT_COLUMNS,
@@ -89,10 +91,22 @@ def load_name_disambiguation_inputs(
     matching = validate_matching_artifact(config.matching_output)
     article_authors = read_dataframe(config.article_author_file_path)
     article_references = read_dataframe(config.article_reference_file_path)
+    author_addresses: dict[str, frozenset[CityCountry]] = {}
+    affiliation_addresses: dict[str, CityCountry] = {}
+    if config.author_affiliations_file_path is not None:
+        assert config.candidate_authors_file is not None
+        author_addresses, affiliation_addresses = load_address_indices(
+            config.candidate_authors_file,
+            config.author_affiliations_file_path,
+            matching,
+            encoding=config.candidate_authors_encoding,
+        )
     return NameDisambiguationInputs(
         matched_researchers=matching,
         article_authors=_validate_article_authors(article_authors),
         article_references=_validate_article_references(article_references),
+        author_addresses=author_addresses,
+        affiliation_addresses=affiliation_addresses,
     )
 
 

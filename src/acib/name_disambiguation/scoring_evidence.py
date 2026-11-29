@@ -9,24 +9,24 @@ import math
 import re
 from typing import Any
 
+from acib.common.geography import CityCountry
 from acib.constants import AFFILIATION_ID_CURRENT, AFFILIATION_IDS_CURRENT
 
-from .asjc import describe_codes, level_two_asjc_codes
+from .asjc import (
+    asjc_entry,
+    describe_codes,
+    is_level_two_asjc_code,
+    level_two_asjc_codes,
+)
+from .author_addresses import coauthor_address_pairs
 from .constants import (
-    ARTICLE_AFFILIATION_CITY as ARTICLE_AFFILIATION_CITY_COLUMN,
-    ARTICLE_AFFILIATION_COUNTRY as ARTICLE_AFFILIATION_COUNTRY_COLUMN,
-    ARTICLE_CITY as CITY_COLUMN,
-    ARTICLE_COUNTRY as COUNTRY_COLUMN,
-    ARTICLE_COUNTRY_CODE,
     ARTICLE_GRANT_NUMBER,
     ARTICLE_GRANT_NUMBERS,
     ARTICLE_JOURNAL,
     ARTICLE_JOURNALS,
-    ARTICLE_PUBLICATION_CITY,
-    ARTICLE_PUBLICATION_COUNTRY,
     ARTICLE_SOURCE_TITLE,
     ARTICLE_SOURCE_TITLES,
-    ISO3_COUNTRY_CODE as ISO3_COUNTRY_CODE_COLUMN,
+    SUBJECT_AREA_OVERLAP_LABEL,
     TEMPORAL_GAP_CONFLICT_LABEL,
     TEMPORAL_HARD_GAP_YEARS,
     TEMPORAL_HARD_SPAN_YEARS,
@@ -34,7 +34,6 @@ from .constants import (
 )
 from .models import AuthorRecord, ScoreComponent
 from .scoring_common import (
-    normalize_country,
     normalize_identifier,
     normalize_text,
     parse_collection_field,
@@ -42,6 +41,9 @@ from .scoring_common import (
     score_from_bins,
 )
 from .scoring_context import PublicationEvidenceIndex, ScoringContext
+
+_EXACT_SUBJECT_AREA_WEIGHT = 3.0
+_PARENT_SUBJECT_AREA_WEIGHT = 1.5
 
 
 def score_email_evidence(left: AuthorRecord, right: AuthorRecord) -> list[ScoreComponent]:
@@ -63,25 +65,38 @@ def score_email_evidence(left: AuthorRecord, right: AuthorRecord) -> list[ScoreC
     ]
 
 
-def score_author_linked_address(left: AuthorRecord, right: AuthorRecord) -> list[ScoreComponent]:
-    """Score a linked author-address match on both city and country.
+def score_author_linked_address(
+    left: AuthorRecord, right: AuthorRecord, *, context: ScoringContext | None = None
+) -> list[ScoreComponent]:
+    """Report shared normalized direct affiliation addresses without scoring them.
 
     :param left: First author profile.
     :param right: Second author profile.
-    :return: Address evidence, or an empty list.
+    :param context: Optional direct affiliation address index and other evidence.
+    :return: Zero-weight address evidence, or an empty list.
     """
-    shared_countries = extract_author_countries(left) & extract_author_countries(right)
-    shared_cities = extract_author_cities(left) & extract_author_cities(right)
-    if not shared_countries or not shared_cities:
+    shared_addresses = _shared_direct_addresses(left, right, context)
+    if not shared_addresses:
         return []
+    address_labels = [f"{city} / {country}" for city, country in sorted(shared_addresses)]
     return [
         ScoreComponent(
             "author_address_match",
-            4.0,
-            f"matching linked author address city/country: "
-            f"{preview_values(shared_cities)} / {preview_values(shared_countries)}",
+            0.0,
+            f"matching linked author address city/country pairs: {preview_values(address_labels)}",
         )
     ]
+
+
+def _shared_direct_addresses(
+    left: AuthorRecord, right: AuthorRecord, context: ScoringContext | None
+) -> frozenset[CityCountry]:
+    if context is not None:
+        left_addresses = context.author_addresses.get(left.author_id)
+        right_addresses = context.author_addresses.get(right.author_id)
+        if left_addresses and right_addresses:
+            return left_addresses & right_addresses
+    return frozenset()
 
 
 def score_current_affiliation_id(left: AuthorRecord, right: AuthorRecord) -> list[ScoreComponent]:
@@ -274,27 +289,47 @@ def score_publication_address(
     *,
     context: ScoringContext | None = None,
 ) -> list[ScoreComponent]:
-    """Score a matching city and country found in publication metadata.
+    """Score a shared coauthor address absent from the shared direct addresses.
 
     :param left: First author profile.
     :param right: Second author profile.
     :param context: Optional publication evidence context.
     :return: Publication-address component, if any.
     """
-    shared_countries = combined_publication_countries(
-        left, context
-    ) & combined_publication_countries(right, context)
-    shared_cities = combined_publication_cities(left, context) & combined_publication_cities(
-        right, context
-    )
-    if not shared_countries or not shared_cities:
+    if context is None or context.publication_index is None or not context.affiliation_addresses:
         return []
+    index = context.publication_index
+    left_articles = index.author_articles.get(left.author_id)
+    right_articles = index.author_articles.get(right.author_id)
+    if not left_articles or not right_articles:
+        return []
+    left_addresses = coauthor_address_pairs(
+        left.author_id,
+        right.author_id,
+        left_articles,
+        index.article_address_rows,
+        context.affiliation_addresses,
+    )
+    if not left_addresses:
+        return []
+    right_addresses = coauthor_address_pairs(
+        right.author_id,
+        left.author_id,
+        right_articles,
+        index.article_address_rows,
+        context.affiliation_addresses,
+    )
+    shared_addresses = (left_addresses & right_addresses) - _shared_direct_addresses(
+        left, right, context
+    )
+    if not shared_addresses:
+        return []
+    address_labels = [f"{city} / {country}" for city, country in sorted(shared_addresses)]
     return [
         ScoreComponent(
             "publication_address_match",
             2.0,
-            f"matching publication address city/country: "
-            f"{preview_values(shared_cities)} / {preview_values(shared_countries)}",
+            f"matching coauthor address city/country pairs: {preview_values(address_labels)}",
         )
     ]
 
@@ -304,57 +339,47 @@ def score_subject_areas(
     right: AuthorRecord,
     context: ScoringContext | None = None,
 ) -> list[ScoreComponent]:
-    """Score overlap in article and profile subject-area parent codes.
+    """Score combined article and profile ASJC overlap at its strongest level.
 
     :param left: First author profile.
     :param right: Second author profile.
     :param context: Optional article-level subject evidence.
-    :return: One component for each supported subject overlap.
+    :return: A single exact or parent component, or no component for no overlap.
     """
-    components: list[ScoreComponent] = []
-
-    article_overlap = article_subject_codes(left, context) & article_subject_codes(right, context)
-    if article_overlap:
-        components.append(
-            ScoreComponent(
-                "article_subject_overlap",
-                3.0,
-                f"shared article parent subject area code(s): {describe_codes(article_overlap)}",
-            )
+    left_codes = combined_subject_area_codes(left, context)
+    right_codes = combined_subject_area_codes(right, context)
+    parent_overlap = level_two_asjc_codes(left_codes) & level_two_asjc_codes(right_codes)
+    if not parent_overlap:
+        return []
+    exact_overlap = {code for code in left_codes & right_codes if not is_level_two_asjc_code(code)}
+    if exact_overlap:
+        level, weight = "exact subcategory", _EXACT_SUBJECT_AREA_WEIGHT
+    else:
+        level, weight = "parent-level", _PARENT_SUBJECT_AREA_WEIGHT
+    return [
+        ScoreComponent(
+            SUBJECT_AREA_OVERLAP_LABEL,
+            weight,
+            f"{level} ASJC match (+{weight:.2f}); "
+            f"specific codes: {describe_codes(exact_overlap) or 'none'}; "
+            f"parent categories: {describe_codes(parent_overlap)}",
         )
-
-    profile_overlap = profile_parent_subject_codes(left) & profile_parent_subject_codes(right)
-    if profile_overlap:
-        components.append(
-            ScoreComponent(
-                "profile_subject_overlap",
-                1.5,
-                f"shared profile parent subject area code(s): {describe_codes(profile_overlap)}",
-            )
-        )
-
-    return components
+    ]
 
 
-def article_subject_codes(author: AuthorRecord, context: ScoringContext | None) -> set[int]:
-    """Return article-derived parent subject codes for an author.
+def combined_subject_area_codes(author: AuthorRecord, context: ScoringContext | None) -> set[int]:
+    """Unite reported profile and article codes without deriving specific codes.
 
     :param author: Author profile.
     :param context: Optional publication evidence index.
-    :return: Article subject-area parent codes.
+    :return: Known four-digit ASJC codes, including explicitly reported general codes.
     """
-    if context is None or context.publication_index is None:
-        return set()
-    return set(context.publication_index.author_article_subject_codes.get(author.author_id, set()))
-
-
-def profile_parent_subject_codes(author: AuthorRecord) -> set[int]:
-    """Collapse the author's Scopus subject codes to parent categories.
-
-    :param author: Author profile.
-    :return: Valid level-two parent codes.
-    """
-    return level_two_asjc_codes(codes=valid_subject_codes(author))
+    codes = valid_subject_codes(author)
+    if context is not None and context.publication_index is not None:
+        codes.update(
+            context.publication_index.author_article_raw_subject_codes.get(author.author_id, set())
+        )
+    return {code for code in codes if 1000 <= code <= 9999 and asjc_entry(code) is not None}
 
 
 def score_journal_overlap(
@@ -505,41 +530,6 @@ def extract_emails(author: AuthorRecord) -> set[str]:
     return matching_raw_values(author, contains=("email",), normalizer=normalize_text)
 
 
-def extract_author_countries(author: AuthorRecord) -> set[str]:
-    """Extract country values linked to the author profile.
-
-    :param author: Parsed author profile.
-    :return: Normalized country codes or names.
-    """
-    return matching_raw_values(
-        author,
-        exact_keys=(
-            ISO3_COUNTRY_CODE_COLUMN,
-            COUNTRY_COLUMN,
-            ARTICLE_COUNTRY_CODE,
-            ARTICLE_AFFILIATION_COUNTRY_COLUMN,
-        ),
-        contains=(COUNTRY_COLUMN, "iso3"),
-        exclude_contains=("publication",),
-        normalizer=normalize_country,
-    )
-
-
-def extract_author_cities(author: AuthorRecord) -> set[str]:
-    """Extract cities linked to the author profile.
-
-    :param author: Parsed author profile.
-    :return: Normalized city values.
-    """
-    return matching_raw_values(
-        author,
-        exact_keys=(CITY_COLUMN, ARTICLE_AFFILIATION_CITY_COLUMN),
-        contains=(CITY_COLUMN,),
-        exclude_contains=("publication",),
-        normalizer=normalize_text,
-    )
-
-
 def extract_current_affiliation_ids(author: AuthorRecord) -> set[str]:
     """Extract normalized current affiliation IDs from a profile.
 
@@ -625,34 +615,6 @@ def normalize_current_affiliation_id(value: Any) -> str:
             return str(int(numeric))
 
     return normalized
-
-
-def extract_publication_countries(author: AuthorRecord) -> set[str]:
-    """Extract publication-linked country values from raw profile metadata.
-
-    :param author: Parsed author profile.
-    :return: Normalized country values.
-    """
-    return matching_raw_values(
-        author,
-        exact_keys=(ARTICLE_PUBLICATION_COUNTRY, "pub_country"),
-        contains=(ARTICLE_PUBLICATION_COUNTRY, "pub_country"),
-        normalizer=normalize_country,
-    )
-
-
-def extract_publication_cities(author: AuthorRecord) -> set[str]:
-    """Extract publication-linked city values from raw profile metadata.
-
-    :param author: Parsed author profile.
-    :return: Normalized city values.
-    """
-    return matching_raw_values(
-        author,
-        exact_keys=(ARTICLE_PUBLICATION_CITY, "pub_city"),
-        contains=(ARTICLE_PUBLICATION_CITY, "pub_city"),
-        normalizer=normalize_text,
-    )
 
 
 def extract_coauthor_names(author: AuthorRecord) -> set[str]:
@@ -787,36 +749,6 @@ def combined_grant_numbers(author: AuthorRecord, context: ScoringContext | None)
     values = extract_grant_numbers(author)
     if context and context.publication_index is not None:
         values |= context.publication_index.author_grant_numbers.get(author.author_id, set())
-    return values
-
-
-def combined_publication_cities(author: AuthorRecord, context: ScoringContext | None) -> set[str]:
-    """Combine profile and publication-index city values.
-
-    :param author: Parsed author profile.
-    :param context: Optional publication evidence index.
-    :return: Unique normalized publication cities.
-    """
-    values = extract_publication_cities(author)
-    if context and context.publication_index is not None:
-        values |= context.publication_index.author_publication_cities.get(author.author_id, set())
-    return values
-
-
-def combined_publication_countries(
-    author: AuthorRecord, context: ScoringContext | None
-) -> set[str]:
-    """Combine profile and publication-index country values.
-
-    :param author: Parsed author profile.
-    :param context: Optional publication evidence index.
-    :return: Unique normalized publication countries.
-    """
-    values = extract_publication_countries(author)
-    if context and context.publication_index is not None:
-        values |= context.publication_index.author_publication_countries.get(
-            author.author_id, set()
-        )
     return values
 
 

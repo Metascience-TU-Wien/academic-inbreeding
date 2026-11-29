@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from acib.constants import AUTHOR_ID, EID, SUBJECT_AREAS
+from acib.constants import ARTICLE_AFFILIATION_ID, AUTHOR_ID, EID, SUBJECT_AREAS
 
 PAIR_DECISIONS_FILENAME = "pair_decisions.csv"
 CLUSTERS_FILENAME = "clusters.csv"
@@ -41,6 +41,7 @@ ARTICLE_FUND_NUMBER = "fund_no"
 ARTICLE_AUTHOR_EVIDENCE_INPUT_COLUMNS = (
     EID,
     AUTHOR_IDS,
+    ARTICLE_AFFILIATION_ID,
     AUTHOR_ID,
     SUBJECT_AREAS,
     ARTICLE_JOURNAL,
@@ -124,6 +125,7 @@ RESEARCHER_GIVEN_NAME_COVERAGE = "researcher_given_name_coverage"
 ARTICLE_PARENT_SUBJECT_CODES = "article_parent_subject_codes"
 ARTICLE_PARENT_SUBJECT_OVERLAP_CODES = "article_parent_subject_overlap_codes"
 ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT = "article_parent_subject_overlap_count"
+SUBJECT_AREA_OVERLAP_LABEL = "subject_area_overlap"
 ARTICLE_PARENT_SUBJECT_COVERAGE = "article_parent_subject_coverage"
 PROFILE_PARENT_SUBJECT_CODES = "profile_parent_subject_codes"
 PROFILE_PARENT_SUBJECT_OVERLAP_CODES = "profile_parent_subject_overlap_codes"
@@ -162,6 +164,7 @@ INITIAL_ONLY_LATER_GIVEN_INITIAL_LABEL = "initial_only_later_given_initial"
 INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL = "initial_only_given_name_match"
 GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL = "given_conflict_with_initial_overlap"
 TRANSPOSED_NAME_FIELDS_LABEL = "transposed_name_fields"
+SHORTENED_PRIMARY_SURNAME_LABEL = "shortened_primary_surname"
 TEMPORAL_HARD_SPAN_YEARS = 70
 TEMPORAL_HARD_GAP_YEARS = 25
 TEMPORAL_SPAN_CONFLICT_LABEL = "publication_range_span_conflict"

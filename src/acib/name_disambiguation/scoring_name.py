@@ -8,6 +8,9 @@ import itertools
 import re
 from dataclasses import dataclass
 
+from acib.common.names import surname_tokens
+
+from .constants import SHORTENED_PRIMARY_SURNAME_LABEL
 from .gender import (
     combine_gender_evidence,
     genders_conflict,
@@ -34,6 +37,7 @@ _ENABLE_SURNAME_CONFLICT_BLOCKER = False
 _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
 _GIVEN_CONFLICT_INITIAL_OVERLAP_WEIGHT = -3.0
 _GIVEN_CONFLICT_INITIALS_CONFLICT_WEIGHT = -15.0
+_SHORTENED_PRIMARY_SURNAME_WEIGHT = -3.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,6 +275,53 @@ def score_surname_evidence(left: AuthorNames, right: AuthorNames) -> list[ScoreC
             "surname_conflict",
             -100.0,
             "no compatible surname evidence after normalization",
+        )
+    ]
+
+
+def score_shortened_primary_surname(
+    left: AuthorRecord, right: AuthorRecord
+) -> list[ScoreComponent]:
+    """Penalize a strict subset of primary surname components once per pair.
+
+    Compare only the canonical primary fields, not variant-only aliases.
+    Fused spellings and complete primary field swaps are not truncations.
+
+    :param left: First author profile.
+    :param right: Second author profile.
+    :return: One soft penalty for a shortened surname, or no evidence.
+    """
+    left_surname = " ".join(left.canonical_surname.split())
+    right_surname = " ".join(right.canonical_surname.split())
+    if not left_surname or not right_surname:
+        return []
+    if left_surname.replace(" ", "") == right_surname.replace(" ", ""):
+        return []
+    left_tokens, right_tokens = surname_tokens(left_surname), surname_tokens(right_surname)
+    if not (left_tokens < right_tokens or right_tokens < left_tokens):
+        return []
+
+    # The legacy swap rule also accepts variants and initials. Only an exact
+    # swap of complete primary fields should exempt a shortened surname.
+    left_given = " ".join(left.canonical_given_name.split())
+    right_given = " ".join(right.canonical_given_name.split())
+    if (
+        left_surname == right_given
+        and right_surname == left_given
+        and all(len(token) > 1 for token in left_tokens | right_tokens)
+    ):
+        return []
+
+    shorter, longer = (
+        (left_surname, right_surname)
+        if left_tokens < right_tokens
+        else (right_surname, left_surname)
+    )
+    return [
+        ScoreComponent(
+            SHORTENED_PRIMARY_SURNAME_LABEL,
+            _SHORTENED_PRIMARY_SURNAME_WEIGHT,
+            f"primary surname '{shorter}' contains only part of '{longer}'",
         )
     ]
 

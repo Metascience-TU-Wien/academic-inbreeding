@@ -1,8 +1,14 @@
 # Copyright © 2026 TU Wien
 
 import pandas as pd
+import pytest
 
+from acib.common.geography import CityCountry
 from acib.common.names import compound_match
+from acib.name_disambiguation.constants import (
+    SHORTENED_PRIMARY_SURNAME_LABEL,
+    SUBJECT_AREA_OVERLAP_LABEL,
+)
 from acib.name_disambiguation.models import (
     AuthorRecord,
     PairwiseDecision,
@@ -63,6 +69,223 @@ def component_labels(decision: PairwiseDecision) -> set[str]:
     return {component.label for component in decision.components}
 
 
+@pytest.mark.parametrize(
+    ("left_surname", "left_given", "right_surname", "right_given", "penalized"),
+    [
+        ("Müller-Gritschneder", "Daniel", "Müller", "Daniel Beat", True),
+        ("Müller-Gritschneder", "Daniel", "Gritschneder", "Daniel", True),
+        ("Müller-Gritschneder", "Daniel", "Mueller-Gritschneder", "Daniel", False),
+        ("Müller-Gritschneder", "Daniel", "Gritschneder Müller", "Daniel", False),
+        ("Müller-Gritschneder", "Daniel", "Mullergritschneder", "Daniel", False),
+        ("Müller-Gritschneder", "Daniel", "Müll", "Daniel", False),
+        ("Müller-Gritschneder", "Daniel", "Müller-Schmidt", "Daniel", False),
+        ("Müller-Gritschneder", "Daniel", "", "Daniel", False),
+        ("Müller-Gritschneder", "Daniel", "Daniel", "Mueller-Gritschneder", False),
+        ("Müller-Gritschneder", "Müller", "Müller", "Mueller-Gritschneder", False),
+        ("Müller-Gritschneder", "M.", "Müller", "Mueller-Gritschneder", True),
+    ],
+)
+def test_shortened_primary_surname_penalty_is_symmetric(
+    left_surname: str,
+    left_given: str,
+    right_surname: str,
+    right_given: str,
+    penalized: bool,
+) -> None:
+    """Apply the same single penalty in both comparison orders."""
+    left = author_from_row({"author_id": "1", "surname": left_surname, "given_name": left_given})
+    right = author_from_row({"author_id": "2", "surname": right_surname, "given_name": right_given})
+
+    forward = [
+        c for c in score_pair(left, right).components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL
+    ]
+    reverse = [
+        c for c in score_pair(right, left).components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL
+    ]
+
+    assert forward == reverse
+    assert [c.weight for c in forward] == ([-3.0] if penalized else [])
+
+
+def test_shortened_primary_surname_is_soft_even_with_a_shared_alias() -> None:
+    """Keep the penalty with a shared alias, but allow strong identity evidence."""
+    left_row = {
+        "author_id": "1",
+        "surname": "Müller-Gritschneder",
+        "given_name": "Daniel",
+        "name_variants": '[{"surname":"Müller","given_name":"Daniel"}]',
+    }
+    right_row = {"author_id": "2", "surname": "Müller", "given_name": "Daniel"}
+    unanchored = score_pair(author_from_row(left_row), author_from_row(right_row))
+    anchored = score_pair(
+        author_from_row({**left_row, "orcid": "0000-0001-2345-6789"}),
+        author_from_row({**right_row, "orcid": "0000-0001-2345-6789"}),
+    )
+
+    assert {"surname_exact", SHORTENED_PRIMARY_SURNAME_LABEL} <= component_labels(unanchored)
+    assert anchored.raw_score == unanchored.raw_score + 100.0
+    assert anchored.label == "same_author"
+
+
+@pytest.mark.parametrize(
+    ("left_slots", "right_slots", "direct", "expected"),
+    [
+        (";;10", ";;11", (), "vienna / AUT"),
+        (";;10", ";;13", (), None),
+        (";;10", ";;999", (), None),
+        ("10;;", ";;11", (), None),  # Own position.
+        ("10;12", ";;12", (), None),  # Unaligned source row.
+        (None, ";;11", (), None),
+        (";;10", ";;11", (("vienna", "AUT"),), None),
+        (";;10-12", ";;11-12", (("vienna", "AUT"),), "berlin / DEU"),
+        (";;10-12", ";;11-12", (("vienna", "AUT"), ("berlin", "DEU")), None),
+        (";;10-12", ";;11-12", (), "berlin / DEU, vienna / AUT"),
+    ],
+)
+def test_publication_address_requires_additional_coauthor_pairs(
+    left_slots: str | None,
+    right_slots: str,
+    direct: tuple[CityCountry, ...],
+    expected: str | None,
+) -> None:
+    """Keep position ownership and exclude all direct matches from coauthor evidence."""
+    left = make_author("1", "Thomas", "T")
+    right = make_author("2", "Thomas", "T")
+    articles = pd.DataFrame(
+        {
+            "eid": ["A", "B"],
+            "author_ids": ["1;5;3", "2;6;4"],
+            "author_afids": [left_slots, right_slots],
+            "affiliation_city": ["Vienna", "Vienna"],
+            "affiliation_country": ["Austria", "Austria"],
+        }
+    )
+    context = build_scoring_context(
+        article_author_df=articles,
+        author_addresses={"1": frozenset(direct), "2": frozenset(direct)},
+        affiliation_addresses={
+            "10": ("vienna", "AUT"),
+            "11": ("vienna", "AUT"),
+            "12": ("berlin", "DEU"),
+            "13": ("vienna", "DEU"),
+        },
+    )
+    decision = score_pair(left, right, context=context)
+    components = [item for item in decision.components if item.label == "publication_address_match"]
+
+    if expected is None:
+        assert components == []
+    else:
+        assert [(item.weight, item.reason) for item in components] == [
+            (2.0, f"matching coauthor address city/country pairs: {expected}")
+        ]
+    assert ("author_address_match" in component_labels(decision)) == bool(direct)
+
+
+@pytest.mark.parametrize(
+    ("right_addresses", "expected_weights"),
+    [
+        (frozenset({("vienna", "AUT"), ("berlin", "DEU")}), [0.0]),
+        (frozenset({("vienna", "DEU")}), []),
+        (frozenset({("graz", "AUT")}), []),
+        (frozenset(), []),
+    ],
+)
+def test_author_address_requires_a_shared_pair(
+    right_addresses: frozenset[CityCountry], expected_weights: list[float]
+) -> None:
+    """Reject shared cities and countries when they are not the same address."""
+    left = make_author("1", "Thomas", "T")
+    right = make_author("2", "Thomas", "T")
+    context = build_scoring_context(
+        author_addresses={
+            "1": frozenset({("vienna", "AUT"), ("berlin", "DEU")}),
+            "2": right_addresses,
+        }
+    )
+    decision = score_pair(left, right, context=context)
+    assert [
+        item.weight for item in decision.components if item.label == "author_address_match"
+    ] == expected_weights
+
+
+def test_direct_address_does_not_raise_pair_above_threshold() -> None:
+    """Report a shared address without changing the score or decision."""
+    left = make_author("1", "Gerald", "G", affiliation="101928095")
+    right = make_author("2", "G.", "G", affiliation="101928095")
+    location = frozenset({("vienna", "AUT")})
+    context = build_scoring_context(author_addresses={"1": location, "2": location})
+
+    baseline = score_pair(left, right)
+    reported = score_pair(left, right, context=context)
+
+    assert baseline.raw_score == reported.raw_score == 4.0
+    assert baseline.confidence == reported.confidence
+    assert baseline.label == reported.label == "possible_same_author"
+    direct = next(item for item in reported.components if item.label == "author_address_match")
+    assert direct.weight == 0.0
+    assert "vienna / AUT" in direct.reason
+    assert [item for item in reported.components if item is not direct] == baseline.components
+
+
+def test_address_rules_do_not_fall_back_to_raw_profile_fields() -> None:
+    """Shared profile fields without direct or coauthor provenance do not score."""
+    fields = {
+        "city": "Vienna",
+        "country": "Austria",
+        "publication_city": "Vienna",
+        "publication_country": "Austria",
+    }
+    left = author_from_row({"author_id": "1", **fields})
+    right = author_from_row({"author_id": "2", **fields})
+
+    decision = score_pair(left, right)
+
+    assert {"author_address_match", "publication_address_match"}.isdisjoint(
+        component_labels(decision)
+    )
+
+
+def test_publication_address_does_not_use_aggregate_or_unlinked_rows() -> None:
+    """A row sharing an EID cannot transfer its coauthors to an absent author."""
+    left = make_author("1", "Thomas", "T")
+    right = make_author("2", "Thomas", "T")
+    articles = pd.DataFrame(
+        {
+            "eid": ["A", "A", "B"],
+            "author_ids": ["1", "3;4", "2;5"],
+            "author_afids": [None, ";10", ";10"],
+            "city": ["Vienna", "Vienna", "Vienna"],
+            "country": ["Austria", "Austria", "Austria"],
+        }
+    )
+
+    decision = score_pair(
+        left,
+        right,
+        context=build_scoring_context(
+            article_author_df=articles, affiliation_addresses={"10": ("vienna", "AUT")}
+        ),
+    )
+
+    assert "publication_address_match" not in component_labels(decision)
+
+
+def test_publication_address_excludes_both_focal_ids_on_shared_papers() -> None:
+    """Neither focal profile is permitted to supply a coauthor address."""
+    left = make_author("1", "Thomas", "T")
+    right = make_author("2", "Thomas", "T")
+    articles = pd.DataFrame(
+        {"eid": ["A", "B"], "author_ids": ["1;2;3", "1;2;4"], "author_afids": ["10;;", ";10;"]}
+    )
+    context = build_scoring_context(
+        article_author_df=articles, affiliation_addresses={"10": ("vienna", "AUT")}
+    )
+    assert "publication_address_match" not in component_labels(
+        score_pair(left, right, context=context)
+    )
+
+
 def test_orcid_is_a_strong_anchor_and_overrides_temporal_conflict() -> None:
     left = make_author(
         "1",
@@ -116,16 +339,81 @@ def test_publication_gap_and_span_thresholds_are_distinct_hard_conflicts() -> No
     assert "publication_range_gap_conflict" not in component_labels(decision)
 
 
-def test_subject_parent_overlap_is_scientifically_scored() -> None:
+@pytest.mark.parametrize(
+    ("left_codes", "right_codes", "weight", "specific", "parents"),
+    [
+        ((1103,), (1103,), 3.0, "1103 (Animal Science and Zoology)", "1100"),
+        ((1103,), (1105,), 1.5, "none", "1100"),
+        ((1103,), (1708,), 0.0, "", ""),
+        ((1103, 1708), (1103, 1712), 3.0, "1103 (Animal Science and Zoology)", "1700"),
+        ((1103, 1105), (1103, 1105), 3.0, "1105 (Ecology", "1100"),
+        ((1100,), (1100,), 1.5, "none", "1100"),
+        ((1100,), (1103,), 1.5, "none", "1100"),
+        ((), (1103,), 0.0, "", ""),
+        ((), (), 0.0, "", ""),
+    ],
+)
+def test_hierarchical_subject_overlap(
+    left_codes: tuple[int, ...],
+    right_codes: tuple[int, ...],
+    weight: float,
+    specific: str,
+    parents: str,
+) -> None:
     left = make_author("1", "Thomas", "T")
     right = make_author("2", "Thomas", "T")
-    left.subject_areas = parse_subject_areas('[{"area":"Software","code":1712}]')
-    right.subject_areas = parse_subject_areas('[{"area":"Artificial Intelligence","code":1702}]')
+    left.subject_areas = parse_subject_areas([{"code": code} for code in left_codes])
+    right.subject_areas = parse_subject_areas([{"code": code} for code in right_codes])
     decision = score_pair(left, right)
-    overlap = next(item for item in decision.components if item.label == "profile_subject_overlap")
-    assert overlap.weight == 1.5
-    assert "article_subject_overlap" not in component_labels(decision)
-    assert "subject_conflict" not in component_labels(decision)
+    overlaps = [item for item in decision.components if item.label == SUBJECT_AREA_OVERLAP_LABEL]
+    assert len(overlaps) == int(weight > 0)
+    assert sum(item.weight for item in overlaps) == weight
+    assert component_labels(decision).isdisjoint(
+        {"article_subject_overlap", "profile_subject_overlap", "subject_conflict"}
+    )
+    if overlaps:
+        reason = overlaps[0].reason
+        assert f"+{weight:.2f}" in reason
+        assert specific in reason.split("parent categories:")[0]
+        assert parents in reason.split("parent categories:")[1]
+
+
+def test_combined_article_and_profile_subject_evidence_scores_once() -> None:
+    left = make_author("1", "Thomas", "T")
+    right = make_author("2", "Thomas", "T")
+    left.subject_areas = parse_subject_areas([{"code": 1103}])
+    right.subject_areas = parse_subject_areas([{"code": 1105}, {"code": 1708}])
+    articles = pd.DataFrame(
+        {
+            "author_ids": ["1", "2"],
+            "eid": ["A", "B"],
+            "subject_areas": ['[{"code":1708},{"code":1103}]', [{"code": 1712}]],
+        }
+    )
+    decision = score_pair(left, right, context=build_scoring_context(articles))
+    overlaps = [item for item in decision.components if item.label == SUBJECT_AREA_OVERLAP_LABEL]
+    assert len(overlaps) == 1
+    assert overlaps[0].weight == 3.0
+    assert "exact subcategory" in overlaps[0].reason
+    assert "1708 (Hardware and Architecture)" in overlaps[0].reason
+    assert "1100 (General Agricultural and Biological Sciences)" in overlaps[0].reason
+
+
+def test_parent_only_article_overlap_does_not_reach_unchanged_merge_threshold() -> None:
+    left = make_author("1", "Thomas", "T")
+    right = make_author("2", "Thomas", "T")
+    articles = pd.DataFrame(
+        {
+            "author_ids": ["1", "2"],
+            "eid": ["A", "B"],
+            "subject_areas": ['[{"code":1103}]', '[{"code":1105}]'],
+        }
+    )
+
+    decision = score_pair(left, right, context=build_scoring_context(articles))
+
+    assert decision.raw_score == 4.5
+    assert decision.label == "possible_same_author"
 
 
 def test_external_citations_count_only_third_party_shared_citers() -> None:
@@ -189,6 +477,7 @@ def test_reliable_gender_conflict_with_shared_initial_uses_overlap_component() -
         [
             {
                 "author_ids": "1;3",
+                "author_afids": ";10",
                 "eid": "A1",
                 "source_title": "Nature",
                 "country": "AUT",
@@ -196,6 +485,7 @@ def test_reliable_gender_conflict_with_shared_initial_uses_overlap_component() -
             },
             {
                 "author_ids": "2;3",
+                "author_afids": ";10",
                 "eid": "B1",
                 "source_title": "Nature",
                 "country": "AUT",
@@ -204,7 +494,11 @@ def test_reliable_gender_conflict_with_shared_initial_uses_overlap_component() -
         ]
     )
 
-    decision = score_pair(left, right, context=build_scoring_context(articles))
+    decision = score_pair(
+        left,
+        right,
+        context=build_scoring_context(articles, affiliation_addresses={"10": ("vienna", "AUT")}),
+    )
     labels = component_labels(decision)
 
     assert decision.label == "distinct"
@@ -236,7 +530,8 @@ def test_overlapping_initial_conflict_is_capped_but_orcid_overrides() -> None:
             [
                 {
                     "eid": "A",
-                    "author_ids": "1",
+                    "author_ids": "1;3",
+                    "author_afids": ";10",
                     "subject_areas": '[{"area":"Medicine","code":2700}]',
                     "publication_name": "Shared Journal",
                     "country": "Austria",
@@ -244,14 +539,16 @@ def test_overlapping_initial_conflict_is_capped_but_orcid_overrides() -> None:
                 },
                 {
                     "eid": "B",
-                    "author_ids": "2",
+                    "author_ids": "2;4",
+                    "author_afids": ";10",
                     "subject_areas": '[{"area":"Medicine","code":2700}]',
                     "publication_name": "Shared Journal",
                     "country": "Austria",
                     "city": "Vienna",
                 },
             ]
-        )
+        ),
+        affiliation_addresses={"10": ("vienna", "AUT")},
     )
     decision = score_pair(left, right, context=context)
     assert decision.raw_score >= 5.0
@@ -276,6 +573,7 @@ def test_initial_only_later_and_first_name_cases_keep_source_thresholds() -> Non
             {
                 "eid": "A",
                 "author_ids": "1;3",
+                "author_afids": "10;10",
                 "subject_areas": '[{"area":"Medicine","code":2700}]',
                 "country": "AUT",
                 "city": "Vienna",
@@ -283,22 +581,24 @@ def test_initial_only_later_and_first_name_cases_keep_source_thresholds() -> Non
             {
                 "eid": "B",
                 "author_ids": "2;4",
+                "author_afids": "10;10",
                 "subject_areas": '[{"area":"Medicine","code":2700}]',
                 "country": "AUT",
                 "city": "Vienna",
             },
         ]
     )
-    context = build_scoring_context(article_author_df=articles)
+    context = build_scoring_context(
+        article_author_df=articles, affiliation_addresses={"10": ("vienna", "AUT")}
+    )
     later = score_pair(left, right, context=context)
-    assert later.raw_score == 9.0
+    assert later.raw_score == 7.5
     assert later.label == "possible_same_author"
     assert "initial_only_later_given_initial" in component_labels(later)
 
     first_left = make_author("3", "Michael", "M", affiliation="60000001")
     first_right = make_author("4", "M.", "M", affiliation="60000001")
-    first_context = build_scoring_context(article_author_df=articles)
-    first = score_pair(first_left, first_right, context=first_context)
+    first = score_pair(first_left, first_right, context=context)
     assert first.raw_score >= 6.0
     assert first.label == "possible_same_author"
     assert "initial_only_given_name_match" in component_labels(first)
@@ -533,8 +833,7 @@ def test_subject_code_missing_broad_and_parent_scoring_rules() -> None:
     left.subject_areas = parse_subject_areas('[{"area":"Computer Science","code":17}]')
     right.subject_areas = parse_subject_areas('[{"area":"Software","code":1712}]')
     labels = component_labels(score_pair(left, right))
-    assert "article_subject_overlap" not in labels
-    assert "profile_subject_overlap" not in labels
+    assert SUBJECT_AREA_OVERLAP_LABEL not in labels
     assert "subject_conflict" not in labels
 
 
@@ -600,6 +899,7 @@ def test_article_journal_address_and_coauthor_name_evidence() -> None:
         [
             {
                 "author_ids": "1;3",
+                "author_afids": ";10",
                 "eid": "A1",
                 "source_title": "Nature",
                 "country": "AUT",
@@ -607,6 +907,7 @@ def test_article_journal_address_and_coauthor_name_evidence() -> None:
             },
             {
                 "author_ids": "2;3",
+                "author_afids": ";10",
                 "eid": "B1",
                 "source_title": "Nature",
                 "country": "AUT",
@@ -614,7 +915,11 @@ def test_article_journal_address_and_coauthor_name_evidence() -> None:
             },
         ]
     )
-    decision = score_pair(left, right, context=build_scoring_context(articles))
+    decision = score_pair(
+        left,
+        right,
+        context=build_scoring_context(articles, affiliation_addresses={"10": ("vienna", "AUT")}),
+    )
     assert {"journal_match", "shared_coauthors", "publication_address_match"} <= component_labels(
         decision
     )

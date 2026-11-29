@@ -2,22 +2,36 @@
 
 """End-to-end coverage for the configured name-disambiguation workflow."""
 
+import json
 from ast import literal_eval
 from pathlib import Path
 
+import geopandas as gpd
 import pandas as pd
+import pytest
 
 from acib.constants import AUTHOR_ID, RESEARCHER_ID
+from acib.name_disambiguation.cli import main as disambiguation_main
 from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
 )
-from acib.name_disambiguation.constants import DECISION_LABEL, DISAMBIGUATED_CLUSTER_ID
+from acib.name_disambiguation.constants import (
+    DECISION_LABEL,
+    DISAMBIGUATED_CLUSTER_ID,
+    SHORTENED_PRIMARY_SURNAME_LABEL,
+    SUBJECT_AREA_OVERLAP_LABEL,
+)
 from acib.name_disambiguation.input import prepare_name_disambiguation_inputs
 from acib.name_disambiguation.output import save_name_disambiguation_results
 from acib.name_disambiguation.workflow import (
     compute_name_disambiguation,
     run_name_disambiguation,
+)
+from acib.name_matching.config import PROJECT_ROOT
+from acib.pipeline.config import (
+    load_name_disambiguation_config,
+    load_name_matching_config,
 )
 
 
@@ -31,6 +45,8 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
     matching_path = tmp_path / "matching.csv"
     article_path = tmp_path / "article_authors.csv"
     reference_path = tmp_path / "references.csv"
+    candidate_path = tmp_path / "candidates.csv"
+    affiliation_path = tmp_path / "affiliations.gpkg"
     output_directory = tmp_path / "outputs"
 
     pd.DataFrame(
@@ -41,9 +57,9 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
                 "priority": 1,
                 "eid": eid,
                 "researcher_name": "Müller, Thomas",
-                "author_name": "Müller, Thomas",
-                "name": "Müller, Thomas",
-                "surname": "Müller",
+                "author_name": f"{surname}, Thomas",
+                "name": f"{surname}, Thomas",
+                "surname": surname,
                 "given_name": "Thomas",
                 "indexed_name": "Müller T",
                 "initials": "T",
@@ -60,19 +76,52 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
                 "university_name": "TU Wien",
                 "affiliation_ids_current": "[60018163]",
             }
-            for author_id, eid, parent_id in (
-                (10, "P1", 60018163),
-                (20, "P2", pd.NA),
+            for author_id, eid, parent_id, surname in (
+                (10, "P1", 60018163, "Müller-Gritschneder"),
+                (20, "P2", pd.NA, "Müller"),
             )
         ]
     ).to_csv(matching_path, index=False)
     pd.DataFrame(
         [
-            {"eid": "P1", "author_ids": "10", "subject_areas": "[]"},
-            {"eid": "P2", "author_ids": "20", "subject_areas": "[]"},
+            {
+                "eid": "P1",
+                "author_ids": "10;30",
+                "author_afids": ";101-103",
+                "subject_areas": "[]",
+                "affiliation_city": "Wien;Berlin",
+                "affiliation_country": "Österreich;DEU",
+            },
+            {
+                "eid": "P2",
+                "author_ids": "20;40",
+                "author_afids": ";102-104",
+                "subject_areas": "[]",
+                "affiliation_city": "Vienna",
+                "affiliation_country": "AT",
+            },
         ]
     ).to_csv(article_path, index=False)
     pd.DataFrame(columns=["citing_eid", "cited_eid"]).to_csv(reference_path, index=False)
+    pd.DataFrame(
+        {
+            "author_id": [10, 20, 20],
+            "affiliation_id": [101, 102, 999],
+            "affiliation_id_parent": [60018163, 60018163, 60018163],
+            "current_affiliation": [True, False, True],
+        }
+    ).to_csv(candidate_path, index=False, encoding="utf-16")
+    gpd.GeoDataFrame(
+        {
+            "affiliation_id": [101, 102, 103, 104, 60018163],
+            "city": ["Wien", "Vienna", "München", "Munich", "Graz"],
+            "country": ["Österreich", "AT", "DEU", "Germany", "AUT"],
+        },
+        geometry=gpd.points_from_xy(
+            [16.37, 16.37, 11.58, 11.58, 15.44], [48.2, 48.2, 48.1, 48.1, 47.1]
+        ),
+        crs="EPSG:4326",
+    ).to_file(affiliation_path, driver="GPKG")
 
     outputs = NameDisambiguationOutputs(directory=output_directory)
     config = NameDisambiguationConfig(
@@ -81,6 +130,9 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
         article_reference_file_path=reference_path,
         outputs=outputs,
         enable_reporting=False,
+        candidate_authors_file=candidate_path,
+        author_affiliations_file_path=affiliation_path,
+        candidate_authors_encoding="utf-16",
     )
 
     selections = run_name_disambiguation(config)
@@ -93,9 +145,42 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
     component_labels = {component["label"] for component in components}
     assert "email_exact" not in component_labels
     assert "orcid_match" not in component_labels
+    subject_components = [
+        item for item in components if item["label"] == SUBJECT_AREA_OVERLAP_LABEL
+    ]
+    assert len(subject_components) == 1
+    assert subject_components[0]["weight"] == 3.0
+    assert "1712 (Software)" in subject_components[0]["reason"]
+    assert "1700 (General Computer Science)" in subject_components[0]["reason"]
+    report = json.loads(outputs.report_jsonl.read_text(encoding="utf-8").splitlines()[0])
+    assert subject_components[0] in json.loads(report["report"])["pairs"][0]["components"]
+    address_component = next(
+        item for item in components if item["label"] == "publication_address_match"
+    )
+    assert address_component["weight"] == 2.0
+    assert address_component["reason"].endswith("munich / DEU")
+    direct_component = next(item for item in components if item["label"] == "author_address_match")
+    assert direct_component["weight"] == 0.0
+    assert direct_component["reason"].endswith("vienna / AUT")
+    report_components = json.loads(report["report"])["pairs"][0]["components"]
+    assert address_component in report_components
+    assert direct_component in report_components
+    surname_penalty = next(
+        item for item in components if item["label"] == SHORTENED_PRIMARY_SURNAME_LABEL
+    )
+    assert surname_penalty["weight"] == -3.0
+    assert "'muller' contains only part of 'muller gritschneder'" in surname_penalty["reason"]
+    assert surname_penalty in report_components
+    text_report = outputs.report_txt.read_text(encoding="utf-8")
+    assert "+3.00 subject_area_overlap:" in text_report
+    assert "+2.00 publication_address_match:" in text_report
+    assert "+0.00 author_address_match:" in text_report
+    assert f"-3.00 {SHORTENED_PRIMARY_SURNAME_LABEL}:" in text_report
+    assert "vienna / AUT" in text_report
+    assert "munich / DEU" in text_report
     assert selections.iloc[0]["inferred_asjc_codes"] == [1400]
     assert clusters[DISAMBIGUATED_CLUSTER_ID].nunique() == 1
-    assert clusters[AUTHOR_ID].astype(str).tolist() == ["10", "20"]
+    assert clusters[AUTHOR_ID].astype(str).tolist() == ["20", "10"]
     assert all(path.is_file() and path.stat().st_size > 0 for path in outputs.all_paths())
 
 
@@ -174,3 +259,85 @@ def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path
     assert (
         persisted_selections["status"].tolist() == result.final_author_selection["status"].tolist()
     )
+
+
+def test_explicit_cli_builds_missing_matcher_and_reuses_existing_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Invoke disambiguation from another directory with real synthetic inputs.
+
+    :param tmp_path: Isolated location for the configuration and generated files.
+    :param monkeypatch: Restores the working directory and command arguments.
+    """
+    config_path = tmp_path / "pipeline.toml"
+    contents = (PROJECT_ROOT / "config/pipeline_synthetic.toml").read_text(encoding="utf-8")
+    for stage in ("name_matching", "name_disambiguation", "mobility"):
+        contents = contents.replace(
+            f'"data/output/synthetic/{stage}"', f'"{(tmp_path / stage).as_posix()}"'
+        )
+    config_path.write_text(contents, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    args = ["acib-name-disambiguation", "--config", str(config_path)]
+    monkeypatch.setattr("sys.argv", args)
+    matching = load_name_matching_config(config_path)
+    disambiguation = load_name_disambiguation_config(config_path)
+    matcher_artifact = matching.outputs.resolved_researchers
+    assert disambiguation.matching_output == matcher_artifact
+    assert disambiguation.article_author_file_path == (
+        PROJECT_ROOT / "data/test/synthetic/article_authors.csv"
+    )
+    assert disambiguation.author_affiliations_file_path == (
+        PROJECT_ROOT / "data/test/synthetic/author_affiliations.gpkg"
+    )
+    assert disambiguation.candidate_authors_file == matching.candidate_authors_file
+    assert disambiguation.candidate_authors_encoding == matching.encoding
+    assert not matcher_artifact.exists()
+    assert not disambiguation.outputs.directory.exists()
+
+    disambiguation_main()
+
+    assert matcher_artifact.is_file()
+    assert all(path.is_file() for path in disambiguation.outputs.all_paths())
+    assert not (tmp_path / "mobility").exists()
+    original_timestamp = matcher_artifact.stat().st_mtime_ns
+    original_matches = matcher_artifact.read_bytes()
+
+    monkeypatch.setattr("sys.argv", [*args, "--overwrite"])
+    disambiguation_main()
+
+    assert matcher_artifact.stat().st_mtime_ns == original_timestamp
+    assert matcher_artifact.read_bytes() == original_matches
+
+    # Presence is not validity: the existing producer artifact must be validated, not rebuilt.
+    matcher_artifact.write_text("invalid_column\nvalue\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid name-matching upstream artifact"):
+        disambiguation_main()
+    assert matcher_artifact.read_text(encoding="utf-8") == "invalid_column\nvalue\n"
+
+    # Missing external evidence must fail before the absent producer can run.
+    matcher_artifact.unlink()
+    config_path.write_text(
+        contents.replace(
+            "data/test/synthetic/article_authors.csv", (tmp_path / "missing.csv").as_posix()
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match="article_author_file_path"):
+        disambiguation_main()
+    assert not matcher_artifact.exists()
+
+    invalid_geopackage = tmp_path / "lookup.gpkg"
+    config_path.write_text(
+        contents.replace(
+            "data/test/synthetic/author_affiliations.gpkg", invalid_geopackage.as_posix()
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match="author_affiliations_file_path"):
+        disambiguation_main()
+    assert not matcher_artifact.exists()
+    invalid_geopackage.write_text("not a GeoPackage", encoding="utf-8")
+    matcher_artifact.write_bytes(original_matches)
+    with pytest.raises(ValueError, match="Invalid author-affiliation GeoPackage"):
+        disambiguation_main()
+    assert matcher_artifact.read_bytes() == original_matches
