@@ -9,6 +9,18 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 
+@dataclass(frozen=True, slots=True)
+class StructuredProfileName:
+    """Normalized name from the original candidate CSV, before name matching.
+
+    :param surname: Unambiguous structured surname.
+    :param given_name: Structured given name, or empty if unavailable or ambiguous.
+    """
+
+    surname: str
+    given_name: str
+
+
 @dataclass(slots=True)
 class NameVariant:
     """A source-provided author-name variant and its canonical form.

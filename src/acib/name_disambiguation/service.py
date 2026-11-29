@@ -83,7 +83,11 @@ from .gender import (
     infer_gender_from_full_name,
     infer_gender_from_given_name,
 )
-from .models import BatchDisambiguationResult, FinalAuthorSelection
+from .models import (
+    BatchDisambiguationResult,
+    FinalAuthorSelection,
+    StructuredProfileName,
+)
 from .scoring import score_all_pairs
 from .scoring_common import normalize_person_name, parse_collection_field
 from .scoring_context import build_scoring_context
@@ -129,6 +133,7 @@ def disambiguate_batches(
     article_reference_df: pd.DataFrame | None = None,
     author_addresses: dict[str, frozenset[CityCountry]] | None = None,
     affiliation_addresses: dict[str, CityCountry] | None = None,
+    structured_profile_names: dict[str, StructuredProfileName] | None = None,
     name_frequency_df: pd.DataFrame | None = None,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
@@ -141,6 +146,7 @@ def disambiguate_batches(
     :param article_reference_df: Optional citation-edge table.
     :param author_addresses: Optional normalized direct affiliation address index.
     :param affiliation_addresses: Optional normalized affiliation location lookup.
+    :param structured_profile_names: Optional original normalized profile names by Scopus ID.
     :param name_frequency_df: Optional broad author corpus.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
@@ -165,6 +171,7 @@ def disambiguate_batches(
         article_author_df=article_author_df,
         article_reference_df=article_reference_df,
         author_addresses=author_addresses,
+        structured_profile_names=structured_profile_names,
         affiliation_addresses=affiliation_addresses,
         name_frequency_df=name_frequency_df,
     )

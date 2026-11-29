@@ -80,7 +80,7 @@ class NameDisambiguationConfig:
     :param same_author_score_threshold: Minimum same-author pair score.
     :param possible_author_score_threshold: Minimum possible-match pair score.
     :param max_workers: Maximum batch worker processes.
-    :param candidate_authors_file: Original candidate CSV with direct affiliation IDs.
+    :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
     :param candidate_authors_encoding: Encoding already configured for the original candidate CSV.
     """
@@ -125,18 +125,17 @@ class NameDisambiguationConfig:
 
         :return: TOML keys and resolved paths for required datasets.
         """
-        inputs = (
+        inputs: tuple[tuple[str, Path], ...] = (
             ("[data].article_author_file_path", self.article_author_file_path),
             ("[data].article_reference_file_path", self.article_reference_file_path),
         )
-        if self.author_affiliations_file_path is None:
-            return inputs
-        assert self.candidate_authors_file is not None
-        return (
-            *inputs,
-            ("[data].candidate_authors_file", self.candidate_authors_file),
-            ("[data].author_affiliations_file_path", self.author_affiliations_file_path),
-        )
+        if self.candidate_authors_file is not None:
+            inputs += (("[data].candidate_authors_file", self.candidate_authors_file),)
+        if self.author_affiliations_file_path is not None:
+            inputs += (
+                ("[data].author_affiliations_file_path", self.author_affiliations_file_path),
+            )
+        return inputs
 
     def check_external_inputs_exist(self) -> None:
         """Verify required external evidence inputs.

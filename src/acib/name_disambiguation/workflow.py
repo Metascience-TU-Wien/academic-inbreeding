@@ -82,6 +82,7 @@ def compute_name_disambiguation(
         article_reference_df=inputs.article_references,
         author_addresses=inputs.author_addresses,
         affiliation_addresses=inputs.affiliation_addresses,
+        structured_profile_names=inputs.structured_profile_names,
         same_author_score_threshold=config.same_author_score_threshold,
         possible_author_score_threshold=config.possible_author_score_threshold,
         max_workers=config.max_workers,

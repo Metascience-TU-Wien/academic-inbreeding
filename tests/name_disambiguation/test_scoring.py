@@ -13,6 +13,7 @@ from acib.name_disambiguation.models import (
     AuthorRecord,
     PairwiseDecision,
     PublicationRange,
+    StructuredProfileName,
 )
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
 from acib.name_disambiguation.scoring import build_scoring_context, score_pair
@@ -72,17 +73,17 @@ def component_labels(decision: PairwiseDecision) -> set[str]:
 @pytest.mark.parametrize(
     ("left_surname", "left_given", "right_surname", "right_given", "penalized"),
     [
-        ("Müller-Gritschneder", "Daniel", "Müller", "Daniel Beat", True),
-        ("Müller-Gritschneder", "Daniel", "Gritschneder", "Daniel", True),
-        ("Müller-Gritschneder", "Daniel", "Mueller-Gritschneder", "Daniel", False),
-        ("Müller-Gritschneder", "Daniel", "Gritschneder Müller", "Daniel", False),
-        ("Müller-Gritschneder", "Daniel", "Mullergritschneder", "Daniel", False),
-        ("Müller-Gritschneder", "Daniel", "Müll", "Daniel", False),
-        ("Müller-Gritschneder", "Daniel", "Müller-Schmidt", "Daniel", False),
-        ("Müller-Gritschneder", "Daniel", "", "Daniel", False),
-        ("Müller-Gritschneder", "Daniel", "Daniel", "Mueller-Gritschneder", False),
-        ("Müller-Gritschneder", "Müller", "Müller", "Mueller-Gritschneder", False),
-        ("Müller-Gritschneder", "M.", "Müller", "Mueller-Gritschneder", True),
+        ("Pfüren-Nelvark", "Tobias", "Pfüren", "Tobias Emil", True),
+        ("Pfüren-Nelvark", "Tobias", "Nelvark", "Tobias", True),
+        ("Pfüren-Nelvark", "Tobias", "Pfueren-Nelvark", "Tobias", False),
+        ("Pfüren-Nelvark", "Tobias", "Nelvark Pfüren", "Tobias", False),
+        ("Pfüren-Nelvark", "Tobias", "PfurenNelvark", "Tobias", False),
+        ("Pfüren-Nelvark", "Tobias", "Pfür", "Tobias", False),
+        ("Pfüren-Nelvark", "Tobias", "Pfüren-Vasken", "Tobias", False),
+        ("Pfüren-Nelvark", "Tobias", "", "Tobias", False),
+        ("Pfüren-Nelvark", "Tobias", "Tobias", "Pfueren-Nelvark", False),
+        ("Pfüren-Nelvark", "Pfüren", "Pfüren", "Pfueren-Nelvark", False),
+        ("Pfüren-Nelvark", "P.", "Pfüren", "Pfueren-Nelvark", True),
     ],
 )
 def test_shortened_primary_surname_penalty_is_symmetric(
@@ -111,11 +112,11 @@ def test_shortened_primary_surname_is_soft_even_with_a_shared_alias() -> None:
     """Keep the penalty with a shared alias, but allow strong identity evidence."""
     left_row = {
         "author_id": "1",
-        "surname": "Müller-Gritschneder",
-        "given_name": "Daniel",
-        "name_variants": '[{"surname":"Müller","given_name":"Daniel"}]',
+        "surname": "Pfüren-Nelvark",
+        "given_name": "Tobias",
+        "name_variants": '[{"surname":"Pfüren","given_name":"Tobias"}]',
     }
-    right_row = {"author_id": "2", "surname": "Müller", "given_name": "Daniel"}
+    right_row = {"author_id": "2", "surname": "Pfüren", "given_name": "Tobias"}
     unanchored = score_pair(author_from_row(left_row), author_from_row(right_row))
     anchored = score_pair(
         author_from_row({**left_row, "orcid": "0000-0001-2345-6789"}),
@@ -125,6 +126,74 @@ def test_shortened_primary_surname_is_soft_even_with_a_shared_alias() -> None:
     assert {"surname_exact", SHORTENED_PRIMARY_SURNAME_LABEL} <= component_labels(unanchored)
     assert anchored.raw_score == unanchored.raw_score + 100.0
     assert anchored.label == "same_author"
+
+
+@pytest.mark.parametrize(
+    ("structured", "weight"),
+    [
+        (
+            {
+                "1": StructuredProfileName("tervon", ""),
+                "2": StructuredProfileName("tervon", "other"),
+            },
+            0.0,
+        ),
+        (
+            {
+                "1": StructuredProfileName("tervon vasnek", "tervon"),
+                "2": StructuredProfileName("tervon", "tervon vasnek"),
+            },
+            -3.0,
+        ),
+        (
+            {
+                "1": StructuredProfileName("vasnek", "nora"),
+                "2": StructuredProfileName("tervon", "nora"),
+            },
+            -3.0,
+        ),
+        ({"1": StructuredProfileName("tervon", "nora")}, -3.0),
+    ],
+)
+def test_shortened_surname_penalty_is_waived_only_for_identical_source_surnames(
+    structured: dict[str, StructuredProfileName], weight: float
+) -> None:
+    """An original surname match can only waive, not redefine, a baseline penalty."""
+    left = author_from_row({"author_id": "1", "surname": "Tervon-Vasnek", "given_name": "Nora"})
+    right = author_from_row({"author_id": "2", "surname": "Tervon", "given_name": "Nora"})
+    context = build_scoring_context(structured_profile_names=structured)
+    forward = score_pair(left, right, context=context)
+    reverse = score_pair(right, left, context=context)
+    penalty = next(c for c in forward.components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL)
+    assert penalty == next(c for c in reverse.components if c.label == penalty.label)
+    assert penalty.weight == weight
+    if weight == 0.0:
+        assert "identical original structured Scopus surname 'tervon'" in penalty.reason
+    else:
+        assert "matcher-derived names" in penalty.reason
+
+    baseline = score_pair(left, right)
+    assert forward.raw_score == baseline.raw_score + 3.0 + weight
+    assert [c for c in forward.components if c.label != penalty.label] == [
+        c for c in baseline.components if c.label != penalty.label
+    ]
+
+
+def test_structured_source_cannot_create_a_surname_penalty() -> None:
+    """Keep the original score even when the structured fields form a strict subset."""
+    left = author_from_row({"author_id": "1", "surname": "Drelvik", "given_name": "Clara"})
+    right = author_from_row({"author_id": "2", "surname": "Volnert", "given_name": "Clara"})
+    context = build_scoring_context(
+        structured_profile_names={
+            "1": StructuredProfileName("volnert drelvik", "clara"),
+            "2": StructuredProfileName("volnert", "clara"),
+        }
+    )
+
+    decision = score_pair(left, right, context=context)
+
+    assert SHORTENED_PRIMARY_SURNAME_LABEL not in component_labels(decision)
+    assert decision.raw_score == score_pair(left, right).raw_score
 
 
 @pytest.mark.parametrize(

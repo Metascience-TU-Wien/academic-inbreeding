@@ -148,7 +148,7 @@ def score_pair(
     right_names = build_author_names(right)
 
     components.extend(score_name_evidence(left_names, right_names, context=context))
-    components.extend(score_shortened_primary_surname(left, right))
+    components.extend(score_shortened_primary_surname(left, right, context=context))
     components.extend(score_email_evidence(left, right))
     components.extend(score_author_linked_address(left, right, context=context))
     components.extend(score_current_affiliation_id(left, right))

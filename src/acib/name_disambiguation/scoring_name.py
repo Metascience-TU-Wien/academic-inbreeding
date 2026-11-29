@@ -280,50 +280,83 @@ def score_surname_evidence(left: AuthorNames, right: AuthorNames) -> list[ScoreC
 
 
 def score_shortened_primary_surname(
-    left: AuthorRecord, right: AuthorRecord
+    left: AuthorRecord, right: AuthorRecord, *, context: ScoringContext | None = None
 ) -> list[ScoreComponent]:
     """Penalize a strict subset of primary surname components once per pair.
 
-    Compare only the canonical primary fields, not variant-only aliases.
-    Fused spellings and complete primary field swaps are not truncations.
+    Determine the penalty from matcher-derived names. Suppress an existing
+    penalty only when both original structured surnames are unambiguous
+    and identical after normalization.
 
     :param left: First author profile.
     :param right: Second author profile.
-    :return: One soft penalty for a shortened surname, or no evidence.
+    :param context: Optional index of original structured profile names.
+    :return: One penalty, a zero-weight explanation of a suppressed penalty, or no evidence.
     """
-    left_surname = " ".join(left.canonical_surname.split())
-    right_surname = " ".join(right.canonical_surname.split())
-    if not left_surname or not right_surname:
-        return []
-    if left_surname.replace(" ", "") == right_surname.replace(" ", ""):
-        return []
-    left_tokens, right_tokens = surname_tokens(left_surname), surname_tokens(right_surname)
-    if not (left_tokens < right_tokens or right_tokens < left_tokens):
-        return []
-
-    # The legacy swap rule also accepts variants and initials. Only an exact
-    # swap of complete primary fields should exempt a shortened surname.
-    left_given = " ".join(left.canonical_given_name.split())
-    right_given = " ".join(right.canonical_given_name.split())
-    if (
-        left_surname == right_given
-        and right_surname == left_given
-        and all(len(token) > 1 for token in left_tokens | right_tokens)
-    ):
-        return []
-
-    shorter, longer = (
-        (left_surname, right_surname)
-        if left_tokens < right_tokens
-        else (right_surname, left_surname)
+    shortened = _shortened_surname_pair(
+        left.canonical_surname,
+        right.canonical_surname,
+        left.canonical_given_name,
+        right.canonical_given_name,
     )
+    if shortened is None:
+        return []
+
+    left_name = context.structured_profile_names.get(left.author_id) if context else None
+    right_name = context.structured_profile_names.get(right.author_id) if context else None
+    if left_name and right_name and left_name.surname and left_name.surname == right_name.surname:
+        return [
+            ScoreComponent(
+                SHORTENED_PRIMARY_SURNAME_LABEL,
+                0.0,
+                f"no shortened surname penalty: identical original structured Scopus "
+                f"surname '{left_name.surname}'",
+            )
+        ]
+
+    shorter, longer = shortened
     return [
         ScoreComponent(
             SHORTENED_PRIMARY_SURNAME_LABEL,
             _SHORTENED_PRIMARY_SURNAME_WEIGHT,
-            f"primary surname '{shorter}' contains only part of '{longer}'",
+            f"primary surname '{shorter}' contains only part of '{longer}' (matcher-derived names)",
         )
     ]
+
+
+def _shortened_surname_pair(
+    left_surname: str, right_surname: str, left_given: str, right_given: str
+) -> tuple[str, str] | None:
+    """Order a strict surname subset after excluding fused names and exact swaps.
+
+    :param left_surname: First canonical surname.
+    :param right_surname: Second canonical surname.
+    :param left_given: First canonical given name from the same source.
+    :param right_given: Second canonical given name from the same source.
+    :return: Shorter and longer surname, or no qualifying subset.
+    """
+    left_surname = " ".join(left_surname.split())
+    right_surname = " ".join(right_surname.split())
+    if not left_surname or not right_surname:
+        return None
+    if left_surname.replace(" ", "") == right_surname.replace(" ", ""):
+        return None
+    left_tokens, right_tokens = surname_tokens(left_surname), surname_tokens(right_surname)
+    if not (left_tokens < right_tokens or right_tokens < left_tokens):
+        return None
+
+    if (
+        left_surname == " ".join(right_given.split())
+        and right_surname == " ".join(left_given.split())
+        and all(len(token) > 1 for token in left_tokens | right_tokens)
+    ):
+        return None
+
+    return (
+        (left_surname, right_surname)
+        if left_tokens < right_tokens
+        else (right_surname, left_surname)
+    )
 
 
 def score_given_name_evidence(

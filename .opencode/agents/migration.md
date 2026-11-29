@@ -178,6 +178,11 @@ Use the following conventions:
 - Store representative input and expected-output datasets in stage-specific `fixtures/` directories.
 - Avoid creating unnecessary test files for constants or trivial modules.
 - Prefer small, deterministic fixtures over large research datasets.
+- Use only fictional people and synthetic personal identifiers in tests,
+  fixtures, and expected outputs. Replace any real names, aliases, Scopus
+  author IDs, ORCIDs, and personal metadata from source fixtures or audits
+  before transferring them. Preserve the tested behavior, not the identity,
+  and review test code, assertions, comments, and fixtures before reporting.
 - Use pytest parametrization for related test cases.
 - Test public behavior rather than private implementation details.
 - Avoid duplicating fixtures or test utilities across stages.

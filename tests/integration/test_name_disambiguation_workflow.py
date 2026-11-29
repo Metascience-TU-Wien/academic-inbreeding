@@ -56,12 +56,12 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
                 "author_id": author_id,
                 "priority": 1,
                 "eid": eid,
-                "researcher_name": "Müller, Thomas",
+                "researcher_name": "Pfüren, Thomas",
                 "author_name": f"{surname}, Thomas",
                 "name": f"{surname}, Thomas",
                 "surname": surname,
                 "given_name": "Thomas",
-                "indexed_name": "Müller T",
+                "indexed_name": "Pfüren T",
                 "initials": "T",
                 "publication_range": "{2020,2024}",
                 "name_variants": "[]",
@@ -77,8 +77,8 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
                 "affiliation_ids_current": "[60018163]",
             }
             for author_id, eid, parent_id, surname in (
-                (10, "P1", 60018163, "Müller-Gritschneder"),
-                (20, "P2", pd.NA, "Müller"),
+                (10, "P1", 60018163, "Pfüren-Nelvark"),
+                (20, "P2", pd.NA, "Pfüren"),
             )
         ]
     ).to_csv(matching_path, index=False)
@@ -169,7 +169,8 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
         item for item in components if item["label"] == SHORTENED_PRIMARY_SURNAME_LABEL
     )
     assert surname_penalty["weight"] == -3.0
-    assert "'muller' contains only part of 'muller gritschneder'" in surname_penalty["reason"]
+    assert "'pfuren' contains only part of 'pfuren nelvark'" in surname_penalty["reason"]
+    assert "matcher-derived names" in surname_penalty["reason"]
     assert surname_penalty in report_components
     text_report = outputs.report_txt.read_text(encoding="utf-8")
     assert "+3.00 subject_area_overlap:" in text_report
@@ -182,6 +183,80 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
     assert clusters[DISAMBIGUATED_CLUSTER_ID].nunique() == 1
     assert clusters[AUTHOR_ID].astype(str).tolist() == ["20", "10"]
     assert all(path.is_file() and path.stat().st_size > 0 for path in outputs.all_paths())
+
+
+@pytest.mark.parametrize(
+    ("repeated_surname", "expected_weight"),
+    [("TERVON", 0.0), (None, 0.0), ("Other", -3.0)],
+)
+def test_workflow_uses_original_structured_names_without_a_geopackage(
+    tmp_path: Path,
+    repeated_surname: str | None,
+    expected_weight: float,
+) -> None:
+    """Ignore display names when agreeing source rows provide structured surnames."""
+    matching_path = tmp_path / "matching.csv"
+    candidate_path = tmp_path / "candidates.csv"
+    article_path = tmp_path / "articles.csv"
+    reference_path = tmp_path / "references.csv"
+    pd.DataFrame(
+        {
+            RESEARCHER_ID: [1, 1],
+            AUTHOR_ID: [10, 20],
+            "priority": [1, 2],
+            "eid": ["E1", "E2"],
+            "researcher_name": "Tervon, Nora",
+            "author_name": ["Tervon-Vasnek, Nora", "Tervon, Nora"],
+            "name": ["Tervon-Vasnek, Nora", "Tervon, Nora"],
+            "surname": ["Tervon-Vasnek", "Tervon"],
+            "given_name": ["Nora", "Nora"],
+            "indexed_name": "Tervon N",
+            "initials": "N",
+            "publication_range": "{2010,2019}",
+            "name_variants": "[]",
+            "subject_areas": "[]",
+        }
+    ).to_csv(matching_path, index=False)
+    original_matches = matching_path.read_bytes()
+    pd.DataFrame(
+        {
+            AUTHOR_ID: [10, 10, 20],
+            "name": ["Tervon-Vasnek, Nora", "Vasnek-Tervon, Nora", "Tervon, Nora"],
+            "surname": ["Tervon", repeated_surname, "Tervon"],
+            "given_name": ["Nora", "Nora", "Nora"],
+        }
+    ).to_csv(candidate_path, index=False)
+    pd.DataFrame({"eid": ["A", "B"], "author_ids": ["10;30", "20;40"]}).to_csv(
+        article_path, index=False
+    )
+    pd.DataFrame(columns=["citing_eid", "cited_eid"]).to_csv(reference_path, index=False)
+    outputs = NameDisambiguationOutputs(tmp_path / "outputs")
+    config = NameDisambiguationConfig(
+        matching_output=matching_path,
+        article_author_file_path=article_path,
+        article_reference_file_path=reference_path,
+        outputs=outputs,
+        enable_reporting=False,
+        candidate_authors_file=candidate_path,
+    )
+
+    run_name_disambiguation(config)
+
+    decisions = pd.read_csv(outputs.pair_decisions)
+    assert decisions.loc[0, "left_canonical_surname"] == "tervon vasnek"
+    components = literal_eval(decisions.loc[0, "components"])
+    entry = next(c for c in components if c["label"] == SHORTENED_PRIMARY_SURNAME_LABEL)
+    assert entry["weight"] == expected_weight
+    source = (
+        "identical original structured Scopus surname"
+        if expected_weight == 0
+        else ("matcher-derived")
+    )
+    assert source in entry["reason"]
+    assert source in outputs.report_txt.read_text(encoding="utf-8")
+    report = json.loads(outputs.report_jsonl.read_text(encoding="utf-8").splitlines()[0])
+    assert entry in json.loads(report["report"])["pairs"][0]["components"]
+    assert matching_path.read_bytes() == original_matches
 
 
 def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path) -> None:
@@ -323,6 +398,23 @@ def test_explicit_cli_builds_missing_matcher_and_reuses_existing_artifact(
         encoding="utf-8",
     )
     with pytest.raises(FileNotFoundError, match="article_author_file_path"):
+        disambiguation_main()
+    assert not matcher_artifact.exists()
+
+    assert matching.candidate_authors_file.is_relative_to(PROJECT_ROOT)
+    contents_without_geopackage = "\n".join(
+        line
+        for line in contents.splitlines()
+        if not line.startswith("author_affiliations_file_path")
+    )
+    config_path.write_text(
+        contents_without_geopackage.replace(
+            matching.candidate_authors_file.relative_to(PROJECT_ROOT).as_posix(),
+            (tmp_path / "missing-candidates.csv").as_posix(),
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match="candidate_authors_file"):
         disambiguation_main()
     assert not matcher_artifact.exists()
 

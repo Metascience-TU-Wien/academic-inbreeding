@@ -9,13 +9,17 @@ from pathlib import Path
 import pandas as pd
 
 from acib.common.geography import CityCountry
-from acib.name_disambiguation.author_addresses import load_address_indices
+from acib.common.names import normalize_person_name
+from acib.constants import AFFILIATION_ID, AUTHOR_ID, GIVEN_NAME, SURNAME
+from acib.name_disambiguation.author_addresses import build_address_indices
 from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ARTICLE_AUTHOR_EVIDENCE_INPUT_COLUMNS,
     ARTICLE_REFERENCE_INPUT_COLUMNS,
 )
+from acib.name_disambiguation.models import StructuredProfileName
 from acib.name_disambiguation.results import NameDisambiguationInputs
+from acib.schemas.affiliations import parse_nullable_affiliation_ids
 from acib.schemas.matching import MatchingOutputSchema
 from acib.schemas.publications import (
     ArticleAuthorEvidenceSchema,
@@ -93,21 +97,86 @@ def load_name_disambiguation_inputs(
     article_references = read_dataframe(config.article_reference_file_path)
     author_addresses: dict[str, frozenset[CityCountry]] = {}
     affiliation_addresses: dict[str, CityCountry] = {}
-    if config.author_affiliations_file_path is not None:
-        assert config.candidate_authors_file is not None
-        author_addresses, affiliation_addresses = load_address_indices(
+    structured_profile_names: dict[str, StructuredProfileName] = {}
+    if config.candidate_authors_file is not None:
+        candidates = _read_matched_candidates(
             config.candidate_authors_file,
-            config.author_affiliations_file_path,
             matching,
             encoding=config.candidate_authors_encoding,
+            include_affiliations=config.author_affiliations_file_path is not None,
         )
+        structured_profile_names = _index_structured_profile_names(candidates)
+        if config.author_affiliations_file_path is not None:
+            author_addresses, affiliation_addresses = build_address_indices(
+                config.author_affiliations_file_path, candidates
+            )
     return NameDisambiguationInputs(
         matched_researchers=matching,
         article_authors=_validate_article_authors(article_authors),
         article_references=_validate_article_references(article_references),
         author_addresses=author_addresses,
         affiliation_addresses=affiliation_addresses,
+        structured_profile_names=structured_profile_names,
     )
+
+
+def _read_matched_candidates(
+    path: Path,
+    matching: pd.DataFrame,
+    *,
+    encoding: str,
+    include_affiliations: bool,
+) -> pd.DataFrame:
+    """Read names and optional direct links in one pass over the original CSV.
+
+    :param path: Canonical candidate CSV path.
+    :param matching: Validated upstream rows identifying the candidate profiles.
+    :param encoding: CSV encoding shared with name matching.
+    :param include_affiliations: Require and validate direct affiliations for the address rules.
+    :return: Source rows for matched Scopus profiles, without display-name preprocessing.
+    :raises ValueError: If the CSV or its required identifier columns are invalid.
+    """
+    required = {AUTHOR_ID, AFFILIATION_ID} if include_affiliations else {AUTHOR_ID}
+    columns = required | {SURNAME, GIVEN_NAME}
+    try:
+        rows = pd.read_csv(
+            path, usecols=lambda column: column in columns, dtype="string", encoding=encoding
+        )
+        if missing := required.difference(rows.columns):
+            raise ValueError(f"Missing required columns: {', '.join(sorted(missing))}")
+        rows[AUTHOR_ID] = parse_nullable_affiliation_ids(rows[AUTHOR_ID])
+        matched = rows.loc[rows[AUTHOR_ID].isin(matching[AUTHOR_ID])].copy()
+        if include_affiliations:
+            matched[AFFILIATION_ID] = parse_nullable_affiliation_ids(matched[AFFILIATION_ID])
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Invalid original candidate CSV {path}: {exc}") from exc
+    return matched
+
+
+def _index_structured_profile_names(rows: pd.DataFrame) -> dict[str, StructuredProfileName]:
+    """Keep a structured surname only if all nonempty normalized values agree.
+
+    :param rows: Original rows for matched profiles; affiliations may repeat names.
+    :return: Names keyed by Scopus ID, with ambiguous given names omitted.
+    """
+    if SURNAME not in rows:
+        return {}
+    names = rows.reindex(columns=[AUTHOR_ID, SURNAME, GIVEN_NAME]).drop_duplicates()
+    for column in (SURNAME, GIVEN_NAME):
+        names[column] = (
+            names[column]
+            .fillna("")
+            .map(lambda value: " ".join(normalize_person_name(value).split()))
+        )
+    result: dict[str, StructuredProfileName] = {}
+    for author_id, group in names.groupby(AUTHOR_ID, sort=False):
+        surnames = set(group[SURNAME]) - {""}
+        if len(surnames) == 1:
+            given_names = set(group[GIVEN_NAME]) - {""}
+            result[str(author_id)] = StructuredProfileName(
+                next(iter(surnames)), next(iter(given_names)) if len(given_names) == 1 else ""
+            )
+    return result
 
 
 def _validate_article_authors(frame: pd.DataFrame) -> pd.DataFrame:

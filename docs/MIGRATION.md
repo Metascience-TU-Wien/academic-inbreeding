@@ -2736,3 +2736,127 @@ explicit overwrite option is supplied. See `docs/ARCHITECTURE.md` and
   28 transitions going from automatic to manual. The fixed-seed baseline
   differs by one manual case from the earlier saved run, not from the
   penalty itself. No production artifacts were replaced.
+
+### Original structured names for the shortened-surname rule (superseded trial)
+
+- Approved: use the original candidate CSV's structured `surname` and
+  `given_name` for the −3 rule without changing Name Matching or the names
+  used by any other scoring or selection rules. The CSV's display name and
+  variant list do not supply structured name evidence. For `22250`,
+  the source surname is `Koiner` on both profiles despite the matcher-derived
+  `Koiner-Erath` form; `67944` retains different structured surnames.
+- Read `[data].candidate_authors_file` with the existing candidate encoding
+  even without a GeoPackage. When address evidence is enabled, read names
+  and direct affiliation links in the same CSV pass. Validate the required
+  ID projection and restrict it to matched Scopus IDs. Repeated rows with
+  the same normalized nonblank surname agree; conflicting surnames are
+  unavailable, not resolved by row order. For a pair with either surname
+  unavailable, use both matcher-derived names. Otherwise, the existing
+  full-swap exception uses only structured given names; missing or conflicting
+  given names do not establish a swap.
+- Reports identify the name source for penalties and record when original
+  structured evidence prevents a matcher-derived penalty. No output columns
+  or TOML fields were added. Relative paths still resolve from the repository
+  root; absolute paths remain external. A missing configured candidate file
+  is an external-input error, not a producer trigger. Matching remains the
+  sole generated dependency and no freshness check was added.
+- Future work: preserve structured profile names alongside search names in
+  the matching artifact only after separately evaluating that contract and
+  whether to distinguish preferred-name matches from display-name matches.
+
+#### Phase 4 verification
+
+- Added coverage for symmetric scoring, complete structured field swaps,
+  missing given names, pair-level fallback, consistent and conflicting
+  source rows, and source attribution in CSV, text, and JSONL. The CLI
+  integration verifies root-relative and absolute paths, the configured
+  external candidate-file requirement without a GeoPackage, explicit
+  invocation, and the existing missing/invalid/present matcher behavior.
+- Disambiguation: **117 passed**. Integration: **31 passed**, two existing
+  warnings. Full suite (`uv run --no-sync pytest -q`): **797 passed**, 12
+  existing warnings. Ruff, mypy, applicable pre-commit hooks, and
+  `git diff --check` passed. Six relevant surname and compound-name tests
+  in the original source archive (`1d5ab4c`) also passed, with 55 deselected.
+  The original predates this penalty and is not the reference for its
+  approved behavior.
+- Holding the other evidence fixed in the 9,220-pair comparison, 52
+  penalties were removed and 36 were added. Nine pairs went from possible
+  to same author, and one went in the opposite direction. Recomputing
+  affected clusters and selections reproduced their saved baseline first.
+  `22250` rose from 5.5 to 8.5 and selected both Koiner profiles. `67944`
+  stayed at 5.0 with only `26039304800` selected. `74607` and `83071`
+  retained their previous cluster membership and selection.
+- The broad substitution is not recommended for production. It also
+  merges Thomas Karl (Salzburg biosciences) into Thomas Karl Hannl
+  (`2063`, BOKU chemical and energy engineering), and a new edge between
+  thoracic surgeon Michael Rolf Müller and dentist Michael Müller-Kern
+  causes a manual case (`41992`) to receive four automatic links. The
+  new `same_author` edge for `79250` links an education researcher and a
+  plant scientist, although it does not change the final selection. The
+  new penalty for `37332` separates two profiles: the MedUni Vienna ethics
+  register independently lists Sophie Brunner-Ziegler as an angiology
+  investigator and Nicole Sophie Brunner as a thesis student in 2021.
+- A narrower counterfactual, clearing an existing penalty only for two
+  identical normalized structured surnames, would affect 30 scores and
+  promote only `22250`, `51127`, and `62660` on this baseline. This
+  alternative was not implemented.
+- The separate full CLI replay (`PYTHONHASHSEED=2`) confirmed the
+  counterfactual: all other pair evidence was identical for all 9,220
+  pairs. Across 32,379 researchers, cluster membership and selected
+  profile sets changed for six researchers each. Clusters decreased from
+  35,149 to 35,145, selected researcher–profile links increased from
+  35,420 to 35,428 (nine added and one removed), and manual cases decreased
+  from 234 to 232. The replay wrote only to a temporary directory; no
+  production artifacts were replaced.
+
+### Identical structured surnames as a penalty exception
+
+- Approved: apply the baseline −3 rule to matcher-derived primary names,
+  including its existing fused-spelling and full-field-swap exceptions.
+  Suppress an otherwise applicable penalty only if both original candidate
+  profiles have the same unambiguous nonblank normalized `surname`. Missing,
+  contradictory, or unequal source surnames leave the baseline result alone.
+  Structured given names, display names, and aliases do not decide this
+  exception. It never creates a new penalty or supplies positive points.
+- CSV, text, and JSONL reports record suppression as a zero-weight
+  `shortened_primary_surname` component with the matching source surname.
+  Name Matching and all other scoring rules, thresholds, clustering, and
+  selection logic are unchanged.
+- Reuses the existing canonical candidate-file path, encoding, identifier
+  validation, and optional shared read with address evidence. No new
+  path, artifact, or schema; existing path resolution, external-file errors,
+  and missing-matcher producer behavior are unchanged. No freshness detection.
+
+#### Phase 4 verification
+
+- Tests cover matching source surnames despite missing or different given
+  names, different source surnames, structured field swaps, missing and
+  conflicting source surnames, no new penalties, and unchanged other score
+  components. Integration tests also exercise report formats, path
+  resolution, explicit CLI invocation, the candidate-file requirement
+  without a GeoPackage, and missing, invalid, and present matching artifacts.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **118 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **37
+  passed**, two existing warnings. `uv run --no-sync pytest -q`: **798
+  passed**, 12 existing warnings. Ruff, mypy, and pre-commit passed.
+  Eight relevant surname, compound-name, and transposition tests from the
+  source archive at `1d5ab4c` passed (53 deselected). The source predates
+  the penalty and its exception. Direct scoring comparisons preserved
+  scores and labels for transliteration, fused spelling, and a complete
+  swap; the strict subset produced the previously approved −3 difference.
+- Applying the implemented rule with original structured names to 9,220
+  saved pair decisions reproduced the baseline before the exception. It
+  waived 30 penalties, created none, and confirmed the three predicted
+  promotions: `22250` (5.5 to 8.5), `51127` (3.0 to 6.0), and `62660`
+  (5.0 to 8.0). Recomputing clustering and selection for these three cases
+  reproduced their saved baselines first. Each then moved from two
+  clusters to one with both candidate profiles selected.
+- The full research-data CLI replay (`PYTHONHASHSEED=2`) confirmed these
+  results, including identical non-surname evidence for all 9,220 pairs
+  and no other changes in cluster membership or selection. Across 32,379
+  researchers, clusters decreased from 35,149 to 35,146, selected
+  researcher–profile links increased from 35,420 to 35,424 (four added,
+  none removed), and manual cases decreased from 234 to 233. The
+  protected cases checked, including `67944`, `2063`, and `41992`, kept
+  their prior cluster membership and selection. Outputs were written to
+  a temporary directory only; no production artifacts were replaced.

@@ -38,7 +38,7 @@ from acib.name_disambiguation.constants import (
 )
 
 from .asjc import asjc_entry, level_two_asjc_code
-from .models import AuthorRecord
+from .models import AuthorRecord, StructuredProfileName
 from .parsing import author_from_row, parse_subject_areas
 from .scoring_common import (
     canonical_first_name,
@@ -101,12 +101,14 @@ class ScoringContext:
     :param first_name_index: Optional corpus frequency lookup.
     :param author_addresses: Direct affiliation address pairs keyed by Scopus ID.
     :param affiliation_addresses: Normalized location pairs keyed by affiliation ID.
+    :param structured_profile_names: Original normalized profile names keyed by Scopus ID.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
     first_name_index: FirstNameFrequencyIndex | None = None
     author_addresses: dict[str, frozenset[CityCountry]] = field(default_factory=dict)
     affiliation_addresses: dict[str, CityCountry] = field(default_factory=dict)
+    structured_profile_names: dict[str, StructuredProfileName] = field(default_factory=dict)
 
 
 def build_scoring_context(
@@ -117,6 +119,7 @@ def build_scoring_context(
     article_reference_df: pd.DataFrame | None = None,
     author_addresses: dict[str, frozenset[CityCountry]] | None = None,
     affiliation_addresses: dict[str, CityCountry] | None = None,
+    structured_profile_names: dict[str, StructuredProfileName] | None = None,
 ) -> ScoringContext:
     """Assemble reusable scoring indices from author and article corpora.
 
@@ -126,6 +129,7 @@ def build_scoring_context(
     :param article_reference_df: Optional citation-edge table.
     :param author_addresses: Optional normalized direct affiliation address index.
     :param affiliation_addresses: Optional normalized affiliation location lookup.
+    :param structured_profile_names: Optional original normalized profile names by Scopus ID.
     :return: Context shared by pair and cluster scoring.
     """
     if isinstance(authors, pd.DataFrame) and article_author_df is None:
@@ -144,6 +148,7 @@ def build_scoring_context(
         first_name_index=build_first_name_frequency_index(authors, name_frequency_df),
         author_addresses=author_addresses if author_addresses is not None else {},
         affiliation_addresses=affiliation_addresses if affiliation_addresses is not None else {},
+        structured_profile_names=structured_profile_names or {},
     )
 
 
