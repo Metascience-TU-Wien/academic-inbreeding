@@ -131,6 +131,7 @@ ORGANIZATION_RULES: tuple[OrganizationRule, ...] = (
     OrganizationRule(("architektur",), (1200, 2200)),
     OrganizationRule(("soziologie",), (3300,)),
     OrganizationRule(("politikwissenschaft",), (3300,)),
+    OrganizationRule(("institut fur staatswissenschaft",), (3312, 3320)),
     OrganizationRule(("kommunikationswissenschaft",), (3300,)),
     OrganizationRule(("padagog",), (3300,)),
     OrganizationRule(("psychologie",), (3200,)),

@@ -259,6 +259,101 @@ def test_workflow_uses_original_structured_names_without_a_geopackage(
     assert matching_path.read_bytes() == original_matches
 
 
+@pytest.mark.parametrize(
+    ("left_orcids", "right_orcid", "weight"),
+    [
+        ([" 0000-0000-0000-000x ", "0000-0000-0000-000X"], "0000-0000-0000-000X", 100.0),
+        (["0000-0000-0000-000X"], "0000-0000-0000-0001", -100.0),
+        (["0000-0000-0000-000X"], None, 0.0),
+        ([None], "0000-0000-0000-000X", 0.0),
+        ([None], None, 0.0),
+        (["not-an-id"], "0000-0000-0000-000X", 0.0),
+        (["0000-0000-0000-000X", "0000-0000-0000-0001"], "0000-0000-0000-000X", 0.0),
+    ],
+    ids=["equal", "different", "left-only", "right-only", "both-missing", "invalid", "ambiguous"],
+)
+def test_workflow_scores_candidate_orcids_without_using_staff_orcids(
+    tmp_path: Path, left_orcids: list[str | None], right_orcid: str | None, weight: float
+) -> None:
+    """Use only candidate identifiers and prevent indirect merging across a conflict.
+
+    :param tmp_path: Isolated temporary workspace.
+    :param left_orcids: Synthetic source values across rows for the first profile.
+    :param right_orcid: Synthetic source value for the second profile.
+    :param weight: Expected contribution of candidate ORCID evidence.
+    """
+    matching_path = tmp_path / "matching.csv"
+    candidate_path = tmp_path / "candidates.csv"
+    article_path = tmp_path / "articles.csv"
+    reference_path = tmp_path / "references.csv"
+    pd.DataFrame(
+        {
+            RESEARCHER_ID: 1,
+            AUTHOR_ID: [10, 20, 30],
+            "priority": 1,
+            "eid": ["P1", "P2", "P3"],
+            "researcher_name": "Velkort, Nora",
+            "author_name": "Velkort, Nora",
+            "name": "Velkort, Nora",
+            "surname": "Velkort",
+            "given_name": "Nora",
+            "indexed_name": "Velkort N",
+            "initials": "N",
+            "publication_range": "{2020,2024}",
+            "name_variants": "[]",
+            "subject_areas": "[]",
+            "affiliation_ids_current": "[9001]",
+            "orcid": "0000-0000-0000-0002",
+        }
+    ).to_csv(matching_path, index=False)
+    original_matches = matching_path.read_bytes()
+    pd.DataFrame(
+        {
+            AUTHOR_ID: [10] * len(left_orcids) + [20, 30],
+            "orcid": [*left_orcids, right_orcid, None],
+        }
+    ).to_csv(candidate_path, index=False, encoding="utf-16")
+    pd.DataFrame({"eid": ["P1", "P2", "P3"], "author_ids": ["10", "20", "30"]}).to_csv(
+        article_path, index=False
+    )
+    pd.DataFrame(columns=["citing_eid", "cited_eid"]).to_csv(reference_path, index=False)
+    outputs = NameDisambiguationOutputs(tmp_path / "outputs")
+    config = NameDisambiguationConfig(
+        matching_output=matching_path,
+        article_author_file_path=article_path,
+        article_reference_file_path=reference_path,
+        outputs=outputs,
+        enable_reporting=False,
+        candidate_authors_file=candidate_path,
+        candidate_authors_encoding="utf-16",
+    )
+
+    run_name_disambiguation(config)
+
+    decisions = pd.read_csv(outputs.pair_decisions)
+    assert len(decisions) == 3
+    for decision in decisions.itertuples(index=False):
+        pair = {decision.left_author_id, decision.right_author_id}
+        orcid_components = {
+            c["label"]: c["weight"]
+            for c in literal_eval(decision.components)
+            if c["label"].startswith("orcid_")
+        }
+        if pair == {10, 20} and weight:
+            label = "orcid_match" if weight > 0 else "orcid_conflict"
+            assert orcid_components == {label: weight}
+            assert decision.label == ("same_author" if weight > 0 else "distinct")
+            assert label in outputs.report_txt.read_text(encoding="utf-8")
+        else:
+            assert orcid_components == {}
+            assert decision.label == "same_author"
+
+    clusters = pd.read_csv(outputs.clusters).set_index(AUTHOR_ID)
+    assert (clusters.loc[10, "cluster_id"] == clusters.loc[20, "cluster_id"]) == (weight >= 0)
+    assert "0000-0000-0000-0002" not in clusters["orcid"].values
+    assert matching_path.read_bytes() == original_matches
+
+
 def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path) -> None:
     """Compute from supplied frames without requiring generated input artifacts.
 

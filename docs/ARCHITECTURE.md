@@ -150,8 +150,8 @@ The currently established artifact dependencies are:
 
 - `name_disambiguation` consumes
   `name_matching.outputs.resolved_researchers` and the external article-author
-  and citation-edge datasets. It reads original structured surnames from
-  `[data].candidate_authors_file` for the shortened-surname exception. When
+  and citation-edge datasets. It reads original structured surnames and
+  candidate ORCIDs from `[data].candidate_authors_file` for pair scoring. When
   `[data].author_affiliations_file_path` is configured, it also consumes that
   GeoPackage for both address rules and direct affiliation IDs from the same
   candidate CSV.

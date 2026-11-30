@@ -25,6 +25,7 @@ class NameDisambiguationInputs:
     :param author_addresses: Direct affiliation address pairs keyed by Scopus ID.
     :param affiliation_addresses: Normalized location pairs keyed by affiliation ID.
     :param structured_profile_names: Original normalized profile names keyed by Scopus ID.
+    :param candidate_orcids: Unambiguous candidate ORCIDs keyed by Scopus ID.
     """
 
     matched_researchers: pd.DataFrame
@@ -33,6 +34,7 @@ class NameDisambiguationInputs:
     author_addresses: dict[str, frozenset[CityCountry]] = field(default_factory=dict)
     affiliation_addresses: dict[str, CityCountry] = field(default_factory=dict)
     structured_profile_names: dict[str, StructuredProfileName] = field(default_factory=dict)
+    candidate_orcids: dict[int, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

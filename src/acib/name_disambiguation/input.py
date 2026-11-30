@@ -16,6 +16,7 @@ from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ARTICLE_AUTHOR_EVIDENCE_INPUT_COLUMNS,
     ARTICLE_REFERENCE_INPUT_COLUMNS,
+    ORCID,
 )
 from acib.name_disambiguation.models import StructuredProfileName
 from acib.name_disambiguation.results import NameDisambiguationInputs
@@ -98,6 +99,7 @@ def load_name_disambiguation_inputs(
     author_addresses: dict[str, frozenset[CityCountry]] = {}
     affiliation_addresses: dict[str, CityCountry] = {}
     structured_profile_names: dict[str, StructuredProfileName] = {}
+    candidate_orcids: dict[int, str] = {}
     if config.candidate_authors_file is not None:
         candidates = _read_matched_candidates(
             config.candidate_authors_file,
@@ -106,6 +108,7 @@ def load_name_disambiguation_inputs(
             include_affiliations=config.author_affiliations_file_path is not None,
         )
         structured_profile_names = _index_structured_profile_names(candidates)
+        candidate_orcids = _index_candidate_orcids(candidates)
         if config.author_affiliations_file_path is not None:
             author_addresses, affiliation_addresses = build_address_indices(
                 config.author_affiliations_file_path, candidates
@@ -117,6 +120,7 @@ def load_name_disambiguation_inputs(
         author_addresses=author_addresses,
         affiliation_addresses=affiliation_addresses,
         structured_profile_names=structured_profile_names,
+        candidate_orcids=candidate_orcids,
     )
 
 
@@ -127,7 +131,7 @@ def _read_matched_candidates(
     encoding: str,
     include_affiliations: bool,
 ) -> pd.DataFrame:
-    """Read names and optional direct links in one pass over the original CSV.
+    """Read profile names, ORCIDs, and optional direct links in one CSV pass.
 
     :param path: Canonical candidate CSV path.
     :param matching: Validated upstream rows identifying the candidate profiles.
@@ -137,7 +141,7 @@ def _read_matched_candidates(
     :raises ValueError: If the CSV or its required identifier columns are invalid.
     """
     required = {AUTHOR_ID, AFFILIATION_ID} if include_affiliations else {AUTHOR_ID}
-    columns = required | {SURNAME, GIVEN_NAME}
+    columns = required | {SURNAME, GIVEN_NAME, ORCID}
     try:
         rows = pd.read_csv(
             path, usecols=lambda column: column in columns, dtype="string", encoding=encoding
@@ -151,6 +155,21 @@ def _read_matched_candidates(
     except (OSError, ValueError) as exc:
         raise ValueError(f"Invalid original candidate CSV {path}: {exc}") from exc
     return matched
+
+
+def _index_candidate_orcids(rows: pd.DataFrame) -> dict[int, str]:
+    """Keep one canonical-format ORCID per profile without choosing among conflicts.
+
+    :param rows: Original candidate rows for matched Scopus profiles.
+    :return: ORCIDs keyed by Scopus author ID; missing or conflicting evidence is omitted.
+    """
+    if ORCID not in rows:
+        return {}
+    values = rows[ORCID].str.strip().str.upper()
+    valid = values.str.fullmatch(r"[0-9]{4}(?:-[0-9]{4}){2}-[0-9]{3}[0-9X]", na=False)
+    pairs = rows[[AUTHOR_ID]].assign(**{ORCID: values}).loc[valid].drop_duplicates()
+    unambiguous = pairs.drop_duplicates(subset=AUTHOR_ID, keep=False)
+    return dict(zip(unambiguous[AUTHOR_ID], unambiguous[ORCID], strict=True))
 
 
 def _index_structured_profile_names(rows: pd.DataFrame) -> dict[str, StructuredProfileName]:

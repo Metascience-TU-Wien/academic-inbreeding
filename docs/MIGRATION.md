@@ -2860,3 +2860,84 @@ explicit overwrite option is supplied. See `docs/ARCHITECTURE.md` and
   protected cases checked, including `67944`, `2063`, and `41992`, kept
   their prior cluster membership and selection. Outputs were written to
   a temporary directory only; no production artifacts were replaced.
+
+### Scopus candidate ORCIDs in Name Disambiguation
+
+- Approved: use the original Scopus candidate ORCID by `author_id`, not the
+  researcher ORCID preserved by Name Matching. The existing pair rule awards
+  +100 for equal identifiers, −100 for different identifiers, and no points
+  when one or both profiles have none. The existing hard conflict prevents
+  cluster unions through intermediate profiles, too.
+- Read the optional ORCID column in the existing candidate CSV pass using
+  the same canonical path and encoding, even without a GeoPackage.
+  Trim whitespace and normalize terminal `X` case. Ignore blank or malformed
+  values; repeated identical identifiers agree, while conflicting identifiers
+  for one Scopus ID are treated as unavailable. Format checks do not certify
+  identity or consult any external service.
+- Use the resolved matching artifact for profile IDs but never take ORCID
+  evidence from its staff metadata. Leave that artifact unchanged. The
+  existing disambiguation cluster/report ORCID field can now contain candidate
+  identifiers. No output columns, producer dependencies, or TOML keys were
+  added. Path resolution, external-file errors, and missing-artifact producer
+  behavior are unchanged; no freshness detection was added.
+#### Phase 4 verification
+
+- Synthetic workflow fixtures confirm equal, distinct, one-sided, and
+  absent ORCIDs, UTF-16 input without a GeoPackage, repeated and conflicting
+  source rows, malformed values, and the exclusion of staff ORCID. A third
+  compatible profile cannot bridge an ORCID conflict. CSV scores, text
+  reports, and cluster memberships were checked; the matcher artifact was
+  unchanged. Existing CLI tests cover canonical path resolution, explicit
+  invocation, missing external inputs, and producer execution and reuse.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **118 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **44
+  passed**, two existing warnings. `uv run --no-sync pytest -q`: **805
+  passed**, 12 existing warnings. Ruff, mypy, and pre-commit passed.
+  The original missing-ORCID test at `1d5ab4c` passed (60 deselected).
+  Direct synthetic pair comparisons against that source preserved the ORCID
+  components, raw scores, and labels in all four cases, including both
+  directions of missingness. The approved change is the workflow data path.
+- A fixed-evidence comparison over 9,220 saved decisions found 13 equal
+  and 23 different ORCID pairs; 1,456 pairs had only one and 7,728 had
+  neither. Eighteen `same_author` and four `possible_same_author` decisions
+  became `distinct`; one possible became `same_author`. Recomputing
+  affected clusters and selections first reproduced the saved baseline.
+  In `87649`, the focal pair scored 6.5 before the fix and −93.5 after.
+  The profiles separated and `55455002200` dropped out of the selected
+  cluster. The retained profiles were not independently audited for purity.
+- The full CLI replay with `PYTHONHASHSEED=2` confirmed every predicted
+  ORCID component, score, and label. All non-ORCID pair evidence was
+  identical and no pair with conflicting candidate ORCIDs shared a
+  cluster. Among 32,379 researchers, 19 had different cluster memberships
+  and selected sets. Total clusters rose from 35,146 to 35,163; selected
+  links fell from 35,424 to 35,397 and manual cases rose from 233 to 238.
+  The run wrote only to a temporary directory; no production outputs
+  were replaced.
+
+### ASJC inference for the Institute of Political Science
+
+- Approved: infer specific ASJC codes `3312` (Sociology and Political Science)
+  and `3320` (Political Science and International Relations) from the German
+  organization label `Institut für Staatswissenschaft`. Both belong to the
+  existing parent category `3300`. The existing `Politikwissenschaft` rule
+  and preservation of explicit inferred codes are unchanged.
+- Reuse the shared organization mapper consumed by the Name Disambiguation
+  evidence preparation. No stage configuration, path, artifact schema,
+  scoring weight, threshold, or cluster-selection rule changed.
+  The added organization evidence can affect final selection, but subject
+  overlap alone does not verify a person's identity.
+
+#### Phase 4 verification
+
+- Synthetic selection tests confirmed both specific codes, their derived
+  parent `3300`, preservation of explicit codes, and unchanged behavior for
+  the existing `Politikwissenschaft` label. Stage, integration, and dependency
+  tests: **164 passed** (two warnings). Full suite: **807 passed** (12
+  warnings). Ruff, mypy, and applicable pre-commit hooks passed.
+- A controlled replay covered all 30 matched researcher records carrying
+  the organization label, holding pair decisions fixed and reproducing
+  their saved baseline cluster memberships and selections. All 30 gained
+  the codes; no selected ID sets changed. `90889` kept the same profile
+  but switched from given-name-based to combined ASJC selection.
+  `89831` remained manual: the two Vienna clusters tied on affiliation
+  and both new specific codes. No production artifacts were replaced.

@@ -8,6 +8,7 @@ from acib.name_disambiguation.service import (
     build_final_selection_scores,
     select_final_author,
 )
+from acib.name_disambiguation.workflow import prepare_scoring_author_frame
 
 
 def selection_inputs(
@@ -62,6 +63,49 @@ def candidate(
         "subject_areas_parsed": parse_subject_areas(subjects),
         **extra,
     }
+
+
+def test_political_science_organization_supplies_specific_codes_for_selection() -> None:
+    """Derive the parent and distinguish specific evidence within Social Sciences."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                organization='[{"type":"unordered","value":["Institut für Staatswissenschaft"]}]',
+                subjects='[{"code":3312},{"code":3320}]',
+            ),
+            candidate(
+                "22",
+                organization='[{"type":"unordered","value":["Institut für Staatswissenschaft"]}]',
+                subjects='[{"code":3316}]',
+            ),
+        ]
+    )
+    original = authors.copy(deep=True)
+
+    prepared = prepare_scoring_author_frame(authors)
+    selection, scores = select_final_author(prepared, clusters, sc_id="1")
+
+    assert selection.inferred_asjc_codes == [3312, 3320]
+    assert scores["profile_parent_subject_overlap_codes"].tolist() == [[3300], [3300]]
+    assert scores["exact_specific_overlap_codes"].tolist() == [[3312, 3320], []]
+    assert selection.status == "assigned_by_profile_asjc"
+    assert selection.selected_author_ids == ["11"]
+    pd.testing.assert_frame_equal(authors, original)
+
+
+def test_political_science_organization_preserves_explicit_asjc_codes() -> None:
+    """Do not replace explicitly supplied codes with organization-derived codes."""
+    authors, _ = selection_inputs(
+        [
+            candidate("11", codes="1700", organization="Institut für Staatswissenschaft"),
+            candidate("22", organization="Institut für Politikwissenschaft"),
+        ]
+    )
+
+    prepared = prepare_scoring_author_frame(authors)
+
+    assert prepared["inferred_asjc_codes"].tolist() == ["1700", "3300"]
 
 
 def test_parent_asjc_matching_retains_parent_coverage_and_code_alignment() -> None:

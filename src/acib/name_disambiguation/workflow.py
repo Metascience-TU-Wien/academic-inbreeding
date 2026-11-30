@@ -9,6 +9,7 @@ from dataclasses import asdict
 
 import pandas as pd
 
+from acib.constants import AUTHOR_ID
 from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ORCID,
@@ -38,23 +39,28 @@ read_dataframe = _read_dataframe
 validate_matching_artifact = _validate_matching_artifact
 
 
-def prepare_scoring_author_frame(matching: pd.DataFrame) -> pd.DataFrame:
-    """Build the legacy-compatible scientific evidence view of matcher rows.
+def prepare_scoring_author_frame(
+    matching: pd.DataFrame, *, candidate_orcids: dict[int, str] | None = None
+) -> pd.DataFrame:
+    """Build a scoring view of matcher rows with candidate-only ORCID evidence.
 
     The matching artifact retains corrected researcher metadata. The original
     matcher only carried researcher email on pre-resolved rows, omitted ORCID,
     and inferred missing ASJC codes from organization fields before matching.
-    Apply those evidence semantics to a copy so the canonical matcher artifact
-    remains unchanged.
+    Keep the email and ASJC semantics. Never use the researcher's ORCID as a
+    candidate ORCID or replace the canonical matcher artifact's metadata.
 
     :param matching: Validated matcher-output rows, including preserved metadata.
-    :return: A scoring frame with source-compatible researcher evidence.
+    :param candidate_orcids: Optional candidate ORCIDs keyed by Scopus author ID.
+    :return: A scoring frame with researcher evidence and profile-level ORCIDs.
     """
     evidence = add_inferred_asjc_columns(matching)
     if MATCH_PRIORITY in evidence and _RESEARCHER_EMAIL_COLUMN in evidence:
         matched_rows = evidence[MATCH_PRIORITY].ne(0)
         evidence.loc[matched_rows, _RESEARCHER_EMAIL_COLUMN] = ""
-    if ORCID in evidence:
+    if candidate_orcids:
+        evidence[ORCID] = evidence[AUTHOR_ID].map(candidate_orcids).fillna("")
+    elif ORCID in evidence:
         evidence[ORCID] = ""
     return evidence
 
@@ -73,7 +79,9 @@ def compute_name_disambiguation(
     :param config: Scoring thresholds and worker settings.
     :return: Complete per-batch decisions and collected artifact tables.
     """
-    scoring_frame = prepare_scoring_author_frame(inputs.matched_researchers)
+    scoring_frame = prepare_scoring_author_frame(
+        inputs.matched_researchers, candidate_orcids=inputs.candidate_orcids
+    )
     authors = prepare_disambiguation_author_frame(scoring_frame)
     authors = DisambiguationAuthorSchema.validate(authors, lazy=True)
     batch_results = disambiguate_batches(
