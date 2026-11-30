@@ -309,6 +309,7 @@ def score_publication_address(
         left_articles,
         index.article_address_rows,
         context.affiliation_addresses,
+        author_aliases=index.author_aliases,
     )
     if not left_addresses:
         return []
@@ -318,6 +319,7 @@ def score_publication_address(
         right_articles,
         index.article_address_rows,
         context.affiliation_addresses,
+        author_aliases=index.author_aliases,
     )
     shared_addresses = (left_addresses & right_addresses) - _shared_direct_addresses(
         left, right, context

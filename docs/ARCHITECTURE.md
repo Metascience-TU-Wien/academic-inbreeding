@@ -151,18 +151,27 @@ The currently established artifact dependencies are:
 - `name_disambiguation` consumes
   `name_matching.outputs.resolved_researchers` and the external article-author
   and citation-edge datasets. It reads original structured surnames and
-  candidate ORCIDs from `[data].candidate_authors_file` for pair scoring. When
-  `[data].author_affiliations_file_path` is configured, it also consumes that
-  GeoPackage for both address rules and direct affiliation IDs from the same
-  candidate CSV.
+  candidate ORCIDs from `[data].candidate_authors_file` for pair scoring.
+  The same CSV supplies explicitly recorded Scopus history and active-profile
+  metadata when replacing a historical candidate. Publication evidence is
+  indexed by the active ID without changing source author or affiliation slots.
+  Resolved historical IDs are exported in the existing selection contract.
+  When `[data].author_affiliations_file_path` is configured, it also consumes
+  that GeoPackage for both address rules and direct affiliation IDs from the
+  same candidate CSV.
 - `mobility` consumes
   `name_disambiguation.outputs.final_author_selection`,
   `name_matching.outputs.resolved_researchers`, and the external
-  article-author and author-affiliation datasets.
+  article-author and author-affiliation datasets. It uses `selected_history`
+  from the selection artifact to map historical IDs after pairing source
+  author and affiliation slots. The existing author proxy carries the
+  resolved history for its selected profiles.
 - `regression` consumes `mobility.outputs.author_inbreeding_proxy`, the external
   `data.article_author_file_path`, the external
-  `data.article_impact_file_path` dataset, and an optional
-  `data.disruption_indicator_file_path`. It does not consume any
+  `data.article_impact_file_path` dataset when configured, and an optional
+  `data.disruption_indicator_file_path`. During input construction it uses the
+  proxy's `selected_history` to resolve IDs in the raw publication authorship
+  lists. It does not consume the Mobility article export or any
   `mobility_impact` artifact.
 - `statistical_matching` consumes `regression.outputs.regression_input`.
 

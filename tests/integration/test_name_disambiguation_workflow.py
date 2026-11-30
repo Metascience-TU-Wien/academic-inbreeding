@@ -35,6 +35,123 @@ from acib.pipeline.config import (
 )
 
 
+def test_cli_resolves_nested_history_from_configured_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Collapse known aliases, but retain a candidate claimed by two profiles."""
+    matching_dir = tmp_path / "matching"
+    output_dir = tmp_path / "disambiguation"
+    candidate_path = tmp_path / "candidates.csv"
+    article_path = tmp_path / "articles.csv"
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        f"""
+[data]
+researcher_file_path = "data/test/synthetic/researchers.csv"
+candidate_authors_file = "{candidate_path.as_posix()}"
+article_author_file_path = "{article_path.as_posix()}"
+article_reference_file_path = "data/test/synthetic/article_references.csv"
+
+[name_matching.outputs]
+directory = "{matching_dir.as_posix()}"
+
+[name_disambiguation]
+enable_reporting = false
+
+[name_disambiguation.outputs]
+directory = "{output_dir.as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    matching_artifact = load_name_matching_config(config_path).outputs.resolved_researchers
+    matching_artifact.parent.mkdir()
+    pd.DataFrame(
+        [
+            {
+                "sc_id": sc_id,
+                "author_id": author_id,
+                "researcher_name": researcher,
+                "person_title": "Prof.",
+                "priority": 1,
+                "eid": f"fictional-profile-{author_id}",
+                "name": name,
+                "author_name": name,
+                "surname": name.split(", ")[0],
+                "given_name": name.split(", ")[1],
+                "indexed_name": name,
+                "initials": "R",
+                "publication_range": "[2020, 2024]",
+                "name_variants": "[]",
+                "subject_areas": "[]",
+                "historical_identifier": "[4999]" if author_id == 4103 else "",
+            }
+            for sc_id, author_id, name, researcher in (
+                (1, 4101, "Zelmere, R.", "Zelmere, Rinola"),
+                (1, 4103, "Zelmere, Rinola", "Zelmere, Rinola"),
+                (2, 4101, "Zelmere, R.", "Zelmere, Rinola"),
+                (3, 4201, "Drevane, Riona", "Drevane, Riona"),
+                (4, 4103, "Zelmere, Rinola", "Zelmere, Rinola"),
+            )
+        ]
+    ).to_csv(matching_artifact, index=False)
+    pd.DataFrame(
+        [
+            (4102, "Zelmere, R.", "[[4101]]"),
+            (4103, "Zelmere, Rinola", "[[4102], [4099]]"),
+            (4202, "Drevane, Riona", "[[4201]]"),
+            (4203, "Drevane, Rhissan", "[[4201]]"),
+        ],
+        columns=["author_id", "name", "historical_identifier"],
+    ).assign(
+        eid="fictional-active-profile",
+        indexed_name="Zelmere R.",
+        initials="R",
+        publication_range="[2020, 2024]",
+        name_variants="[]",
+        subject_areas="[]",
+        affiliation_id=601,
+        current_affiliation=True,
+    ).to_csv(
+        candidate_path, index=False
+    )
+    pd.DataFrame(
+        {"eid": ["fictional-article", "fictional-other"], "author_ids": ["4101", "4201"]}
+    ).to_csv(article_path, index=False)
+    original_matches = matching_artifact.read_bytes()
+    original_candidates = candidate_path.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["disambiguate-author-names", "--config", str(config_path)])
+
+    disambiguation_main()
+
+    config = load_name_disambiguation_config(config_path)
+    assert config.matching_output == matching_artifact
+    assert config.candidate_authors_file == candidate_path
+    assert config.article_reference_file_path == (
+        PROJECT_ROOT / "data/test/synthetic/article_references.csv"
+    )
+    assert all(path.is_file() for path in config.outputs.all_paths())
+    selected = pd.read_csv(config.outputs.final_author_selection).set_index("sc_id")
+    clusters = pd.read_csv(config.outputs.clusters).set_index("sc_id")
+    assert selected["selected_author_ids"].map(literal_eval).to_dict() == {
+        1: ["4103"],
+        2: ["4103"],
+        3: ["4201"],
+        4: ["4103"],
+    }
+    assert selected["selected_history"].map(literal_eval).to_dict() == {
+        1: {"4103": [4099, 4101, 4102]},
+        2: {"4103": [4099, 4101, 4102]},
+        3: {},
+        4: {"4103": [4099, 4101, 4102]},
+    }
+    assert clusters.loc[2, "name"] == "Zelmere, Rinola"
+    assert selected.loc[2, "researcher_name"] == "Zelmere, Rinola"
+    assert pd.read_csv(config.outputs.pair_decisions).empty
+    assert matching_artifact.read_bytes() == original_matches
+    assert candidate_path.read_bytes() == original_candidates
+
+
 def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
     tmp_path: Path,
 ) -> None:

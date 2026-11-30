@@ -18,8 +18,15 @@ from acib.name_disambiguation.constants import (
     ARTICLE_REFERENCE_INPUT_COLUMNS,
     ORCID,
 )
+from acib.name_disambiguation.history import scopus_aliases_from_profiles
 from acib.name_disambiguation.models import StructuredProfileName
 from acib.name_disambiguation.results import NameDisambiguationInputs
+from acib.name_matching.constants import (
+    CURRENT_AFFILIATION,
+    MATCHING_OUTPUT_COLUMNS,
+    PARENT_AFFILIATION_COLUMNS,
+)
+from acib.name_matching.workflow import prepare_scopus_author_affiliations
 from acib.schemas.affiliations import parse_nullable_affiliation_ids
 from acib.schemas.matching import MatchingOutputSchema
 from acib.schemas.publications import (
@@ -100,8 +107,10 @@ def load_name_disambiguation_inputs(
     affiliation_addresses: dict[str, CityCountry] = {}
     structured_profile_names: dict[str, StructuredProfileName] = {}
     candidate_orcids: dict[int, str] = {}
+    aliases: dict[str, str] | None = None
+    active_profiles: pd.DataFrame | None = None
     if config.candidate_authors_file is not None:
-        candidates = _read_matched_candidates(
+        candidates, aliases = _read_matched_candidates(
             config.candidate_authors_file,
             matching,
             encoding=config.candidate_authors_encoding,
@@ -113,6 +122,20 @@ def load_name_disambiguation_inputs(
             author_addresses, affiliation_addresses = build_address_indices(
                 config.author_affiliations_file_path, candidates
             )
+        if aliases:
+            targets = matching[AUTHOR_ID].astype(str).map(aliases).dropna().astype("int64")
+            active_profiles = candidates.loc[candidates[AUTHOR_ID].isin(targets)].copy()
+            if (
+                not active_profiles.empty
+                and AFFILIATION_ID in active_profiles
+                and active_profiles[AFFILIATION_ID].notna().all()
+            ):
+                for column in (AFFILIATION_ID, *PARENT_AFFILIATION_COLUMNS):
+                    if column in active_profiles:
+                        active_profiles[column] = parse_nullable_affiliation_ids(
+                            active_profiles[column]
+                        )
+                active_profiles = prepare_scopus_author_affiliations(active_profiles)
     return NameDisambiguationInputs(
         matched_researchers=matching,
         article_authors=_validate_article_authors(article_authors),
@@ -121,6 +144,8 @@ def load_name_disambiguation_inputs(
         affiliation_addresses=affiliation_addresses,
         structured_profile_names=structured_profile_names,
         candidate_orcids=candidate_orcids,
+        author_aliases=aliases,
+        active_profiles=active_profiles,
     )
 
 
@@ -130,18 +155,23 @@ def _read_matched_candidates(
     *,
     encoding: str,
     include_affiliations: bool,
-) -> pd.DataFrame:
-    """Read profile names, ORCIDs, and optional direct links in one CSV pass.
+) -> tuple[pd.DataFrame, dict[str, str]]:
+    """Read profile evidence and resolve redirects from the canonical candidate CSV.
 
     :param path: Canonical candidate CSV path.
     :param matching: Validated upstream rows identifying the candidate profiles.
     :param encoding: CSV encoding shared with name matching.
     :param include_affiliations: Require and validate direct affiliations for the address rules.
-    :return: Source rows for matched Scopus profiles, without display-name preprocessing.
+    :return: Original rows for matched profiles and their active targets, and resolved aliases.
     :raises ValueError: If the CSV or its required identifier columns are invalid.
     """
     required = {AUTHOR_ID, AFFILIATION_ID} if include_affiliations else {AUTHOR_ID}
-    columns = required | {SURNAME, GIVEN_NAME, ORCID}
+    columns = required | {
+        *MATCHING_OUTPUT_COLUMNS,
+        *PARENT_AFFILIATION_COLUMNS,
+        CURRENT_AFFILIATION,
+        ORCID,
+    }
     try:
         rows = pd.read_csv(
             path, usecols=lambda column: column in columns, dtype="string", encoding=encoding
@@ -149,12 +179,15 @@ def _read_matched_candidates(
         if missing := required.difference(rows.columns):
             raise ValueError(f"Missing required columns: {', '.join(sorted(missing))}")
         rows[AUTHOR_ID] = parse_nullable_affiliation_ids(rows[AUTHOR_ID])
-        matched = rows.loc[rows[AUTHOR_ID].isin(matching[AUTHOR_ID])].copy()
+        aliases = scopus_aliases_from_profiles(rows)
+        targets = matching[AUTHOR_ID].astype(str).map(aliases).dropna().astype("int64")
+        relevant = set(matching[AUTHOR_ID]) | set(targets)
+        matched = rows.loc[rows[AUTHOR_ID].isin(relevant)].copy()
         if include_affiliations:
             matched[AFFILIATION_ID] = parse_nullable_affiliation_ids(matched[AFFILIATION_ID])
     except (OSError, ValueError) as exc:
         raise ValueError(f"Invalid original candidate CSV {path}: {exc}") from exc
-    return matched
+    return matched, aliases
 
 
 def _index_candidate_orcids(rows: pd.DataFrame) -> dict[int, str]:

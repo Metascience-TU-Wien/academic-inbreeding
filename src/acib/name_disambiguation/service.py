@@ -139,6 +139,7 @@ def disambiguate_batches(
     affiliation_addresses: dict[str, CityCountry] | None = None,
     structured_profile_names: dict[str, StructuredProfileName] | None = None,
     name_frequency_df: pd.DataFrame | None = None,
+    author_aliases: dict[str, str] | None = None,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
@@ -154,6 +155,7 @@ def disambiguate_batches(
     :param affiliation_addresses: Optional normalized affiliation location lookup.
     :param structured_profile_names: Optional original normalized profile names by Scopus ID.
     :param name_frequency_df: Optional broad author corpus.
+    :param author_aliases: Resolved historical publication-owner IDs.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
@@ -182,6 +184,7 @@ def disambiguate_batches(
         structured_profile_names=structured_profile_names,
         affiliation_addresses=affiliation_addresses,
         name_frequency_df=name_frequency_df,
+        author_aliases=author_aliases,
         weighted_asjc_min_publications=weighted_asjc_min_publications,
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
     )

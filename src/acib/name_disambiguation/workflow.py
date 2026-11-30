@@ -14,7 +14,14 @@ from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ORCID,
 )
-from acib.name_disambiguation.data import prepare_disambiguation_author_frame
+from acib.name_disambiguation.data import (
+    original_given_name_corpus,
+    prepare_disambiguation_author_frame,
+)
+from acib.name_disambiguation.history import (
+    canonicalize_candidates,
+    scopus_aliases_from_profiles,
+)
 from acib.name_disambiguation.input import (
     NameDisambiguationInputs,
     load_name_disambiguation_inputs,
@@ -79,8 +86,18 @@ def compute_name_disambiguation(
     :param config: Scoring thresholds and worker settings.
     :return: Complete per-batch decisions and collected artifact tables.
     """
+    matching = inputs.matched_researchers
+    aliases = inputs.author_aliases
+    if aliases is None:
+        aliases = scopus_aliases_from_profiles(matching)
+    name_frequency = None
+    if aliases and matching[AUTHOR_ID].astype(str).isin(aliases).any():
+        # Candidate collapse must not change the common-name scoring cutoff.
+        name_frequency = original_given_name_corpus(matching)
+    profiles = inputs.active_profiles if inputs.active_profiles is not None else matching
+    canonical_matching = canonicalize_candidates(matching, aliases=aliases, profiles=profiles)
     scoring_frame = prepare_scoring_author_frame(
-        inputs.matched_researchers, candidate_orcids=inputs.candidate_orcids
+        canonical_matching, candidate_orcids=inputs.candidate_orcids
     )
     authors = prepare_disambiguation_author_frame(scoring_frame)
     authors = DisambiguationAuthorSchema.validate(authors, lazy=True)
@@ -91,6 +108,8 @@ def compute_name_disambiguation(
         author_addresses=inputs.author_addresses,
         affiliation_addresses=inputs.affiliation_addresses,
         structured_profile_names=inputs.structured_profile_names,
+        author_aliases=aliases,
+        name_frequency_df=name_frequency,
         same_author_score_threshold=config.same_author_score_threshold,
         possible_author_score_threshold=config.possible_author_score_threshold,
         weighted_asjc_min_publications=config.weighted_asjc_min_publications,

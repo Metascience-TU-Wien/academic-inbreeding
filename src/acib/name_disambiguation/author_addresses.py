@@ -130,6 +130,8 @@ def coauthor_address_pairs(
     article_ids: set[str],
     rows_by_eid: PublicationAddressRows,
     affiliation_addresses: dict[str, CityCountry],
+    *,
+    author_aliases: dict[str, str] | None = None,
 ) -> set[CityCountry]:
     """Collect addresses from positions owned by neither profile under comparison.
 
@@ -138,13 +140,17 @@ def coauthor_address_pairs(
     :param article_ids: Article IDs indexed for the focal profile.
     :param rows_by_eid: Positional sources keyed by EID.
     :param affiliation_addresses: Normalized pairs keyed by direct affiliation ID.
+    :param author_aliases: Canonical owners of historical IDs at source positions.
     :return: Complete address pairs attributable to identifiable coauthors.
     """
+    aliases = author_aliases or {}
     pairs: set[CityCountry] = set()
     excluded = {focal_id, other_id}
     for eid in article_ids:
         for authors, affiliations in rows_by_eid.get(eid, ()):
             owners = [owner.strip() for owner in authors.split(";")]
+            if aliases:
+                owners = [aliases.get(owner, owner) for owner in owners]
             if focal_id not in owners:
                 continue
             for owner, slot in zip(owners, affiliations.split(";"), strict=True):

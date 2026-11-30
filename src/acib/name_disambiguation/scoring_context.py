@@ -68,6 +68,7 @@ class PublicationEvidenceIndex:
     :param author_article_raw_subject_codes: Original subject codes keyed by author ID.
     :param author_specific_asjc_shares: Fractional specific publication shares by author and code.
     :param author_specific_asjc_eids: Publication IDs with valid specific codes by author.
+    :param author_aliases: Historical IDs used to interpret position-aligned owners.
     """
 
     author_articles: dict[str, set[str]]
@@ -83,6 +84,7 @@ class PublicationEvidenceIndex:
     author_article_raw_subject_codes: dict[str, set[int]]
     author_specific_asjc_shares: dict[str, dict[int, float]] = field(default_factory=dict)
     author_specific_asjc_eids: dict[str, set[str]] = field(default_factory=dict)
+    author_aliases: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -146,6 +148,7 @@ def build_scoring_context(
     author_addresses: dict[str, frozenset[CityCountry]] | None = None,
     affiliation_addresses: dict[str, CityCountry] | None = None,
     structured_profile_names: dict[str, StructuredProfileName] | None = None,
+    author_aliases: dict[str, str] | None = None,
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
 ) -> ScoringContext:
@@ -158,6 +161,7 @@ def build_scoring_context(
     :param author_addresses: Optional normalized direct affiliation address index.
     :param affiliation_addresses: Optional normalized affiliation location lookup.
     :param structured_profile_names: Optional original normalized profile names by Scopus ID.
+    :param author_aliases: Resolved historical publication-owner IDs.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :return: Context shared by pair and cluster scoring.
@@ -174,6 +178,7 @@ def build_scoring_context(
             article_reference_df=article_reference_df,
             candidate_author_ids=candidate_author_ids,
             index_addresses=bool(affiliation_addresses),
+            author_aliases=author_aliases,
         ),
         first_name_index=build_first_name_frequency_index(authors, name_frequency_df),
         author_addresses=author_addresses if author_addresses is not None else {},
@@ -228,7 +233,7 @@ def build_first_name_frequency_index(
     else:
         counts = Counter[str]()
 
-    if not counts and authors and not isinstance(authors, pd.DataFrame):
+    if not counts and authors is not None and not isinstance(authors, pd.DataFrame):
         for author in authors:
             if not isinstance(author, AuthorRecord):
                 author = author_from_row(author)
@@ -262,6 +267,7 @@ def build_publication_evidence_index(
     article_reference_df: pd.DataFrame | None = None,
     candidate_author_ids: set[str] | None = None,
     index_addresses: bool = False,
+    author_aliases: dict[str, str] | None = None,
 ) -> PublicationEvidenceIndex | None:
     """Index article-level evidence used by Table 2 publication rules.
 
@@ -269,6 +275,7 @@ def build_publication_evidence_index(
     :param article_reference_df: Optional citing-to-cited article edges.
     :param candidate_author_ids: Optional IDs used to filter source rows.
     :param index_addresses: Retain positional address fields when a location lookup is available.
+    :param author_aliases: Resolved historical-to-active publication-owner IDs.
     :return: Publication evidence index, or ``None`` when input evidence is absent.
     """
     if (
@@ -301,15 +308,20 @@ def build_publication_evidence_index(
     if author_id_column is None:
         return None
 
+    aliases = author_aliases or {}
     if candidate_author_ids:
+        source_ids = candidate_author_ids | {
+            old_id for old_id, current_id in aliases.items() if current_id in candidate_author_ids
+        }
         article_author_df = filter_article_rows_to_candidate_authors(
             article_author_df=article_author_df,
             author_id_column=author_id_column,
-            candidate_author_ids=candidate_author_ids,
+            candidate_author_ids=source_ids,
         )
         if article_author_df.empty:
             return None
 
+    # Address slots remain linked to their original author tokens and affiliations.
     address_rows = index_publication_address_rows(article_author_df) if index_addresses else {}
     article_author_df = attach_article_references(
         article_author_df=article_author_df,
@@ -327,7 +339,7 @@ def build_publication_evidence_index(
                 cited_eids.update(parse_identifier_collection(value))
         author_ids: set[str] = set()
         for value in article_rows[author_id_column].tolist():
-            author_ids.update(parse_identifier_collection(value))
+            author_ids.update(_publication_owner_ids(value, aliases))
         target_author_ids = author_ids
         if candidate_author_ids:
             target_author_ids = author_ids & candidate_author_ids
@@ -382,7 +394,7 @@ def build_publication_evidence_index(
                 ):
                     _index_specific_codes(
                         specific_codes_by_author_eid,
-                        parse_identifier_collection(row_author_ids) & target_author_ids,
+                        _publication_owner_ids(row_author_ids, aliases) & target_author_ids,
                         source_eid,
                         article_subject_area_codes(subjects),
                     )
@@ -439,7 +451,14 @@ def build_publication_evidence_index(
             author_id: set(codes_by_eid)
             for author_id, codes_by_eid in specific_codes_by_author_eid.items()
         },
+        author_aliases=aliases,
     )
+
+
+def _publication_owner_ids(value: object, aliases: dict[str, str]) -> set[str]:
+    """Return unique canonical owners without changing the source author list."""
+    owners = parse_identifier_collection(value)
+    return {aliases.get(owner, owner) for owner in owners} if aliases else owners
 
 
 def _index_specific_codes(

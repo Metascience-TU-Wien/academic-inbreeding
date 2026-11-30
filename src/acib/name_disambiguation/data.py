@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from acib.constants import EID, RESEARCHER_ID
+from acib.constants import EID, GIVEN_NAME, RESEARCHER_ID, SURNAME
 from acib.name_disambiguation.constants import (
     CANONICAL_GIVEN_NAME,
     CANONICAL_INITIALS,
@@ -14,7 +14,8 @@ from acib.name_disambiguation.constants import (
     CANONICAL_SURNAME,
     SUBJECT_AREAS_PARSED,
 )
-from acib.name_disambiguation.parsing import prepare_author_frame
+from acib.name_disambiguation.parsing import canonical_name_parts, prepare_author_frame
+from acib.name_matching.constants import NAME
 
 _PREPARED_AUTHOR_COLUMNS = {
     CANONICAL_NAME,
@@ -49,3 +50,19 @@ def prepare_disambiguation_author_frame(author_df: pd.DataFrame) -> pd.DataFrame
     # Stringify before filling so nullable integers accept the empty-string sentinel.
     string_frame = author_df.astype("string").fillna("").astype(str)
     return prepare_author_frame(string_frame)
+
+
+def original_given_name_corpus(author_df: pd.DataFrame) -> pd.DataFrame:
+    """Prepare just the names needed to preserve the original common-name cutoff.
+
+    :param author_df: Candidate rows before resolving historical IDs.
+    :return: Original canonical given names under the frequency input column.
+    """
+    if _PREPARED_AUTHOR_COLUMNS.issubset(author_df.columns):
+        return author_df[CANONICAL_GIVEN_NAME].to_frame(name=GIVEN_NAME)
+    source = author_df.reindex(columns=[NAME, SURNAME, GIVEN_NAME]).astype("string").fillna("")
+    names = [
+        canonical_name_parts(name, surname, given)[1]
+        for name, surname, given in source.itertuples(index=False, name=None)
+    ]
+    return pd.DataFrame({GIVEN_NAME: names})
