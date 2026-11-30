@@ -8,6 +8,7 @@ from acib.common.names import compound_match
 from acib.name_disambiguation.constants import (
     SHORTENED_PRIMARY_SURNAME_LABEL,
     SUBJECT_AREA_OVERLAP_LABEL,
+    TRANSPOSED_NAME_FIELDS_LABEL,
 )
 from acib.name_disambiguation.models import (
     AuthorRecord,
@@ -68,6 +69,55 @@ def component_labels(decision: PairwiseDecision) -> set[str]:
     :return: Set of evidence labels.
     """
     return {component.label for component in decision.components}
+
+
+@pytest.mark.parametrize(
+    ("primary_names", "right_orcid", "expected"),
+    [
+        (("tervon", "nora"), "", "same_author"),
+        (None, "", "possible_same_author"),
+        (("tervon", ""), "", "possible_same_author"),
+        (("tervon", "nora elin"), "", "possible_same_author"),
+        (("nora", "tervon"), "", "possible_same_author"),
+        (("tervon", "nora"), "0000-0000-0000-001X", "distinct"),
+    ],
+)
+def test_exact_primary_names_waive_only_the_transposition_blocker(
+    primary_names: tuple[str, str] | None,
+    right_orcid: str,
+    expected: str,
+) -> None:
+    """Keep the scored evidence while limiting the waiver to complete exact names."""
+    common = {
+        "name": "Tervon, Nora",
+        "surname": "Tervon",
+        "given_name": "Nora",
+        "affiliation_ids_current": "[123]",
+    }
+    left = author_from_row(
+        {
+            **common,
+            "author_id": "1",
+            "orcid": "0000-0000-0000-0001",
+            "name_variants": '[{"surname":"Nora","given_name":"Tervon"}]',
+        }
+    )
+    right = author_from_row({**common, "author_id": "2", "orcid": right_orcid})
+    baseline = score_pair(left, right)
+    structured = {"1": StructuredProfileName("tervon", "nora")}
+    if primary_names is not None:
+        structured["2"] = StructuredProfileName(*primary_names)
+
+    decision = score_pair(
+        left, right, context=build_scoring_context(structured_profile_names=structured)
+    )
+
+    assert TRANSPOSED_NAME_FIELDS_LABEL in component_labels(baseline)
+    assert baseline.label == ("distinct" if right_orcid else "possible_same_author")
+    assert decision.components == baseline.components
+    assert decision.raw_score == baseline.raw_score
+    assert decision.confidence == baseline.confidence
+    assert decision.label == expected
 
 
 @pytest.mark.parametrize(

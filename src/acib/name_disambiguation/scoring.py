@@ -177,8 +177,25 @@ def score_pair(
 
     raw_score = round(sum(component.weight for component in components), 3)
     confidence = round(sigmoid(raw_score / 4.0), 3)
+    classification_components = components
+    if context is not None and any(
+        component.label == TRANSPOSED_NAME_FIELDS_LABEL for component in components
+    ):
+        left_primary = context.structured_profile_names.get(left.author_id)
+        right_primary = context.structured_profile_names.get(right.author_id)
+        if (
+            left_primary
+            and left_primary.surname
+            and left_primary.given_name
+            and left_primary == right_primary
+        ):
+            # Retain the diagnostic and its scoring effects, but do not let
+            # a secondary name variant override matching structured primary names.
+            classification_components = [
+                c for c in components if c.label != TRANSPOSED_NAME_FIELDS_LABEL
+            ]
     label = classify_pair(
-        components,
+        classification_components,
         raw_score,
         same_author_score_threshold=same_author_score_threshold,
         possible_author_score_threshold=possible_author_score_threshold,

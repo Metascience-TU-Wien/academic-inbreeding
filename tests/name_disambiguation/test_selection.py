@@ -1,6 +1,7 @@
 # Copyright © 2026 TU Wien
 
 import pandas as pd
+import pytest
 
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
 from acib.name_disambiguation.scoring import build_scoring_context, score_pair
@@ -94,12 +95,201 @@ def test_political_science_organization_supplies_specific_codes_for_selection() 
     pd.testing.assert_frame_equal(authors, original)
 
 
+@pytest.mark.parametrize(
+    ("left_codes", "right_codes", "right_affiliation", "expected", "status"),
+    [
+        ([1314], [2737, 2737], "[60011394]", ["22"], "assigned_by_combined_asjc"),
+        ([1314], [2737, None], "[60011394]", [], "manual_selection_required"),
+        ([1400], [2737], "[]", ["11"], "assigned_by_current_affiliation"),
+        ([1300], [2700], "[60011394]", [], "manual_selection_required"),
+    ],
+)
+def test_physiology_selection_combines_current_affiliation_and_specific_publication_share(
+    left_codes: list[int | None],
+    right_codes: list[int | None],
+    right_affiliation: str,
+    expected: list[str],
+    status: str,
+) -> None:
+    """Use exact publication shares among affiliated clusters and preserve fallback."""
+    organization = '[{"type":"unordered","value":["Institut für Physiologie"]}]'
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                organization=organization,
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
+            ),
+            candidate(
+                "22",
+                organization=organization,
+                university_name="MEDUNI Wien",
+                affiliation_ids_current=right_affiliation,
+            ),
+        ]
+    )
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": f"fictional-{author_id}-{i}",
+                "author_ids": author_id,
+                "subject_areas": [] if code is None else [{"code": code}],
+            }
+            for author_id, codes in [("11", [*left_codes, None]), ("22", right_codes)]
+            for i, code in enumerate(codes)
+        ]
+    )
+    prepared = prepare_scoring_author_frame(authors)
+    result, _ = select_final_author(
+        prepared, clusters, "fictional-staff", context=build_scoring_context(articles)
+    )
+
+    assert result.inferred_asjc_codes == [1314, 2737]
+    assert result.selected_author_ids == expected
+    assert result.status == status
+
+
+def test_combined_selection_weights_cluster_members_by_publication_count() -> None:
+    """A short strong fragment cannot outweigh its cluster's longer unrelated record."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author_id,
+                codes="1314",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
+                subjects='[{"code":1314}]',
+            )
+            for author_id in ("11", "12", "22")
+        ]
+    )
+    clusters.loc[clusters["author_id"].isin(["11", "12"]), "cluster_id"] = 1
+    clusters.loc[clusters["cluster_id"].eq(1), "cluster_size"] = 2
+    clusters.loc[clusters["cluster_id"].eq(1), "disambiguated_cluster_id"] = "11"
+    portfolios: dict[str, list[int | None]] = {
+        "11": [1314],
+        "12": [None] * 7,
+        "22": [1314, 1314, None, None, None],
+    }
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": f"fictional-{author_id}-{i}",
+                "author_ids": author_id,
+                "subject_areas": [] if code is None else [{"code": code}],
+            }
+            for author_id, codes in portfolios.items()
+            for i, code in enumerate(codes)
+        ]
+    )
+
+    result, _ = select_final_author(
+        authors, clusters, "fictional-staff", context=build_scoring_context(articles)
+    )
+
+    assert result.selected_author_ids == ["22"]
+    assert result.status == "assigned_by_combined_asjc"
+    assert "40.00%" in result.reason
+
+
+@pytest.mark.parametrize(
+    (
+        "institute",
+        "explicit_codes",
+        "publication_codes",
+        "inferred_codes",
+        "selected_ids",
+        "status",
+    ),
+    [
+        (
+            "Institut für Osteuropäische Geschichte",
+            "",
+            (1208, 1202),
+            [1200, 1202],
+            ["22"],
+            "assigned_by_combined_asjc",
+        ),
+        ("Institut für Geschichte", "", (1208, 1202), [1200], [], "manual_selection_required"),
+        (
+            "Institut für Osteuropäische Geschichte",
+            "1200",
+            (1208, 1202),
+            [1200],
+            [],
+            "manual_selection_required",
+        ),
+        (
+            "Institut für Politikwissenschaft",
+            "",
+            (3316, 3320),
+            [3300, 3312, 3320],
+            ["22"],
+            "assigned_by_combined_asjc",
+        ),
+        (
+            "Institut für Politikwissenschaft",
+            "3300",
+            (3316, 3312),
+            [3300],
+            [],
+            "manual_selection_required",
+        ),
+    ],
+)
+def test_institute_supplies_specific_evidence_for_selection(
+    institute: str,
+    explicit_codes: str,
+    publication_codes: tuple[int, int],
+    inferred_codes: list[int],
+    selected_ids: list[str],
+    status: str,
+) -> None:
+    """Break a university tie only when the institute supplies a specific code."""
+    organization = f'[{{"type":"unordered","value":["{institute}"]}}]'
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author_id,
+                codes=explicit_codes,
+                organization=organization,
+                university_name="University of Vienna",
+                affiliation_ids_current="[60025988]",
+            )
+            for author_id in ("11", "22")
+        ]
+    )
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": f"fictional-{author_id}",
+                "author_ids": author_id,
+                "subject_areas": [{"code": code}],
+            }
+            for author_id, code in zip(("11", "22"), publication_codes, strict=True)
+        ]
+    )
+
+    selection, scores = select_final_author(
+        prepare_scoring_author_frame(authors),
+        clusters,
+        sc_id="fictional-staff",
+        context=build_scoring_context(articles),
+    )
+
+    assert scores["current_affiliation_overlap_count"].tolist() == [1, 1]
+    assert selection.inferred_asjc_codes == inferred_codes
+    assert selection.selected_author_ids == selected_ids
+    assert selection.status == status
+
+
 def test_political_science_organization_preserves_explicit_asjc_codes() -> None:
     """Do not replace explicitly supplied codes with organization-derived codes."""
     authors, _ = selection_inputs(
         [
             candidate("11", codes="1700", organization="Institut für Staatswissenschaft"),
-            candidate("22", organization="Institut für Politikwissenschaft"),
+            candidate("22", organization="Fachbereich Politikwissenschaft"),
         ]
     )
 

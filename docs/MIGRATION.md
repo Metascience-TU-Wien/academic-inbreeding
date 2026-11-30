@@ -3052,3 +3052,117 @@ second uses 10 as its reference. Counts of weighted pairs are absolute.
   over 10, without the verified fragmentation at 5. This is not a
   population-wide accuracy estimate or a claim that all splits at 8 are
   correct. Final-selection outcomes did not inform the cutoff choice.
+
+### Final selection using current affiliation and specific publication ASJC
+
+- Approved: map `Institut für Physiologie` to specific ASJC codes `1314`
+  and `2737` (derived parents `1300` and `2700`). The shared organization
+  mapper remains the source of this enrichment, and explicit inferred
+  codes still take precedence over mapped codes.
+- When comparing clusters, after the existing gender check, first consider
+  clusters with a current target-university match. Select the one with a
+  unique positive lead in the fractional publication share of the inferred
+  specific codes. Reuse the pair-scoring publication distributions but not
+  their eligibility gate: the selection share is weighted by each member's
+  distinct local EID count, including unclassified EIDs. A shared EID can
+  contribute once per member profile. Parent and profile-level ASJC codes
+  do not contribute to this preference. Ties within `1e-12`, zero overlap,
+  and missing usable evidence defer to the existing selection rules.
+- Cluster assignment still returns all member IDs. This rule does not
+  identify or clean mixed Scopus profiles. The publication-span check still
+  applies. Pair scoring, cluster membership, and candidate eligibility are
+  unchanged; the existing `assigned_by_combined_asjc` status and free-text
+  reason report the selection without changing the artifact schema.
+- No new inputs, outputs, TOML keys, path declarations, or producer
+  dependencies. Relative paths still resolve from the repository root;
+  absolute external paths are supported. Resolution does not establish
+  existence or validity; existing artifact checks still apply. No freshness
+  detection was added. The updated affiliation export requires regenerated
+  Name Matching output before its changes reach final selection.
+
+#### Phase 4 verification
+
+- Fictional selection fixtures verify the two inferred codes, priority for
+  the higher exact publication share, publication-count weighting across
+  members, inclusion of unclassified publications in the denominator,
+  exclusion of nonaffiliated clusters and parent-only hits, and fallback on
+  a tie or no positive overlap. Existing CLI tests cover path resolution,
+  artifact contracts, explicit invocation, and missing-artifact producer
+  execution and reuse.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **139 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **46
+  passed**, four warnings. `uv run --no-sync pytest -q`: **828 passed**,
+  14 warnings. Ruff and the applicable pre-commit hooks, including mypy,
+  passed.
+
+### Specific ASJC evidence for Eastern European History
+
+- Approved: add ASJC `1202` (History) for `Institut für Osteuropäische
+  Geschichte` in the existing shared organization mapper. The broad
+  `1200` evidence is retained, and the generic rule for other history
+  institutes and precedence for explicit codes are unchanged.
+- The existing final selector can use `1202` as specific publication
+  evidence alongside a current target-university affiliation. No change
+  to the selector, pair scoring, clustering, paths, or artifact schema.
+- Phase 4: synthetic fixtures verify the specific mapping and tie-break,
+  unchanged generic history mapping, and precedence for explicit codes.
+  A read-only replay using the same production matching records, stored
+  clusters, and local publications recovered the previous manual outcome
+  with `1200` alone. Adding `1202` selected the supported historian profile
+  at a 16.67% history share versus 0% for the other university-matched
+  cluster. The political scientist's assignment was unchanged. This was
+  a fixed-cluster comparison, not a full production rerun.
+- Name-disambiguation tests: **142 passed**. Integration and pipeline
+  tests (including path, artifact, and producer behavior): **46 passed**,
+  four warnings. Full suite: **831 passed**, 14 warnings.
+
+### Specific ASJC evidence for the Institute of Political Science
+
+- Approved: add `3312` (Sociology and Political Science) and `3320`
+  (Political Science and International Relations) for
+  `Institut für Politikwissenschaft` in the shared organization mapper.
+  The broad `3300` evidence, the separate `Institut für Staatswissenschaft`
+  mapping, and precedence for explicit codes are unchanged.
+- The existing final selector can use the specific publication codes
+  alongside a current target-university affiliation. No selector,
+  pair-scoring, clustering, configuration, or artifact contract changes.
+- Phase 4 synthetic fixtures verify the new mapping and university tie-break,
+  retention of the broad mapping outside the targeted institute label, and
+  precedence for explicit inferred codes.
+- In a read-only replay with fixed production clusters, the rule changed
+  inferred codes for 83 of 32,379 researchers. The prior mapping reproduced
+  the stored selections for all 83. Only one selection changed: the
+  independently supported political scientist profile was chosen instead
+  of manual review (12.94% specific publication share versus 2.08%).
+  Production artifacts were not overwritten.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **144 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **46
+  passed**, four warnings. `uv run --no-sync pytest -q`: **833 passed**,
+  14 warnings. Ruff and pre-commit including mypy passed.
+
+### Transposition safeguard with identical structured primary names
+
+- Approved: do not let `transposed_name_fields` block a merge when both
+  profiles have the same nonempty, unambiguous normalized surname and
+  given name in the existing structured Scopus profile-name index.
+  Missing, ambiguous, or differing structured names retain the old rule.
+- The evidence component stays in the pair report and continues to affect
+  name scoring as before. Only the pair classifier ignores it in this
+  exception. Other blockers, scores, thresholds, clustering and final
+  selection algorithms, paths, dependencies, and contracts are unchanged.
+- The pre-implementation replay of 9,220 saved pairs promoted 24 pair
+  labels and changed 16 cluster partitions. It restored a supported
+  radiologist profile split but also exposed a bad merge supported by only
+  a shared name, university, and broad subject overlap. General merge
+  evidence and mixed profiles remain separate issues; no compensating
+  gate was approved.
+- Phase 4 synthetic fixtures verify the exact-name exception, preservation
+  of scores and reported evidence, and unchanged blocking for missing,
+  incomplete, differing, or reversed structured names and for conflicting
+  ORCIDs. The existing integration and pipeline suites cover artifact
+  contracts, path resolution, and explicit stage and producer execution.
+  The full CLI replay comparison is pending.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **150 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **46
+  passed**, four warnings. `uv run --no-sync pytest -q`: **839 passed**,
+  14 warnings. Ruff and pre-commit including mypy passed.

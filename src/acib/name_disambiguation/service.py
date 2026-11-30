@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from concurrent.futures import ProcessPoolExecutor
 from typing import Any
@@ -481,6 +482,17 @@ def select_final_author(
             selection_scores,
         )
 
+    combined_selection = _select_by_affiliation_and_publication_subjects(
+        selectable_scores=selectable_scores,
+        selection_scores=selection_scores,
+        sc_id=sc_id,
+        inferred_codes=inferred_codes,
+        inferred_labels=inferred_labels,
+        context=context,
+    )
+    if combined_selection is not None:
+        return combined_selection, selection_scores
+
     current_affiliation_selection = select_by_current_affiliation(
         selectable_scores=selectable_scores,
         selection_scores=selection_scores,
@@ -624,6 +636,73 @@ def select_final_author(
             reason="multiple clusters remain and inferred-ASJC evidence is not decisive",
         ),
         selection_scores,
+    )
+
+
+def _select_by_affiliation_and_publication_subjects(
+    *,
+    selectable_scores: pd.DataFrame,
+    selection_scores: pd.DataFrame,
+    sc_id: str,
+    inferred_codes: list[int],
+    inferred_labels: list[str],
+    context: Any,
+) -> FinalAuthorSelection | None:
+    """Select a unique current-affiliation cluster with the highest specific field share.
+
+    :param selectable_scores: Scores restricted to gender-compatible clusters.
+    :param selection_scores: Scores for all candidate clusters.
+    :param sc_id: Researcher identifier.
+    :param inferred_codes: Inferred subject codes for the researcher.
+    :param inferred_labels: Inferred subject labels for the researcher.
+    :param context: Optional publication evidence and fractional specific shares.
+    :return: Assignment on a unique positive lead, or ``None`` for the existing fallback.
+    """
+    codes = {
+        code
+        for code in inferred_codes
+        if level_two_asjc_code(code) is not None and not is_level_two_asjc_code(code)
+    }
+    index = getattr(context, "publication_index", None)
+    shares: dict[str, dict[int, float]] = getattr(index, "author_specific_asjc_shares", {})
+    if index is None or not codes or not shares:
+        return None
+
+    articles: dict[str, set[str]] = index.author_articles
+    affiliated = selectable_scores[selectable_scores[CURRENT_AFFILIATION_OVERLAP_COUNT].gt(0)]
+    ranked: list[tuple[float, pd.Series]] = []
+    for _, row in affiliated.iterrows():
+        counts = {author_id: len(articles.get(author_id, ())) for author_id in set(row[AUTHOR_IDS])}
+        total = sum(counts.values())
+        if total:
+            share = (
+                math.fsum(
+                    count * math.fsum(shares.get(author_id, {}).get(code, 0.0) for code in codes)
+                    for author_id, count in counts.items()
+                )
+                / total
+            )
+            ranked.append((share, row))
+
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if not ranked or ranked[0][0] <= 0.0:
+        return None
+    share, best = ranked[0]
+    if len(ranked) > 1 and math.isclose(share, ranked[1][0], rel_tol=0.0, abs_tol=1e-12):
+        return None
+
+    return FinalAuthorSelection(
+        sc_id=sc_id,
+        status="assigned_by_combined_asjc",
+        selected_cluster_id=int(best[CLUSTER_ID]),
+        selected_disambiguated_cluster_id=str(best[DISAMBIGUATED_CLUSTER_ID]),
+        selected_author_ids=best[AUTHOR_IDS],
+        possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
+        inferred_asjc_codes=inferred_codes,
+        scopus_asjc_codes=best[CLUSTER_SUBJECT_CODES],
+        inferred_asjc_labels=inferred_labels,
+        reason=f"current target-university affiliation and highest specific publication "
+        f"ASJC share ({share:.2%})",
     )
 
 
