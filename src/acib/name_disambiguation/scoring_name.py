@@ -19,6 +19,7 @@ from .gender import (
 from .models import AuthorRecord, NameVariant, ScoreComponent
 from .scoring_common import (
     best_initials_pair,
+    canonical_first_name,
     compose_full_name,
     core_surname_tokens_from_values,
     count_shared_initials,
@@ -38,6 +39,9 @@ _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
 _GIVEN_CONFLICT_INITIAL_OVERLAP_WEIGHT = -3.0
 _GIVEN_CONFLICT_INITIALS_CONFLICT_WEIGHT = -15.0
 _SHORTENED_PRIMARY_SURNAME_WEIGHT = -3.0
+_GENERAL_FIRST_NAME_WEIGHT = 3.0
+_GENERAL_FIRST_NAME_WITH_ONE_EXTRA_INITIAL_WEIGHT = 2.0
+_NONGENERAL_FIRST_NAME_WEIGHT = 6.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,12 +157,14 @@ def score_name_evidence(
     right: AuthorNames,
     *,
     context: ScoringContext | None = None,
+    structured_given_names: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
     """Score surname, first-name, and initials evidence for a pair.
 
     :param left: Name forms for the first author.
     :param right: Name forms for the second author.
     :param context: Optional first-name frequency context.
+    :param structured_given_names: Original normalized given names for the pair, if available.
     :return: Ordered name-based score components.
     """
     components: list[ScoreComponent] = []
@@ -176,7 +182,13 @@ def score_name_evidence(
     components.extend(score_surname_evidence(left, right))
     components.extend(score_gender_evidence(left, right, transposed_pair=transposed_pair))
     components.extend(
-        score_given_name_evidence(left, right, context=context, transposed_pair=transposed_pair)
+        score_given_name_evidence(
+            left,
+            right,
+            context=context,
+            transposed_pair=transposed_pair,
+            structured_given_names=structured_given_names,
+        )
     )
     components.extend(score_initial_evidence(left, right, transposed_pair=transposed_pair))
     return components
@@ -359,12 +371,36 @@ def _shortened_surname_pair(
     )
 
 
+def _has_one_sided_additional_initial(
+    structured_given_names: tuple[str, str] | None, shared_name: str
+) -> bool:
+    """Check whether exactly one structured form adds an initial to the shared name.
+
+    :param structured_given_names: Original normalized given names for the pair, if available.
+    :param shared_name: Token selected by the existing shared first-name rule.
+    :return: Whether one form is the shared given name and the other adds one initial.
+    """
+    if structured_given_names is None:
+        return False
+    shorter, longer = sorted((name.split() for name in structured_given_names), key=len)
+    return (
+        len(shorter) == 1
+        and len(longer) == 2
+        and shorter[0] == longer[0]
+        and len(shorter[0]) > 1
+        and len(longer[1]) == 1
+        and longer[1].isalpha()
+        and canonical_first_name(shorter[0]) == canonical_first_name(shared_name)
+    )
+
+
 def score_given_name_evidence(
     left: AuthorNames,
     right: AuthorNames,
     *,
     context: ScoringContext | None = None,
     transposed_pair: tuple[str, str] | None = None,
+    structured_given_names: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
     """Score shared, conflicting, or initial-only given-name evidence.
 
@@ -372,6 +408,7 @@ def score_given_name_evidence(
     :param right: Name forms for the second author.
     :param context: Optional first-name frequency context.
     :param transposed_pair: Detected swapped surname/given-name pair, if any.
+    :param structured_given_names: Original normalized given names for the pair, if available.
     :return: Given-name score components.
     """
     if not left.given_names or not right.given_names:
@@ -385,10 +422,13 @@ def score_given_name_evidence(
     if shared_first_names:
         shared_name = shared_first_names[0]
         is_general = is_general_first_name(shared_name, context)
+        weight = _GENERAL_FIRST_NAME_WEIGHT if is_general else _NONGENERAL_FIRST_NAME_WEIGHT
+        if is_general and _has_one_sided_additional_initial(structured_given_names, shared_name):
+            weight = _GENERAL_FIRST_NAME_WITH_ONE_EXTRA_INITIAL_WEIGHT
         components.append(
             ScoreComponent(
                 "shared_first_name_general" if is_general else "shared_first_name_nongeneral",
-                3.0 if is_general else 6.0,
+                weight,
                 f"shared first-name evidence: {shared_name}",
             )
         )

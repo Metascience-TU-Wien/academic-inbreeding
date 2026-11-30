@@ -150,7 +150,7 @@ The currently established artifact dependencies are:
 
 - `name_disambiguation` consumes
   `name_matching.outputs.resolved_researchers` and the external article-author
-  and citation-edge datasets. It reads original structured surnames and
+  and citation-edge datasets. It reads original structured names and
   candidate ORCIDs from `[data].candidate_authors_file` for pair scoring.
   The same CSV supplies explicitly recorded Scopus history and active-profile
   metadata when replacing a historical candidate. Publication evidence is

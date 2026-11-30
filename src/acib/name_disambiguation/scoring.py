@@ -147,8 +147,22 @@ def score_pair(
 
     left_names = build_author_names(left)
     right_names = build_author_names(right)
+    left_primary = context.structured_profile_names.get(left.author_id) if context else None
+    right_primary = context.structured_profile_names.get(right.author_id) if context else None
+    structured_given_names = (
+        (left_primary.given_name, right_primary.given_name)
+        if left_primary is not None and right_primary is not None
+        else None
+    )
 
-    components.extend(score_name_evidence(left_names, right_names, context=context))
+    components.extend(
+        score_name_evidence(
+            left_names,
+            right_names,
+            context=context,
+            structured_given_names=structured_given_names,
+        )
+    )
     components.extend(score_shortened_primary_surname(left, right, context=context))
     components.extend(score_email_evidence(left, right))
     components.extend(score_author_linked_address(left, right, context=context))
@@ -178,22 +192,18 @@ def score_pair(
     raw_score = round(sum(component.weight for component in components), 3)
     confidence = round(sigmoid(raw_score / 4.0), 3)
     classification_components = components
-    if context is not None and any(
-        component.label == TRANSPOSED_NAME_FIELDS_LABEL for component in components
+    if (
+        left_primary
+        and left_primary.surname
+        and left_primary.given_name
+        and left_primary == right_primary
+        and any(component.label == TRANSPOSED_NAME_FIELDS_LABEL for component in components)
     ):
-        left_primary = context.structured_profile_names.get(left.author_id)
-        right_primary = context.structured_profile_names.get(right.author_id)
-        if (
-            left_primary
-            and left_primary.surname
-            and left_primary.given_name
-            and left_primary == right_primary
-        ):
-            # Retain the diagnostic and its scoring effects, but do not let
-            # a secondary name variant override matching structured primary names.
-            classification_components = [
-                c for c in components if c.label != TRANSPOSED_NAME_FIELDS_LABEL
-            ]
+        # Retain the diagnostic and its scoring effects, but do not let
+        # a secondary name variant override matching structured primary names.
+        classification_components = [
+            c for c in components if c.label != TRANSPOSED_NAME_FIELDS_LABEL
+        ]
     label = classify_pair(
         classification_components,
         raw_score,
