@@ -16,6 +16,10 @@ from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
 )
+from acib.name_disambiguation.constants import (
+    DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
+)
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
 from acib.regression.config import (
     LoadedRegressionInputs,
@@ -239,6 +243,12 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
         ),
         possible_author_score_threshold=_nonnegative_number(
             section, "possible_author_score_threshold", 3.0
+        ),
+        weighted_asjc_min_publications=_positive_integer(
+            section, "weighted_asjc_min_publications", DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
+        ),
+        weighted_asjc_merge_threshold=_nonnegative_number(
+            section, "weighted_asjc_merge_threshold", DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
         ),
         max_workers=_positive_integer(section, "max_workers", 1),
         candidate_authors_file=matching.candidate_authors_file,

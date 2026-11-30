@@ -5,10 +5,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 
 from acib.name_disambiguation.constants import (
     CLUSTERS_FILENAME,
+    DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     FINAL_AUTHOR_SELECTION_FILENAME,
     FINAL_AUTHOR_SELECTION_SCORES_FILENAME,
     PAIR_DECISIONS_FILENAME,
@@ -79,6 +82,8 @@ class NameDisambiguationConfig:
     :param enable_reporting: Whether to print reports to standard output.
     :param same_author_score_threshold: Minimum same-author pair score.
     :param possible_author_score_threshold: Minimum possible-match pair score.
+    :param weighted_asjc_min_publications: Minimum distinct publications required per profile.
+    :param weighted_asjc_merge_threshold: Minimum same-author score for eligible pairs.
     :param max_workers: Maximum batch worker processes.
     :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
@@ -96,9 +101,11 @@ class NameDisambiguationConfig:
     candidate_authors_file: Path | None = None
     author_affiliations_file_path: Path | None = None
     candidate_authors_encoding: str = "utf-8-sig"
+    weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
+    weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
 
     def __post_init__(self) -> None:
-        """Enforce the original scoring and worker constraints.
+        """Enforce scoring and worker constraints.
 
         :raises ValueError: If thresholds or worker count are invalid.
         """
@@ -110,6 +117,21 @@ class NameDisambiguationConfig:
             raise ValueError(
                 "possible_author_score_threshold must be less than or equal to "
                 "same_author_score_threshold"
+            )
+        if (
+            not isinstance(self.weighted_asjc_min_publications, int)
+            or isinstance(self.weighted_asjc_min_publications, bool)
+            or self.weighted_asjc_min_publications < 1
+        ):
+            raise ValueError("weighted_asjc_min_publications must be a positive integer")
+        if (
+            isinstance(self.weighted_asjc_merge_threshold, bool)
+            or not isfinite(self.weighted_asjc_merge_threshold)
+            or self.weighted_asjc_merge_threshold < self.possible_author_score_threshold
+        ):
+            raise ValueError(
+                "weighted_asjc_merge_threshold must be finite and at least "
+                "possible_author_score_threshold"
             )
         if (
             not isinstance(self.max_workers, int)

@@ -35,9 +35,11 @@ from acib.name_disambiguation.constants import (
     CANONICAL_GIVEN_NAME,
     CITED_EID,
     CITING_EID,
+    DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
 )
 
-from .asjc import asjc_entry, level_two_asjc_code
+from .asjc import asjc_entry, is_level_two_asjc_code, level_two_asjc_code
 from .models import AuthorRecord, StructuredProfileName
 from .parsing import author_from_row, parse_subject_areas
 from .scoring_common import (
@@ -64,6 +66,7 @@ class PublicationEvidenceIndex:
     :param author_article_subject_codes: Subject parent codes keyed by author ID.
     :param author_article_subject_labels: Parent descriptions keyed by author ID.
     :param author_article_raw_subject_codes: Original subject codes keyed by author ID.
+    :param author_specific_asjc_shares: Fractional specific publication shares by author and code.
     """
 
     author_articles: dict[str, set[str]]
@@ -77,6 +80,7 @@ class PublicationEvidenceIndex:
     author_article_subject_codes: dict[str, set[int]]
     author_article_subject_labels: dict[str, dict[int, str]]
     author_article_raw_subject_codes: dict[str, set[int]]
+    author_specific_asjc_shares: dict[str, dict[int, float]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -102,6 +106,8 @@ class ScoringContext:
     :param author_addresses: Direct affiliation address pairs keyed by Scopus ID.
     :param affiliation_addresses: Normalized location pairs keyed by affiliation ID.
     :param structured_profile_names: Original normalized profile names keyed by Scopus ID.
+    :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
+    :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
@@ -109,6 +115,24 @@ class ScoringContext:
     author_addresses: dict[str, frozenset[CityCountry]] = field(default_factory=dict)
     affiliation_addresses: dict[str, CityCountry] = field(default_factory=dict)
     structured_profile_names: dict[str, StructuredProfileName] = field(default_factory=dict)
+    weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
+    weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
+
+    def uses_weighted_asjc(self, left_id: str, right_id: str) -> bool:
+        """Check whether both profiles meet the distinct publication minimum.
+
+        :param left_id: First Scopus author ID.
+        :param right_id: Second Scopus author ID.
+        :return: Whether to apply weighted specific ASJC and its merge threshold.
+        """
+        if self.publication_index is None:
+            return False
+        articles = self.publication_index.author_articles
+        return all(
+            author_id in articles
+            and len(articles[author_id]) >= self.weighted_asjc_min_publications
+            for author_id in (left_id, right_id)
+        )
 
 
 def build_scoring_context(
@@ -120,6 +144,8 @@ def build_scoring_context(
     author_addresses: dict[str, frozenset[CityCountry]] | None = None,
     affiliation_addresses: dict[str, CityCountry] | None = None,
     structured_profile_names: dict[str, StructuredProfileName] | None = None,
+    weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
+    weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
 ) -> ScoringContext:
     """Assemble reusable scoring indices from author and article corpora.
 
@@ -130,6 +156,8 @@ def build_scoring_context(
     :param author_addresses: Optional normalized direct affiliation address index.
     :param affiliation_addresses: Optional normalized affiliation location lookup.
     :param structured_profile_names: Optional original normalized profile names by Scopus ID.
+    :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
+    :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :return: Context shared by pair and cluster scoring.
     """
     if isinstance(authors, pd.DataFrame) and article_author_df is None:
@@ -149,6 +177,8 @@ def build_scoring_context(
         author_addresses=author_addresses if author_addresses is not None else {},
         affiliation_addresses=affiliation_addresses if affiliation_addresses is not None else {},
         structured_profile_names=structured_profile_names or {},
+        weighted_asjc_min_publications=weighted_asjc_min_publications,
+        weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
     )
 
 
@@ -256,6 +286,7 @@ def build_publication_evidence_index(
     author_article_subject_codes: dict[str, set[int]] = defaultdict(set)
     author_article_subject_labels: dict[str, dict[int, str]] = defaultdict(dict)
     author_article_raw_subject_codes: dict[str, set[int]] = defaultdict(set)
+    specific_codes_by_author_eid: dict[str, dict[str, set[int]]] = defaultdict(dict)
 
     author_id_column = next(
         (
@@ -337,6 +368,23 @@ def build_publication_evidence_index(
         if not target_author_ids:
             continue
 
+        if source_eid:
+            if len(article_rows) == 1:
+                _index_specific_codes(
+                    specific_codes_by_author_eid, target_author_ids, source_eid, raw_subject_codes
+                )
+            elif SUBJECT_AREA_COLUMN in article_rows:
+                # A duplicate row may list a different author subset or different codes.
+                for row_author_ids, subjects in zip(
+                    article_rows[author_id_column], article_rows[SUBJECT_AREA_COLUMN], strict=True
+                ):
+                    _index_specific_codes(
+                        specific_codes_by_author_eid,
+                        parse_identifier_collection(row_author_ids) & target_author_ids,
+                        source_eid,
+                        article_subject_area_codes(subjects),
+                    )
+
         for author_id in target_author_ids:
             if source_eid:
                 author_articles[author_id].add(source_eid)
@@ -381,7 +429,40 @@ def build_publication_evidence_index(
         author_article_subject_codes=dict(author_article_subject_codes),
         author_article_subject_labels=dict(author_article_subject_labels),
         author_article_raw_subject_codes=dict(author_article_raw_subject_codes),
+        author_specific_asjc_shares={
+            author_id: _fractional_specific_shares(codes, len(author_articles[author_id]))
+            for author_id, codes in specific_codes_by_author_eid.items()
+        },
     )
+
+
+def _index_specific_codes(
+    index: dict[str, dict[str, set[int]]],
+    author_ids: set[str],
+    eid: str,
+    codes: set[int],
+) -> None:
+    specific = {code for code in codes if asjc_entry(code) and not is_level_two_asjc_code(code)}
+    if specific:
+        for author_id in author_ids:
+            index[author_id].setdefault(eid, set()).update(specific)
+
+
+def _fractional_specific_shares(
+    codes_by_eid: dict[str, set[int]], publication_count: int
+) -> dict[int, float]:
+    """Weight each classified EID once, keeping unclassified EIDs in the denominator.
+
+    :param codes_by_eid: Deduplicated, nonempty specific code sets by EID.
+    :param publication_count: Distinct EID count, including unclassified EIDs.
+    :return: Specific-code shares of the entire publication portfolio.
+    """
+    counts: dict[int, float] = defaultdict(float)
+    for codes in codes_by_eid.values():
+        fraction = 1 / len(codes)
+        for code in codes:
+            counts[code] += fraction
+    return {code: weight / publication_count for code, weight in counts.items()}
 
 
 def filter_article_rows_to_candidate_authors(

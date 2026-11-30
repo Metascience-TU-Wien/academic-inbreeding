@@ -2941,3 +2941,114 @@ explicit overwrite option is supplied. See `docs/ARCHITECTURE.md` and
   but switched from given-name-based to combined ASJC selection.
   `89831` remained manual: the two Vienna clusters tied on affiliation
   and both new specific codes. No production artifacts were replaced.
+
+### Publication-weighted ASJC for pairs with sufficient publication history
+
+- Approved: when both Scopus profiles have at least
+  `name_disambiguation.weighted_asjc_min_publications` distinct local
+  publications (initial default **15**, inclusive; now **8**, see below), use only recognized specific
+  publication ASJC codes for the pair. Union repeated code observations per
+  author and EID, contribute `1/k` to each of an EID's `k` distinct specific
+  codes, and normalize by all distinct EIDs, including EIDs without such codes.
+  The ASJC component is three times the histogram intersection; there is no
+  parent or profile-level fallback for eligible pairs, even at zero overlap.
+- Eligible pairs use `name_disambiguation.weighted_asjc_merge_threshold`
+  (default **8.0**). Other pairs use the existing binary ASJC and
+  `same_author_score_threshold`. `possible_author_score_threshold`, conflict
+  handling, cluster construction, and final selection are unchanged.
+  Pair evidence retains the same component label and output schema.
+- The stage reuses its existing article-author input and publication index.
+  No path declarations, artifact ownership, dependencies, explicit execution,
+  missing-artifact producer behavior, or input/artifact validation changes.
+  Path resolution does not imply existence or validity, and no freshness
+  detection is implemented. Regression shares use a different denominator
+  and hierarchy and are not a drop-in reuse point.
+- The pre-implementation diagnostic covered 9,220 saved pairs: 491 eligible,
+  63 same-to-possible and 15 possible-to-distinct label changes. It is the
+  verification reference.
+
+#### Phase 4 verification
+
+- Synthetic coverage includes TOML defaults, overrides, and invalid values;
+  the inclusive gate; repeated EIDs and code ownership; fractional weights;
+  missing and parent-only evidence; exclusion of profile codes; the merge
+  boundary; and precedence for ORCID conflicts. Workflow tests exercise
+  configuration propagation with both serial and process-pool execution.
+  Existing integration tests cover explicit invocation, path resolution,
+  artifact contracts, and missing versus existing matcher artifacts.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **134 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **46
+  passed**, four warnings. `uv run --no-sync pytest -q`: **823 passed**,
+  14 warnings (including two fork warnings from the new worker test).
+  Ruff, `git diff --check`, and the configured pre-commit hooks, including
+  mypy, passed.
+- A full CLI run with `PYTHONHASHSEED=2` used the configured research inputs
+  and wrote to a temporary output directory. All 9,220 pair labels and
+  rounded scores, all ASJC weights within `1e-12`, all non-ASJC components,
+  and all 32,379 cluster partitions matched the diagnostic. The 38 changed
+  cluster partitions and all 31 predicted selected-ID changes reproduced.
+  The CLI showed two additional final-selection differences even though
+  those pairs and clusters were identical and ineligible for weighted ASJC.
+  A controlled re-run of the unchanged selector with identical inputs
+  reproduced both differences by changing only `PYTHONHASHSEED` from 11 to
+  2: gender inference takes the first recognized token from an unordered
+  set. This pre-existing reproducibility issue was not changed. The CLI
+  yielded 33 selected-ID changes versus the saved baseline and 251 manual
+  cases, as many manual cases as the diagnostic.
+- The 21 newly indirect pair instances cover 13 unique Scopus endpoint pairs.
+  Independent focal-publication evidence supports different identities
+  across all 13, sometimes alongside legitimate same-person publications
+  under mixed profiles. None of the pairs became newly co-clustered. Seven
+  recorded shortest paths include a legacy short-profile edge; 14 survive
+  entirely through edges subject to threshold 8. Mixed-profile evidence and
+  non-ASJC anchors can sustain a bridge even under the higher threshold.
+  No new clustering or selection rule was introduced.
+
+#### Research-run publication minimum: 8
+
+`config/pipeline_dis.toml` now sets `weighted_asjc_min_publications = 8`
+and retains `weighted_asjc_merge_threshold = 8.0`. The threshold applies
+only when **both** profiles have at least eight distinct local EIDs. The
+code default is also 8; configurations that omit the setting, including
+the synthetic configuration, inherit it. Explicit overrides remain
+supported. Weighted specific-code scoring, the
+all-publications denominator, fallback scoring, merge constraints, and
+the final selector are unchanged.
+
+The sensitivity replay compared actual cluster memberships, not just
+direct pair decisions. It held the non-ASJC evidence fixed for all 9,220
+candidate pairs. The first block below compares each cutoff to 15; the
+second uses 10 as its reference. Counts of weighted pairs are absolute.
+
+| Minimum publications | Weighted pairs | Cluster comparison reference | Staff records with changed clusters |
+| ---: | ---: | ---: | ---: |
+| 15 | 491 | 15 | 0 |
+| 14 | 523 | 15 | 1 |
+| 13 | 568 | 15 | 3 |
+| 12 | 604 | 15 | 5 |
+| 11 | 644 | 15 | 8 |
+| 10 | 698 | 15 | 12 |
+| 9 | 750 | 10 | 3 |
+| 8 | 829 | 10 | 9 |
+| 7 | 929 | 10 | 14 |
+| 6 | 1,057 | 10 | 18 |
+| 5 | 1,260 | 10 | 40 |
+
+- Compared with 10, a cutoff of 8 splits nine previously co-clustered
+  staff–profile pairs and newly co-clusters two. Independent focal-publication
+  evidence supports four different-person splits (Herrera, Schuß, Trautner,
+  and the remaining Martin Müller namesake pair) and both new same-person
+  pair relationships in José L. Toca-Herrera's cluster. Five splits are
+  unresolved; none was verified as an incorrect same-person split.
+- At 7 the additional five splits compared with 8 remained unresolved.
+  At 6 one additional split compared with 7 was independently supported
+  and five remained unresolved. At 5, at least two verified same-person
+  pairs were incorrectly separated: Bernhard Wieser (four exact DOI matches
+  under each ID in [ORCID](https://orcid.org/0000-0002-8594-1509)) and
+  Johann Stötter (works from both IDs claimed in
+  [ORCID](https://orcid.org/0000-0002-7750-988X)). Mixed profiles and
+  unresolved pairs were not counted as confirmed gains or losses.
+- We chose 8 for the additional identity-supported clustering gains
+  over 10, without the verified fragmentation at 5. This is not a
+  population-wide accuracy estimate or a claim that all splits at 8 are
+  correct. Final-selection outcomes did not inform the cutoff choice.

@@ -59,6 +59,7 @@ from .scoring_evidence import (
     score_publication_range_consistency,
     score_shared_coauthors,
     score_subject_areas,
+    score_weighted_specific_subject_areas,
 )
 from .scoring_name import (
     AuthorNames,
@@ -156,7 +157,19 @@ def score_pair(
     components.extend(score_shared_coauthors(left, right, context=context))
     components.extend(score_grant_numbers(left, right, context=context))
     components.extend(score_publication_address(left, right, context=context))
-    components.extend(score_subject_areas(left, right, context=context))
+    if (
+        context is not None
+        and context.publication_index is not None
+        and context.uses_weighted_asjc(left.author_id, right.author_id)
+    ):
+        components.extend(
+            score_weighted_specific_subject_areas(
+                left.author_id, right.author_id, context.publication_index
+            )
+        )
+        same_author_score_threshold = context.weighted_asjc_merge_threshold
+    else:
+        components.extend(score_subject_areas(left, right, context=context))
     components.extend(score_journal_overlap(left, right, context=context))
 
     if context and context.publication_index is not None:

@@ -40,6 +40,8 @@ from acib.name_disambiguation.constants import (
     CLUSTER_SUBJECT_COUNT,
     CURRENT_AFFILIATION_OVERLAP_COUNT,
     CURRENT_AFFILIATION_OVERLAP_IDS,
+    DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     DISAMBIGUATED_CLUSTER_ID,
     EXACT_INFERRED_COVERAGE,
     EXACT_OVERLAP_CODES,
@@ -137,6 +139,8 @@ def disambiguate_batches(
     name_frequency_df: pd.DataFrame | None = None,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
+    weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
+    weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     max_workers: int = 1,
 ) -> list[BatchDisambiguationResult]:
     """Run pair scoring, clustering, and selection for each researcher batch.
@@ -150,6 +154,8 @@ def disambiguate_batches(
     :param name_frequency_df: Optional broad author corpus.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
+    :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
+    :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param max_workers: Maximum parallel worker processes.
     :return: One result per researcher batch.
     :raises ValueError: If no author candidates are supplied.
@@ -174,6 +180,8 @@ def disambiguate_batches(
         structured_profile_names=structured_profile_names,
         affiliation_addresses=affiliation_addresses,
         name_frequency_df=name_frequency_df,
+        weighted_asjc_min_publications=weighted_asjc_min_publications,
+        weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
     )
     _logger.info("Built disambiguation scoring context")
 

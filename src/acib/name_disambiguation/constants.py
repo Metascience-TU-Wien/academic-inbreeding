@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from acib.constants import ARTICLE_AFFILIATION_ID, AUTHOR_ID, EID, SUBJECT_AREAS
 
+DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS = 8
+DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD = 8.0
+
 PAIR_DECISIONS_FILENAME = "pair_decisions.csv"
 CLUSTERS_FILENAME = "clusters.csv"
 FINAL_AUTHOR_SELECTION_FILENAME = "final_author_selection.csv"

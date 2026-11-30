@@ -354,6 +354,69 @@ def test_workflow_scores_candidate_orcids_without_using_staff_orcids(
     assert matching_path.read_bytes() == original_matches
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+def test_workflow_propagates_weighted_asjc_configuration(tmp_path: Path, workers: int) -> None:
+    """Apply the configured publication gate and merge threshold in each worker."""
+    matched = pd.DataFrame(
+        [
+            {
+                RESEARCHER_ID: staff_id,
+                AUTHOR_ID: author_id,
+                "priority": 1,
+                "eid": f"P{author_id}-0",
+                "researcher_name": "Varnelis, Aelira",
+                "author_name": "Varnelis, Aelira",
+                "name": "Varnelis, Aelira",
+                "surname": "Varnelis",
+                "given_name": "Aelira",
+                "indexed_name": "Varnelis A",
+                "initials": "A",
+                "publication_range": "{2020,2024}",
+                "name_variants": "[]",
+                "subject_areas": '[{"code": 3312}]',
+                "affiliation_ids_current": "[990000099]",
+            }
+            for staff_id, authors in [(901, (990000011, 990000012)), (902, (990000013, 990000014))]
+            for author_id in authors
+        ]
+    )
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": f"P{author_id}-{i}",
+                "author_ids": str(author_id),
+                "subject_areas": '[{"code": 1202}]' if i == 0 else "[]",
+            }
+            for author_id in matched[AUTHOR_ID]
+            for i in range(2)
+        ]
+    )
+    inputs = prepare_name_disambiguation_inputs(
+        matched, articles, pd.DataFrame(columns=["citing_eid", "cited_eid"])
+    )
+    config = NameDisambiguationConfig(
+        matching_output=tmp_path / "matching.csv",
+        article_author_file_path=tmp_path / "articles.csv",
+        article_reference_file_path=tmp_path / "references.csv",
+        outputs=NameDisambiguationOutputs(directory=tmp_path / "outputs"),
+        max_workers=workers,
+        weighted_asjc_min_publications=2,
+        weighted_asjc_merge_threshold=20.0,
+    )
+
+    result = compute_name_disambiguation(inputs, config)
+
+    assert result.pair_decisions[DECISION_LABEL].tolist() == ["possible_same_author"] * 2
+    assert result.clusters.groupby(RESEARCHER_ID)[DISAMBIGUATED_CLUSTER_ID].nunique().tolist() == [
+        2,
+        2,
+    ]
+    for components in result.pair_decisions["components"]:
+        assert [c["weight"] for c in components if c["label"] == SUBJECT_AREA_OVERLAP_LABEL] == [
+            1.5
+        ]
+
+
 def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path) -> None:
     """Compute from supplied frames without requiring generated input artifacts.
 

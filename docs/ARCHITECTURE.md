@@ -206,6 +206,8 @@ directory = "data/slurm/output/name_matching"
 max_workers = 3
 same_author_score_threshold = 6.0
 possible_author_score_threshold = 3.0
+weighted_asjc_min_publications = 8
+weighted_asjc_merge_threshold = 8.0
 
 [name_disambiguation.outputs]
 directory = "data/slurm/output/name_disambiguation"

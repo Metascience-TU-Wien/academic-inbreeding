@@ -93,6 +93,8 @@ def compute_name_disambiguation(
         structured_profile_names=inputs.structured_profile_names,
         same_author_score_threshold=config.same_author_score_threshold,
         possible_author_score_threshold=config.possible_author_score_threshold,
+        weighted_asjc_min_publications=config.weighted_asjc_min_publications,
+        weighted_asjc_merge_threshold=config.weighted_asjc_merge_threshold,
         max_workers=config.max_workers,
     )
     return collect_name_disambiguation_result(batch_results)

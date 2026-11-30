@@ -334,6 +334,34 @@ def score_publication_address(
     ]
 
 
+def score_weighted_specific_subject_areas(
+    left_id: str,
+    right_id: str,
+    index: PublicationEvidenceIndex,
+) -> list[ScoreComponent]:
+    """Score the histogram intersection of specific publication ASJC shares.
+
+    :param left_id: First Scopus author ID.
+    :param right_id: Second Scopus author ID.
+    :param index: Publication evidence with fractional specific-code shares.
+    :return: A weighted ASJC component, or none for zero overlap.
+    """
+    left = index.author_specific_asjc_shares.get(left_id, {})
+    right = index.author_specific_asjc_shares.get(right_id, {})
+    shared = left.keys() & right.keys()
+    if not shared:
+        return []
+    overlap = min(1.0, math.fsum(min(left[code], right[code]) for code in shared))
+    return [
+        ScoreComponent(
+            SUBJECT_AREA_OVERLAP_LABEL,
+            _EXACT_SUBJECT_AREA_WEIGHT * overlap,
+            f"weighted specific publication ASJC overlap ({overlap:.2%}); "
+            f"shared codes: {describe_codes(shared)}",
+        )
+    ]
+
+
 def score_subject_areas(
     left: AuthorRecord,
     right: AuthorRecord,
