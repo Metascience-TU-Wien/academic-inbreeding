@@ -3140,6 +3140,40 @@ second uses 10 as its reference. Counts of weighted pairs are absolute.
   passed**, four warnings. `uv run --no-sync pytest -q`: **833 passed**,
   14 warnings. Ruff and pre-commit including mypy passed.
 
+### Minimum classified publication evidence in final selection
+
+- Approved: require at least three distinct local publications with valid
+  specific ASJC codes in the winning cluster of the combined
+  current-affiliation and publication field-share rule. Any valid specific
+  code qualifies for the count; parent-only, unknown, and unclassified
+  publications do not count. An EID shared by cluster members counts once.
+  The count reuses the per-author EIDs behind the existing fractional
+  publication distributions, including their duplicate-row handling.
+- Rank clusters using the existing field-share calculation before checking
+  the winner's evidence. If the winner falls short, skip that rule entirely
+  and use the existing fallback criteria. Do not promote the runner-up.
+  The share denominator, pair scoring and its publication minimum,
+  clustering, organization mappings, and artifact contracts are unchanged.
+  No new configuration or artifact dependencies are introduced.
+- The exploratory replay found that minima of 3, 5, and 8 changed the same
+  12 selected ID sets and produced no new manual cases. Three skipped
+  the combined rule in 26 cases, versus 36 and 45 at the higher minima.
+  Independent evidence supported several returns to larger profiles,
+  but not all affected profile identities could be confirmed.
+- Phase 4: the implementation reproduced the archived minimum-three
+  replay with fixed clusters. All 244 potentially eligible researcher
+  records matched the expected selections and reasons. The 17 changes
+  comprised 12 changes to selected ID sets and five status-only changes.
+  No case moved to manual review. Production outputs were not overwritten.
+- Synthetic tests cover the three-publication boundary, shared and repeated
+  EIDs, valid codes outside the target field, exclusion of parent-only,
+  unknown, or missing codes, and fallback without promoting the runner-up.
+  Existing integration and pipeline tests cover artifact and dependency
+  behavior. `uv run --no-sync pytest -q tests/name_disambiguation/`:
+  **174 passed**; `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`:
+  **46 passed**, four warnings; `uv run --no-sync pytest -q`: **863 passed**,
+  14 warnings.
+
 ### Transposition safeguard with identical structured primary names
 
 - Approved: do not let `transposed_name_fields` block a merge when both
@@ -3161,8 +3195,51 @@ second uses 10 as its reference. Counts of weighted pairs are absolute.
   incomplete, differing, or reversed structured names and for conflicting
   ORCIDs. The existing integration and pipeline suites cover artifact
   contracts, path resolution, and explicit stage and producer execution.
-  The full CLI replay comparison is pending.
+  The temporary CLI replay confirmed identical scores, confidence, and
+  reported evidence for all 9,220 pairs. It reproduced all 24 expected pair
+  label changes and 16 cluster partition changes, with 17 fewer clusters.
+  Final status or selected IDs changed for 14 researchers. No production
+  outputs were overwritten.
 - `uv run --no-sync pytest -q tests/name_disambiguation/`: **150 passed**.
   `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **46
   passed**, four warnings. `uv run --no-sync pytest -q`: **839 passed**,
+  14 warnings. Ruff and pre-commit including mypy passed.
+
+### Targeted staff organization ASJC refinements
+
+- Approved: use the published Elsevier ASJC taxonomy to add specific
+  evidence for exact normalized labels for pediatrics, neurology,
+  anesthesiology and intensive care, dermatology, pathology, psychiatry,
+  Slavic and Romance studies, and pharmaceutical sciences. Existing
+  broad evidence is retained where applicable. Radiology is deferred:
+  adding `2741` alone is already known to favor a one-paper fragment
+  over its supported main profile in the current selector.
+- Restrict English `law` and banking terms to whole words, preserving
+  explicit banking forms and the separate German law rules. This prevents
+  false matches in labels such as `Slawistik`, `Lawinen`, `Biobank`, and
+  `Datenbanken`. Replace generic business management evidence for specific
+  water management, library, and administrative labels without removing
+  business evidence contributed by a separate organization on the same row.
+- The existing shared mapper and explicit-code precedence remain in use.
+  No scoring, final selection, clustering, dependency, configuration,
+  or artifact contract changes. These are targeted corrections, not a
+  claim that all inferred codes are correct.
+- Phase 4 fixtures cover false positives, legitimate law and banking
+  labels, specific subject codes, retention of a separate business label,
+  and selection with a specific pediatrics code. They also verify the
+  workflow's nested JSON organization cells, which are parsed before
+  comparing complete labels.
+- The read-only comparison changed 174 of 9,278 distinct organization
+  values, covering 3,291 staff records. Records with any specific code
+  increased from 12,922 to 15,266. With the existing production clusters
+  held fixed, 1,599 of 32,379 researchers received different codes, and
+  the prior mapper reproduced all stored reference assignments in that
+  subset. Selected ID sets changed for 19 researchers (seven previously
+  manual and 12 previously assigned); 68 others changed status without
+  changing IDs. The supported dermatologist profile was selected for a
+  previously manual case. These deltas are not a validation of all 19
+  identities. Production outputs were not overwritten.
+- `uv run --no-sync pytest -q tests/name_disambiguation/`: **170 passed**.
+  `uv run --no-sync pytest -q tests/integration/ tests/pipeline/`: **46
+  passed**, four warnings. `uv run --no-sync pytest -q`: **859 passed**,
   14 warnings. Ruff and pre-commit including mypy passed.

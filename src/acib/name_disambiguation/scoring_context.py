@@ -67,6 +67,7 @@ class PublicationEvidenceIndex:
     :param author_article_subject_labels: Parent descriptions keyed by author ID.
     :param author_article_raw_subject_codes: Original subject codes keyed by author ID.
     :param author_specific_asjc_shares: Fractional specific publication shares by author and code.
+    :param author_specific_asjc_eids: Publication IDs with valid specific codes by author.
     """
 
     author_articles: dict[str, set[str]]
@@ -81,6 +82,7 @@ class PublicationEvidenceIndex:
     author_article_subject_labels: dict[str, dict[int, str]]
     author_article_raw_subject_codes: dict[str, set[int]]
     author_specific_asjc_shares: dict[str, dict[int, float]] = field(default_factory=dict)
+    author_specific_asjc_eids: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -432,6 +434,10 @@ def build_publication_evidence_index(
         author_specific_asjc_shares={
             author_id: _fractional_specific_shares(codes, len(author_articles[author_id]))
             for author_id, codes in specific_codes_by_author_eid.items()
+        },
+        author_specific_asjc_eids={
+            author_id: set(codes_by_eid)
+            for author_id, codes_by_eid in specific_codes_by_author_eid.items()
         },
     )
 

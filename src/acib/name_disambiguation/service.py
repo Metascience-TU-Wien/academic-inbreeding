@@ -93,11 +93,12 @@ from .models import (
 )
 from .scoring import score_all_pairs
 from .scoring_common import normalize_person_name, parse_collection_field
-from .scoring_context import build_scoring_context
+from .scoring_context import PublicationEvidenceIndex, build_scoring_context
 from .scoring_evidence import normalize_current_affiliation_id
 
 _logger = structlog.getLogger(__name__)
 _WORKER_CONTEXT: Any = None
+_MIN_COMBINED_SELECTION_CLASSIFIED_PUBLICATIONS = 3
 _INFERRED_ASJC_PARENT_CODES_COLUMN = "inferred_asjc_parent_codes"
 _INFERRED_ASJC_PARENT_CODES_JSON_COLUMN = "inferred_asjc_parent_codes_json"
 
@@ -648,7 +649,10 @@ def _select_by_affiliation_and_publication_subjects(
     inferred_labels: list[str],
     context: Any,
 ) -> FinalAuthorSelection | None:
-    """Select a unique current-affiliation cluster with the highest specific field share.
+    """Select the affiliated cluster with a unique field-share lead and enough evidence.
+
+    Determine the winner before applying the evidence minimum. If it falls
+    short, defer to the existing selection rules rather than choosing a runner-up.
 
     :param selectable_scores: Scores restricted to gender-compatible clusters.
     :param selection_scores: Scores for all candidate clusters.
@@ -663,11 +667,11 @@ def _select_by_affiliation_and_publication_subjects(
         for code in inferred_codes
         if level_two_asjc_code(code) is not None and not is_level_two_asjc_code(code)
     }
-    index = getattr(context, "publication_index", None)
-    shares: dict[str, dict[int, float]] = getattr(index, "author_specific_asjc_shares", {})
-    if index is None or not codes or not shares:
+    index: PublicationEvidenceIndex | None = getattr(context, "publication_index", None)
+    if index is None or not codes or not index.author_specific_asjc_shares:
         return None
 
+    shares = index.author_specific_asjc_shares
     articles: dict[str, set[str]] = index.author_articles
     affiliated = selectable_scores[selectable_scores[CURRENT_AFFILIATION_OVERLAP_COUNT].gt(0)]
     ranked: list[tuple[float, pd.Series]] = []
@@ -689,6 +693,13 @@ def _select_by_affiliation_and_publication_subjects(
         return None
     share, best = ranked[0]
     if len(ranked) > 1 and math.isclose(share, ranked[1][0], rel_tol=0.0, abs_tol=1e-12):
+        return None
+    classified_eids: set[str] = set()
+    for author_id in best[AUTHOR_IDS]:
+        classified_eids.update(index.author_specific_asjc_eids.get(author_id, ()))
+        if len(classified_eids) >= _MIN_COMBINED_SELECTION_CLASSIFIED_PUBLICATIONS:
+            break
+    else:
         return None
 
     return FinalAuthorSelection(

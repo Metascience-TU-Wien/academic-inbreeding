@@ -42,9 +42,45 @@ ASJC_PARENT_LABELS = {
 
 @dataclass(frozen=True, slots=True)
 class OrganizationRule:
+    """Associate organization keywords with ASJC codes.
+
+    :param keywords: Label fragments or, for whole-word rules, individual words.
+    :param codes: ASJC codes contributed by this rule.
+    :param require_all: Require every keyword to match instead of any one.
+    :param whole_words: Match individual normalized words without fuzzy matching.
+    """
+
     keywords: tuple[str, ...]
     codes: tuple[int, ...]
     require_all: bool = False
+    whole_words: bool = False
+
+
+_SPECIFIC_ORGANIZATION_CODES: dict[str, tuple[int, ...]] = {
+    "universitatsklinik fur kinder und jugendheilkunde": (2735,),
+    "universitatsklinik fur neurologie": (2728,),
+    "universitatsklinik fur anasthesie allgemeine intensivmedizin und schmerztherapie": (
+        2703,
+        2706,
+    ),
+    "universitatsklinik fur dermatologie": (2708,),
+    "klinisches institut fur pathologie": (2734,),
+    "universitatsklinik fur psychiatrie und psychotherapie": (2738,),
+    "institut fur slawistik": (1200, 1203, 1208),
+    "fb slawistik": (1200, 1203, 1208),
+    "institut fur romanistik": (1200, 1203, 1208),
+    "institut fur pharmazeutische wissenschaften": (3000, 3003),
+    "department fur pharmazeutische wissenschaften": (3000, 3003),
+}
+
+# These labels describe management of a specific domain or administrative work,
+# not strategy and management as a research subject.
+_NON_BUSINESS_MANAGEMENT_CODES: dict[str, tuple[int, ...]] = {
+    "hydrobiologie und gewassermanagement": (1104, 2300, 2312),
+    "universitatsbibliothek medien lizenz und datenmanagement": (3300, 3309),
+    "oe studienmanagement": (),
+    "veranstaltungsmanagement": (),
+}
 
 
 ORGANIZATION_RULES: tuple[OrganizationRule, ...] = (
@@ -96,12 +132,15 @@ ORGANIZATION_RULES: tuple[OrganizationRule, ...] = (
     OrganizationRule(("econometrics",), (2002,)),
     OrganizationRule(("finance",), (2000, 2003)),
     OrganizationRule(("finanz",), (2000, 2003)),
-    OrganizationRule(("bank",), (2000, 2003)),
+    OrganizationRule(
+        ("bank", "banking", "banken", "bankwesen", "bankwirtschaft", "bankmanagement"),
+        (2000, 2003),
+        whole_words=True,
+    ),
     OrganizationRule(("accounting",), (1402,)),
     OrganizationRule(("rechnungswesen",), (1402,)),
     OrganizationRule(("unternehmensrechnung",), (1402,)),
     OrganizationRule(("controlling",), (1402,)),
-    OrganizationRule(("management",), (1400, 1408)),
     OrganizationRule(("leadership",), (1400, 1407, 1408)),
     OrganizationRule(("human", "resource"), (1407,), require_all=True),
     OrganizationRule(("marketing",), (1406,)),
@@ -110,7 +149,7 @@ ORGANIZATION_RULES: tuple[OrganizationRule, ...] = (
     OrganizationRule(("entrepreneurship",), (1400,)),
     OrganizationRule(("innovation",), (1400, 1405)),
     OrganizationRule(("recht",), (3308,)),
-    OrganizationRule(("law",), (3308,)),
+    OrganizationRule(("law",), (3308,), whole_words=True),
     OrganizationRule(("steuerrecht",), (3308,)),
     OrganizationRule(("tax",), (2000, 3308)),
     OrganizationRule(("nachhaltigkeit",), (2300,)),
@@ -191,6 +230,20 @@ def map_organization_to_asjc_codes(value: Any) -> list[int]:
         if rule_matches(rule, combined):
             codes.update(rule.codes)
 
+    # Workflow inputs can wrap serialized organization cells in a list of
+    # source columns. Parse those cells before comparing complete labels.
+    exact_labels = {
+        normalize_organization_name(label)
+        for source in names
+        for label in organization_names(source)
+    }
+    for name in exact_labels:
+        codes.update(_SPECIFIC_ORGANIZATION_CODES.get(name, ()))
+        if name in _NON_BUSINESS_MANAGEMENT_CODES:
+            codes.update(_NON_BUSINESS_MANAGEMENT_CODES[name])
+        elif keyword_matches("management", name):
+            codes.update((1400, 1408))
+
     # Use ordered hierarchy context: if a row has a business faculty plus a
     # narrower institute, keep the broad business faculty evidence as well.
     if has_wirtschaft_faculty(normalized_names):
@@ -255,9 +308,17 @@ def normalize_organization_name(value: str) -> str:
 
 
 def rule_matches(rule: OrganizationRule, normalized_text: str) -> bool:
-    if rule.require_all:
-        return all(keyword_matches(keyword, normalized_text) for keyword in rule.keywords)
-    return any(keyword_matches(keyword, normalized_text) for keyword in rule.keywords)
+    """Evaluate one rule against normalized organization text.
+
+    :param rule: Organization rule to evaluate.
+    :param normalized_text: Normalized text of available organization labels.
+    :return: Whether the required keywords match.
+    """
+    combine = all if rule.require_all else any
+    if rule.whole_words:
+        words = set(normalized_text.split())
+        return combine(keyword in words for keyword in rule.keywords)
+    return combine(keyword_matches(keyword, normalized_text) for keyword in rule.keywords)
 
 
 def keyword_matches(keyword: str, normalized_text: str) -> bool:

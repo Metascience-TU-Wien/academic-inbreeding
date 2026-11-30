@@ -98,8 +98,8 @@ def test_political_science_organization_supplies_specific_codes_for_selection() 
 @pytest.mark.parametrize(
     ("left_codes", "right_codes", "right_affiliation", "expected", "status"),
     [
-        ([1314], [2737, 2737], "[60011394]", ["22"], "assigned_by_combined_asjc"),
-        ([1314], [2737, None], "[60011394]", [], "manual_selection_required"),
+        ([1314], [2737, 2737, 2737], "[60011394]", ["22"], "assigned_by_combined_asjc"),
+        ([1314] * 3, [2737] * 3 + [None], "[60011394]", [], "manual_selection_required"),
         ([1400], [2737], "[]", ["11"], "assigned_by_current_affiliation"),
         ([1300], [2700], "[60011394]", [], "manual_selection_required"),
     ],
@@ -170,7 +170,7 @@ def test_combined_selection_weights_cluster_members_by_publication_count() -> No
     portfolios: dict[str, list[int | None]] = {
         "11": [1314],
         "12": [None] * 7,
-        "22": [1314, 1314, None, None, None],
+        "22": [1314, 1314, 1401, None, None],
     }
     articles = pd.DataFrame(
         [
@@ -191,6 +191,64 @@ def test_combined_selection_weights_cluster_members_by_publication_count() -> No
     assert result.selected_author_ids == ["22"]
     assert result.status == "assigned_by_combined_asjc"
     assert "40.00%" in result.reason
+
+
+@pytest.mark.parametrize(
+    ("third_code", "expected", "status"),
+    [
+        (3203, ["11", "12"], "assigned_by_combined_asjc"),
+        (3200, ["33"], "assigned_by_researcher_given_name"),
+        (9999, ["33"], "assigned_by_researcher_given_name"),
+        (None, ["33"], "assigned_by_researcher_given_name"),
+    ],
+)
+def test_combined_selection_checks_distinct_classified_eids_after_ranking(
+    third_code: int | None, expected: list[str], status: str
+) -> None:
+    """Count shared EIDs once and use the normal fallback instead of the runner-up."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author_id,
+                given="eva" if author_id == "33" else "e",
+                codes="1314",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
+            )
+            for author_id in ("11", "12", "22", "33")
+        ]
+    )
+    cluster_members = clusters["author_id"].isin(["11", "12"])
+    clusters.loc[cluster_members, "cluster_id"] = 1
+    clusters.loc[cluster_members, "cluster_size"] = 2
+    clusters.loc[cluster_members, "disambiguated_cluster_id"] = "11"
+    records = [
+        ("shared", "11;12", 1314),
+        ("shared", "11", 1314),
+        ("second", "11", 1314),
+        ("third", "12", third_code),
+        ("runner-1", "22", 1314),
+        ("runner-2", "22", 3203),
+        ("runner-3", "22", 3203),
+        ("fallback", "33", 3203),
+    ]
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": eid,
+                "author_ids": ids,
+                "subject_areas": [] if code is None else [{"code": code}],
+            }
+            for eid, ids, code in records
+        ]
+    )
+
+    result, _ = select_final_author(
+        authors, clusters, "fictional-staff", context=build_scoring_context(articles)
+    )
+
+    assert result.selected_author_ids == expected
+    assert result.status == status
 
 
 @pytest.mark.parametrize(
@@ -236,6 +294,14 @@ def test_combined_selection_weights_cluster_members_by_publication_count() -> No
             [],
             "manual_selection_required",
         ),
+        (
+            "Universitätsklinik für Kinder- und Jugendheilkunde",
+            "",
+            (2728, 2735),
+            [2700, 2735],
+            ["22"],
+            "assigned_by_combined_asjc",
+        ),
     ],
 )
 def test_institute_supplies_specific_evidence_for_selection(
@@ -263,11 +329,12 @@ def test_institute_supplies_specific_evidence_for_selection(
     articles = pd.DataFrame(
         [
             {
-                "eid": f"fictional-{author_id}",
+                "eid": f"fictional-{author_id}-{i}",
                 "author_ids": author_id,
                 "subject_areas": [{"code": code}],
             }
             for author_id, code in zip(("11", "22"), publication_codes, strict=True)
+            for i in range(3)
         ]
     )
 
@@ -282,6 +349,45 @@ def test_institute_supplies_specific_evidence_for_selection(
     assert selection.inferred_asjc_codes == inferred_codes
     assert selection.selected_author_ids == selected_ids
     assert selection.status == status
+
+
+@pytest.mark.parametrize(
+    ("organization", "expected"),
+    [
+        ("Institut für Slawistik", "1200,1203,1208"),
+        ("Institut für Romanistik", "1200,1203,1208"),
+        ("Schnee und Lawinen", ""),
+        ("Faculty of Law", "3308"),
+        ("Institut für Steuerrecht", "3308"),
+        ("Abteilung Biobank Graz", ""),
+        ("Zeitschriften und Datenbanken", ""),
+        ("Institute of Banking", "2000,2003"),
+        ("Hydrobiologie und Gewässermanagement", "1100,1104,2300,2312"),
+        (
+            '["Hydrobiologie und Gewässermanagement", "Strategic Management"]',
+            "1100,1104,1400,1408,2300,2312",
+        ),
+        ("Universitätsbibliothek - Medien-, Lizenz- und Datenmanagement", "3300,3309"),
+        ("OE Studienmanagement", ""),
+        ("Universitätsklinik für Neurologie", "2700,2728"),
+        (
+            "Universitätsklinik für Anästhesie, Allgemeine Intensivmedizin und Schmerztherapie",
+            "2700,2703,2706",
+        ),
+        ("Universitätsklinik für Dermatologie", "2700,2708"),
+        ("Klinisches Institut für Pathologie", "2700,2734"),
+        ("Universitätsklinik für Psychiatrie und Psychotherapie", "2700,2738"),
+        ("Department für Pharmazeutische Wissenschaften", "3000,3003"),
+        ("Universitätsklinik für Radiologie und Nuklearmedizin", "2700"),
+    ],
+)
+def test_targeted_organization_asjc_codes(organization: str, expected: str) -> None:
+    """Verify targeted refinements without extending incidental keyword matches."""
+    authors, _ = selection_inputs([candidate("11", organization=organization)])
+
+    prepared = prepare_scoring_author_frame(authors)
+
+    assert prepared["inferred_asjc_codes"].tolist() == [expected]
 
 
 def test_political_science_organization_preserves_explicit_asjc_codes() -> None:
