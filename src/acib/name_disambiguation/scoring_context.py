@@ -49,6 +49,7 @@ from .scoring_common import (
     normalize_text,
     parse_identifier_collection,
 )
+from .scoring_config import DEFAULT_PAIR_SCORING_WEIGHTS, PairScoringWeights
 
 
 @dataclass(slots=True)
@@ -112,6 +113,7 @@ class ScoringContext:
     :param structured_profile_names: Original normalized profile names keyed by Scopus ID.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
+    :param scoring_weights: Numeric weights for pair evidence.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
@@ -121,6 +123,7 @@ class ScoringContext:
     structured_profile_names: dict[str, StructuredProfileName] = field(default_factory=dict)
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
+    scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
 
     def uses_weighted_asjc(self, left_id: str, right_id: str) -> bool:
         """Check whether both profiles meet the distinct publication minimum.
@@ -139,6 +142,15 @@ class ScoringContext:
         )
 
 
+def pair_scoring_weights(context: ScoringContext | None) -> PairScoringWeights:
+    """Get the configured pair weights or the original context-free defaults.
+
+    :param context: Optional scoring context.
+    :return: Pair evidence weights.
+    """
+    return context.scoring_weights if context is not None else DEFAULT_PAIR_SCORING_WEIGHTS
+
+
 def build_scoring_context(
     authors: list[AuthorRecord] | None = None,
     article_author_df: pd.DataFrame | None = None,
@@ -151,6 +163,7 @@ def build_scoring_context(
     author_aliases: dict[str, str] | None = None,
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
 ) -> ScoringContext:
     """Assemble reusable scoring indices from author and article corpora.
 
@@ -164,6 +177,7 @@ def build_scoring_context(
     :param author_aliases: Resolved historical publication-owner IDs.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
+    :param scoring_weights: Numeric weights for pair evidence.
     :return: Context shared by pair and cluster scoring.
     """
     if isinstance(authors, pd.DataFrame) and article_author_df is None:
@@ -186,6 +200,7 @@ def build_scoring_context(
         structured_profile_names=structured_profile_names or {},
         weighted_asjc_min_publications=weighted_asjc_min_publications,
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
+        scoring_weights=scoring_weights,
     )
 
 

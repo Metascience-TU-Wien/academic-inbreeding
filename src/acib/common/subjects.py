@@ -71,7 +71,38 @@ _SPECIFIC_ORGANIZATION_CODES: dict[str, tuple[int, ...]] = {
     "institut fur romanistik": (1200, 1203, 1208),
     "institut fur pharmazeutische wissenschaften": (3000, 3003),
     "department fur pharmazeutische wissenschaften": (3000, 3003),
+    # Exact staff organization labels; do not extend these codes to parent units.
+    "universitatsklinik fur frauenheilkunde": (2729,),
+    "universitatsklinik fur frauenheilkunde und geburtshilfe": (2729,),
+    "universitatsklinik fur urologie": (2748,),
+    "universitatsklinik fur augenheilkunde und optometrie": (2731, 3610),
+    "universitatsklinik fur hals nasen und ohrenheilkunde kopf und halschirurgie": (2733,),
+    "universitatsklinik fur hals nasen und ohrenheilkunde": (2733,),
+    "universitatsklinik fur dermatologie und venerologie": (2708,),
+    "abteilung fur anatomie": (2702,),
+    "klinische abteilung fur onkologie": (2730,),
+    "klinische abteilung fur allgemein viszeral und transplantationschirurgie": (2746, 2747),
+    "klinische abteilung fur anasthesiologie und intensivmedizin 1": (2703, 2706),
+    "institut fur philosophie": (1211,),
+    "institut fur geschichte": (1202,),
+    "institut fur bildungswissenschaft": (3304,),
+    "institute of discrete mathematics and geometry": (2607, 2608),
+    "institut fur diskrete mathematik": (2607,),
+    "institute of energy systems and electrical drives": (2208,),
+    "institute of powertrain and automotive technology": (2203,),
+    "research unit of powertrains and automotive technology": (2203,),
+    "research unit of technical electrochemistry": (1603,),
+    "institut fur molekularbiologie": (1312,),
+    "lehrstuhl fur molekularbiologie und biochemie": (1303, 1312),
+    "atomic and subatomic physics": (3106, 3107),
+    "institut fur artificial intelligence und cybersecurity": (1702,),
+    "institute of software engineering and artificial intelligence": (1702, 1712),
+    "center for artificial intelligence": (1702,),
 }
+
+_BIOPHYSICS_TERMS = frozenset({"biophysik", "biophysics"})
+_BIOPHYSICS_ASJC_CODE = 1304
+_PHYSICS_ASJC_CODE = 3100
 
 # These labels describe management of a specific domain or administrative work,
 # not strategy and management as a research subject.
@@ -186,7 +217,6 @@ ORGANIZATION_RULES: tuple[OrganizationRule, ...] = (
     OrganizationRule(("biotechnologie",), (1300,)),
     OrganizationRule(("mikrobiologie",), (1100,)),
     OrganizationRule(("chemie",), (1600,)),
-    OrganizationRule(("physik",), (3100,)),
     OrganizationRule(("mathematik",), (2600,)),
     OrganizationRule(("statistik",), (2600,)),
     OrganizationRule(("informatik",), (1700,)),
@@ -220,7 +250,11 @@ def map_institute_to_subjects(inst_name: Any) -> list[str]:
 
 
 def map_organization_to_asjc_codes(value: Any) -> list[int]:
-    """Map robustly parsed organization/faculty information to ASJC codes."""
+    """Map organization and faculty labels to ASJC codes.
+
+    :param value: Structured or serialized organization information.
+    :return: Sorted, distinct ASJC codes inferred from the labels.
+    """
     names = organization_names(value)
     codes: set[int] = set()
     normalized_names = [normalize_organization_name(name) for name in names]
@@ -229,6 +263,20 @@ def map_organization_to_asjc_codes(value: Any) -> list[int]:
     for rule in ORGANIZATION_RULES:
         if rule_matches(rule, combined):
             codes.update(rule.codes)
+
+    words = combined.split()
+    has_biophysics = not _BIOPHYSICS_TERMS.isdisjoint(words)
+    if has_biophysics:
+        codes.add(_BIOPHYSICS_ASJC_CODE)
+    # Do not let the substring "physik" in "biophysik" imply a second field.
+    # Keep explicit Physics labels in bilingual biophysics hierarchies.
+    general_physics_text = (
+        " ".join(word for word in words if word not in _BIOPHYSICS_TERMS)
+        if has_biophysics
+        else combined
+    )
+    if keyword_matches("physik", general_physics_text) or (has_biophysics and "physics" in words):
+        codes.add(_PHYSICS_ASJC_CODE)
 
     # Workflow inputs can wrap serialized organization cells in a list of
     # source columns. Parse those cells before comparing complete labels.

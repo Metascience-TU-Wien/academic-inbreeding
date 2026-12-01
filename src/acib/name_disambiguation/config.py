@@ -18,6 +18,10 @@ from acib.name_disambiguation.constants import (
     REPORT_JSONL_FILENAME,
     REPORT_TXT_FILENAME,
 )
+from acib.name_disambiguation.scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    PairScoringWeights,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +88,7 @@ class NameDisambiguationConfig:
     :param possible_author_score_threshold: Minimum possible-match pair score.
     :param weighted_asjc_min_publications: Minimum distinct publications required per profile.
     :param weighted_asjc_merge_threshold: Minimum same-author score for eligible pairs.
+    :param scoring_weights: Numeric weights for pair evidence.
     :param max_workers: Maximum batch worker processes.
     :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
@@ -103,6 +108,7 @@ class NameDisambiguationConfig:
     candidate_authors_encoding: str = "utf-8-sig"
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
+    scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
 
     def __post_init__(self) -> None:
         """Enforce scoring and worker constraints.

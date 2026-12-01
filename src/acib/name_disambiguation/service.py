@@ -74,6 +74,10 @@ from acib.name_disambiguation.constants import (
     TEMPORAL_HARD_SPAN_YEARS,
     UNIVERSITY_AFFILIATION_IDS,
 )
+from acib.name_disambiguation.scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    PairScoringWeights,
+)
 from acib.name_matching.constants import RESEARCHER_NAME, SCOPUS_ID_MAPPING
 
 from .asjc import is_level_two_asjc_code, level_two_asjc_code, level_two_asjc_codes
@@ -144,6 +148,7 @@ def disambiguate_batches(
     possible_author_score_threshold: float = 3.0,
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
     max_workers: int = 1,
 ) -> list[BatchDisambiguationResult]:
     """Run pair scoring, clustering, and selection for each researcher batch.
@@ -160,6 +165,7 @@ def disambiguate_batches(
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
+    :param scoring_weights: Numeric weights for pair evidence.
     :param max_workers: Maximum parallel worker processes.
     :return: One result per researcher batch.
     :raises ValueError: If no author candidates are supplied.
@@ -187,6 +193,7 @@ def disambiguate_batches(
         author_aliases=author_aliases,
         weighted_asjc_min_publications=weighted_asjc_min_publications,
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
+        scoring_weights=scoring_weights,
     )
     _logger.info("Built disambiguation scoring context")
 

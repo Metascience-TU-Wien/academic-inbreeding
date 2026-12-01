@@ -1,0 +1,215 @@
+# Copyright © 2026 TU Wien
+
+"""Check configured pair scoring through the disambiguation CLI."""
+
+import sys
+from ast import literal_eval
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from acib.name_disambiguation.cli import main
+from acib.name_matching.config import NameMatchingConfig
+from acib.pipeline.config import PROJECT_ROOT, load_name_disambiguation_config
+
+_DEFAULT_PROFILE = "config/name_disambiguation_scoring.toml"
+
+
+@pytest.fixture
+def configured_pairs(tmp_path: Path) -> Path:
+    """Provide five fictional batches and the matching producer's output.
+
+    :param tmp_path: Isolated workspace.
+    :return: Path to an inline/default pipeline configuration.
+    """
+    matching = tmp_path / "matching"
+    matching.mkdir()
+    pd.DataFrame(
+        [
+            {
+                "sc_id": sc_id,
+                "author_id": author_id,
+                "priority": 1,
+                "eid": f"profile-{author_id}",
+                "researcher_name": "Kelvane, Tarina",
+                "author_name": "Kelvane, Tarina",
+                "name": "Kelvane, Tarina",
+                "surname": "Kelvane",
+                "given_name": "Tarina",
+                "indexed_name": "Kelvane T.",
+                "initials": "T",
+                "publication_range": "[2020, 2024]",
+                "name_variants": "[]",
+                "subject_areas": "[]",
+                "affiliation_ids_current": "[901]",
+            }
+            for sc_id in range(1, 6)
+            for author_id in (sc_id * 100 + 1, sc_id * 100 + 2)
+        ]
+    ).to_csv(matching / "resolved_researchers.csv", index=False)
+    pd.DataFrame(columns=["author_id"]).to_csv(tmp_path / "candidates.csv", index=False)
+    pd.DataFrame({"eid": ["article-1"], "author_ids": ["101"]}).to_csv(
+        tmp_path / "articles.csv", index=False
+    )
+    pd.DataFrame(columns=["citing_eid", "cited_eid"]).to_csv(
+        tmp_path / "references.csv", index=False
+    )
+    config = tmp_path / "pipeline.toml"
+    config.write_text(
+        f"""
+[data]
+researcher_file_path = "{tmp_path.as_posix()}/unused-researchers.csv"
+candidate_authors_file = "{tmp_path.as_posix()}/candidates.csv"
+article_author_file_path = "{tmp_path.as_posix()}/articles.csv"
+article_reference_file_path = "{tmp_path.as_posix()}/references.csv"
+
+[name_matching.outputs]
+directory = "{matching.as_posix()}"
+
+[name_disambiguation]
+enable_reporting = false
+
+[name_disambiguation.outputs]
+directory = "{tmp_path.as_posix()}/results"
+""",
+        encoding="utf-8",
+    )
+    return config
+
+
+def _configure(config: Path, settings: str) -> None:
+    text = config.read_text(encoding="utf-8")
+    config.write_text(
+        text.replace("enable_reporting = false", f"enable_reporting = false\n{settings}"),
+        encoding="utf-8",
+    )
+
+
+def test_default_profile_reproduces_legacy_artifacts(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Load a root-relative profile from another CWD and preserve all artifacts."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+    config = load_name_disambiguation_config(configured_pairs)
+    upstream = config.matching_output.read_bytes()
+    main()
+    baseline = {path: path.read_bytes() for path in config.outputs.all_paths()}
+    assert pd.read_csv(config.outputs.pair_decisions)["raw_score"].tolist() == [7.0] * 5
+
+    _configure(configured_pairs, f'scoring_file = "{_DEFAULT_PROFILE}"')
+    assert (PROJECT_ROOT / _DEFAULT_PROFILE).is_file()
+    assert load_name_disambiguation_config(configured_pairs) == config
+    monkeypatch.setattr("sys.argv", [*sys.argv, "--overwrite"])
+    main()
+    assert baseline == {path: path.read_bytes() for path in config.outputs.all_paths()}
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
+    ("workers", "threshold", "label"),
+    [
+        (1, 6.0, "possible_same_author"),
+        (2, 6.0, "possible_same_author"),
+        (1, 5.0, "same_author"),
+    ],
+)
+def test_profile_weights_and_thresholds_reach_cli_workers(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workers: int,
+    threshold: float,
+    label: str,
+) -> None:
+    """Apply one weight override and check the inclusive merge boundary."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text(
+        f"[thresholds]\nsame_author_score_threshold = {threshold}\n"
+        "[weights]\ncurrent_affiliation_id_match = 2.0\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"\nmax_workers = {workers}')
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+    main()
+
+    config = load_name_disambiguation_config(configured_pairs)
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    assert decisions["raw_score"].tolist() == [5.0] * 5
+    assert decisions["label"].tolist() == [label] * 5
+    for cell in decisions["components"]:
+        weights = {item["label"]: item["weight"] for item in literal_eval(cell)}
+        assert weights["current_affiliation_id_match"] == 2.0
+        assert weights["shared_first_name_general"] == 3.0
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_size"].tolist() == [2 if label == "same_author" else 1] * 10
+
+
+@pytest.mark.parametrize(
+    ("profile_text", "inline", "exception", "message"),
+    [
+        (None, "", FileNotFoundError, "scoring.toml"),
+        ("[weights]\n", "same_author_score_threshold = 6", ValueError, "inline settings"),
+        ("[weights]\nunknown = 2", "", ValueError, "Unknown disambiguation scoring weights"),
+        ("[weights]\ncurrent_affiliation_id_match = true", "", ValueError, "finite positive"),
+        ("[weights]\norcid_conflict = 0", "", ValueError, "finite negative"),
+        ("[weights]\nco_citation = [2,3]", "", ValueError, "five positive score bins"),
+        ("[thresholds]\nsame_author_score_threshold = nan", "", ValueError, "must be finite"),
+        ("[thresholds]\nweighted_asjc_min_publications = 0", "", ValueError, "positive integer"),
+        ("[thresholds]\nunknown = 2", "", ValueError, "Unknown disambiguation thresholds"),
+        ("[thresholds]\npossible_author_score_threshold = 7", "", ValueError, "less than"),
+    ],
+)
+def test_invalid_profile_is_a_configuration_error(
+    configured_pairs: Path,
+    tmp_path: Path,
+    profile_text: str | None,
+    inline: str,
+    exception: type[Exception],
+    message: str,
+) -> None:
+    """Reject missing, invalid, and duplicate scoring configuration."""
+    profile = tmp_path / "scoring.toml"
+    if profile_text is not None:
+        profile.write_text(profile_text, encoding="utf-8")
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"\n{inline}')
+    with pytest.raises(exception, match=message):
+        load_name_disambiguation_config(configured_pairs)
+
+
+@pytest.mark.parametrize("valid_profile", [True, False])
+def test_cli_runs_missing_producer_only_after_loading_profile(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, valid_profile: bool
+) -> None:
+    """Run the matcher when its artifact is missing, but not for a missing profile."""
+    config = load_name_disambiguation_config(configured_pairs)
+    original = config.matching_output.read_bytes()
+    config.matching_output.unlink()
+    profile = tmp_path / "scoring.toml"
+    if valid_profile:
+        profile.write_text("[weights]\ncurrent_affiliation_id_match = 2.0\n", encoding="utf-8")
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+    calls: list[Path] = []
+
+    def produce(matching: NameMatchingConfig) -> None:
+        calls.append(matching.outputs.resolved_researchers)
+        matching.outputs.resolved_researchers.write_bytes(original)
+
+    monkeypatch.setattr("acib.name_matching.workflow.run_name_matching", produce)
+    if valid_profile:
+        main()
+        assert calls == [config.matching_output]
+        assert pd.read_csv(config.outputs.pair_decisions)["raw_score"].tolist() == [5.0] * 5
+    else:
+        with pytest.raises(FileNotFoundError, match="scoring.toml"):
+            main()
+        assert not calls
+        assert not config.outputs.final_author_selection.exists()

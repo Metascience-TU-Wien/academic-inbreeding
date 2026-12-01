@@ -114,6 +114,15 @@ output names, or speculative configuration fields for the same path. Treat
 compatibility declarations as transitional and resolve them deliberately
 during migration.
 
+Disambiguation can opt in to a stage-owned pair-scoring profile through
+`[name_disambiguation].scoring_file`. Relative profile paths resolve from the
+repository root; absolute paths are accepted. This is a settings file, not a
+dataset or generated artifact. It owns `[thresholds]` and `[weights]` for
+that run, and the loader rejects inline scoring thresholds when a profile is
+configured. A missing or invalid profile is a configuration error, not a
+trigger for producer execution. Without a profile, existing inline thresholds
+and default weights continue to work.
+
 External inputs and generated artifacts have different location rules. Dataset
 paths are user-configured under `[data]`; they may be relative or absolute and
 may point to any accessible directory, including the legacy repository. The

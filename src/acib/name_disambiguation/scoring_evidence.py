@@ -38,19 +38,26 @@ from .scoring_common import (
     normalize_text,
     parse_collection_field,
     preview_values,
-    score_from_bins,
 )
-from .scoring_context import PublicationEvidenceIndex, ScoringContext
+from .scoring_config import DEFAULT_PAIR_SCORING_WEIGHTS, PairScoringWeights
+from .scoring_context import (
+    PublicationEvidenceIndex,
+    ScoringContext,
+    pair_scoring_weights,
+)
 
-_EXACT_SUBJECT_AREA_WEIGHT = 3.0
-_PARENT_SUBJECT_AREA_WEIGHT = 1.5
 
-
-def score_email_evidence(left: AuthorRecord, right: AuthorRecord) -> list[ScoreComponent]:
+def score_email_evidence(
+    left: AuthorRecord,
+    right: AuthorRecord,
+    *,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+) -> list[ScoreComponent]:
     """Score an exact email match if one is available for both profiles.
 
     :param left: First author profile.
     :param right: Second author profile.
+    :param weights: Numeric weights for pair evidence.
     :return: Email-match evidence, or an empty list.
     """
     shared_emails = sorted(extract_emails(left) & extract_emails(right))
@@ -59,7 +66,7 @@ def score_email_evidence(left: AuthorRecord, right: AuthorRecord) -> list[ScoreC
     return [
         ScoreComponent(
             "email_exact",
-            100.0,
+            weights.email_exact,
             f"matching email address: {preview_values(shared_emails)}",
         )
     ]
@@ -99,11 +106,17 @@ def _shared_direct_addresses(
     return frozenset()
 
 
-def score_current_affiliation_id(left: AuthorRecord, right: AuthorRecord) -> list[ScoreComponent]:
+def score_current_affiliation_id(
+    left: AuthorRecord,
+    right: AuthorRecord,
+    *,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+) -> list[ScoreComponent]:
     """Score matching current affiliation IDs, ignoring missing sentinels.
 
     :param left: First author profile.
     :param right: Second author profile.
+    :param weights: Numeric weights for pair evidence.
     :return: Current-affiliation evidence, or an empty list.
     """
     shared_affiliation_ids = sorted(
@@ -114,7 +127,7 @@ def score_current_affiliation_id(left: AuthorRecord, right: AuthorRecord) -> lis
     return [
         ScoreComponent(
             "current_affiliation_id_match",
-            4.0,
+            weights.current_affiliation_id_match,
             f"matching current affiliation ID: {preview_values(shared_affiliation_ids)}",
         )
     ]
@@ -240,12 +253,13 @@ def score_shared_coauthors(
     if shared_count == 0:
         return []
 
+    weights = pair_scoring_weights(context)
     if shared_count == 1:
-        weight = 4.0
+        weight = weights.shared_coauthors_one
     elif shared_count == 2:
-        weight = 7.0
+        weight = weights.shared_coauthors_two
     else:
-        weight = 10.0
+        weight = weights.shared_coauthors_three_or_more
 
     return [
         ScoreComponent(
@@ -277,7 +291,7 @@ def score_grant_numbers(
     return [
         ScoreComponent(
             "grant_number_match",
-            10.0,
+            pair_scoring_weights(context).grant_number_match,
             f"shared grant number(s): {preview_values(shared_grants)}",
         )
     ]
@@ -330,7 +344,7 @@ def score_publication_address(
     return [
         ScoreComponent(
             "publication_address_match",
-            2.0,
+            context.scoring_weights.publication_address_match,
             f"matching coauthor address city/country pairs: {preview_values(address_labels)}",
         )
     ]
@@ -340,12 +354,15 @@ def score_weighted_specific_subject_areas(
     left_id: str,
     right_id: str,
     index: PublicationEvidenceIndex,
+    *,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
 ) -> list[ScoreComponent]:
     """Score the histogram intersection of specific publication ASJC shares.
 
     :param left_id: First Scopus author ID.
     :param right_id: Second Scopus author ID.
     :param index: Publication evidence with fractional specific-code shares.
+    :param weights: Numeric weights for pair evidence.
     :return: A weighted ASJC component, or none for zero overlap.
     """
     left = index.author_specific_asjc_shares.get(left_id, {})
@@ -357,7 +374,7 @@ def score_weighted_specific_subject_areas(
     return [
         ScoreComponent(
             SUBJECT_AREA_OVERLAP_LABEL,
-            _EXACT_SUBJECT_AREA_WEIGHT * overlap,
+            weights.specific_asjc_overlap * overlap,
             f"weighted specific publication ASJC overlap ({overlap:.2%}); "
             f"shared codes: {describe_codes(shared)}",
         )
@@ -382,10 +399,11 @@ def score_subject_areas(
     if not parent_overlap:
         return []
     exact_overlap = {code for code in left_codes & right_codes if not is_level_two_asjc_code(code)}
+    weights = pair_scoring_weights(context)
     if exact_overlap:
-        level, weight = "exact subcategory", _EXACT_SUBJECT_AREA_WEIGHT
+        level, weight = "exact subcategory", weights.specific_asjc_overlap
     else:
-        level, weight = "parent-level", _PARENT_SUBJECT_AREA_WEIGHT
+        level, weight = "parent-level", weights.parent_asjc_overlap
     return [
         ScoreComponent(
             SUBJECT_AREA_OVERLAP_LABEL,
@@ -431,7 +449,7 @@ def score_journal_overlap(
     return [
         ScoreComponent(
             "journal_match",
-            6.0,
+            pair_scoring_weights(context).journal_match,
             f"shared journal(s): {preview_values(shared_journals)}",
         )
     ]
@@ -441,12 +459,15 @@ def score_citation_relationships(
     left: AuthorRecord,
     right: AuthorRecord,
     publication_index: PublicationEvidenceIndex,
+    *,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
 ) -> list[ScoreComponent]:
     """Score self-citation, bibliographic coupling, and co-citation evidence.
 
     :param left: First author profile.
     :param right: Second author profile.
     :param publication_index: Precomputed author-publication evidence.
+    :param weights: Numeric weights for pair evidence.
     :return: Citation-related score components.
     """
     components: list[ScoreComponent] = []
@@ -460,14 +481,15 @@ def score_citation_relationships(
         components.append(
             ScoreComponent(
                 "self_citation",
-                10.0,
+                weights.self_citation,
                 "at least one publication of one profile cites a publication of the other",
             )
         )
 
     shared_references = left_references & right_references
-    coupling_score = score_from_bins(len(shared_references), {1: 2.0, 2: 4.0, 3: 6.0, 4: 8.0}, 10.0)
-    if coupling_score > 0:
+    if shared_references:
+        bins = weights.bibliographic_coupling
+        coupling_score = bins[min(len(shared_references), len(bins)) - 1]
         components.append(
             ScoreComponent(
                 "bibliographic_coupling",
@@ -488,8 +510,9 @@ def score_citation_relationships(
         left_citers=left_citers,
         right_citers=right_citers,
     )
-    cocitation_score = score_from_bins(len(shared_citers), {1: 2.0, 2: 3.0, 3: 4.0, 4: 5.0}, 6.0)
-    if cocitation_score > 0:
+    if shared_citers:
+        bins = weights.co_citation
+        cocitation_score = bins[min(len(shared_citers), len(bins)) - 1]
         components.append(
             ScoreComponent(
                 "co_citation",

@@ -47,6 +47,7 @@ from .scoring_context import (
     build_first_name_frequency_index,
     build_publication_evidence_index,
     build_scoring_context,
+    pair_scoring_weights,
 )
 from .scoring_evidence import (
     score_author_linked_address,
@@ -136,13 +137,18 @@ def score_pair(
     :return: Pairwise score, confidence, classification, and evidence components.
     """
     components: list[ScoreComponent] = []
+    weights = pair_scoring_weights(context)
 
     if left.orcid and right.orcid:
         if left.orcid == right.orcid:
-            components.append(ScoreComponent("orcid_match", 100.0, "matching ORCID identifiers"))
+            components.append(
+                ScoreComponent("orcid_match", weights.orcid_match, "matching ORCID identifiers")
+            )
         else:
             components.append(
-                ScoreComponent("orcid_conflict", -100.0, "different ORCID identifiers")
+                ScoreComponent(
+                    "orcid_conflict", weights.orcid_conflict, "different ORCID identifiers"
+                )
             )
 
     left_names = build_author_names(left)
@@ -164,9 +170,9 @@ def score_pair(
         )
     )
     components.extend(score_shortened_primary_surname(left, right, context=context))
-    components.extend(score_email_evidence(left, right))
+    components.extend(score_email_evidence(left, right, weights=weights))
     components.extend(score_author_linked_address(left, right, context=context))
-    components.extend(score_current_affiliation_id(left, right))
+    components.extend(score_current_affiliation_id(left, right, weights=weights))
     components.extend(score_publication_range_consistency(left, right))
     components.extend(score_shared_coauthors(left, right, context=context))
     components.extend(score_grant_numbers(left, right, context=context))
@@ -178,7 +184,7 @@ def score_pair(
     ):
         components.extend(
             score_weighted_specific_subject_areas(
-                left.author_id, right.author_id, context.publication_index
+                left.author_id, right.author_id, context.publication_index, weights=weights
             )
         )
         same_author_score_threshold = context.weighted_asjc_merge_threshold
@@ -187,10 +193,13 @@ def score_pair(
     components.extend(score_journal_overlap(left, right, context=context))
 
     if context and context.publication_index is not None:
-        components.extend(score_citation_relationships(left, right, context.publication_index))
+        components.extend(
+            score_citation_relationships(left, right, context.publication_index, weights=weights)
+        )
 
     raw_score = round(sum(component.weight for component in components), 3)
-    confidence = round(sigmoid(raw_score / 4.0), 3)
+    # Very large configured penalties already round to zero confidence.
+    confidence = 0.0 if raw_score < -100.0 else round(sigmoid(raw_score / 4.0), 3)
     classification_components = components
     if (
         left_primary

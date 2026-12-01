@@ -32,16 +32,11 @@ from .scoring_common import (
     surname_compatible,
     unique_values,
 )
-from .scoring_context import ScoringContext, is_general_first_name
+from .scoring_config import DEFAULT_PAIR_SCORING_WEIGHTS, PairScoringWeights
+from .scoring_context import ScoringContext, is_general_first_name, pair_scoring_weights
 
 _ENABLE_SURNAME_CONFLICT_BLOCKER = False
 _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
-_GIVEN_CONFLICT_INITIAL_OVERLAP_WEIGHT = -3.0
-_GIVEN_CONFLICT_INITIALS_CONFLICT_WEIGHT = -15.0
-_SHORTENED_PRIMARY_SURNAME_WEIGHT = -3.0
-_GENERAL_FIRST_NAME_WEIGHT = 3.0
-_GENERAL_FIRST_NAME_WITH_ONE_EXTRA_INITIAL_WEIGHT = 2.0
-_NONGENERAL_FIRST_NAME_WEIGHT = 6.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,8 +174,11 @@ def score_name_evidence(
                 f" <-> {transposed_pair[1]}, {transposed_pair[0]}",
             )
         )
-    components.extend(score_surname_evidence(left, right))
-    components.extend(score_gender_evidence(left, right, transposed_pair=transposed_pair))
+    weights = pair_scoring_weights(context)
+    components.extend(score_surname_evidence(left, right, weights=weights))
+    components.extend(
+        score_gender_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
+    )
     components.extend(
         score_given_name_evidence(
             left,
@@ -190,7 +188,9 @@ def score_name_evidence(
             structured_given_names=structured_given_names,
         )
     )
-    components.extend(score_initial_evidence(left, right, transposed_pair=transposed_pair))
+    components.extend(
+        score_initial_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
+    )
     return components
 
 
@@ -199,12 +199,14 @@ def score_gender_evidence(
     right: AuthorNames,
     *,
     transposed_pair: tuple[str, str] | None = None,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
 ) -> list[ScoreComponent]:
     """Return a hard conflict when confidently inferred genders disagree.
 
     :param left: Name forms for the first author.
     :param right: Name forms for the second author.
     :param transposed_pair: Detected swapped surname/given-name pair, if any.
+    :param weights: Numeric weights for pair evidence.
     :return: Gender conflict evidence, or an empty list.
     """
     if transposed_pair is not None:
@@ -222,7 +224,7 @@ def score_gender_evidence(
     return [
         ScoreComponent(
             "given_gender_conflict",
-            -100.0,
+            weights.given_gender_conflict,
             "high-confidence given-name gender conflict: "
             f"{left_gender.source_name}={left_gender.gender} ~ "
             f"{right_gender.source_name}={right_gender.gender}",
@@ -230,11 +232,17 @@ def score_gender_evidence(
     ]
 
 
-def score_surname_evidence(left: AuthorNames, right: AuthorNames) -> list[ScoreComponent]:
+def score_surname_evidence(
+    left: AuthorNames,
+    right: AuthorNames,
+    *,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+) -> list[ScoreComponent]:
     """Compare normalized surname variants using legacy conflict settings.
 
     :param left: Name forms for the first author.
     :param right: Name forms for the second author.
+    :param weights: Numeric weights for pair evidence.
     :return: Exact, compatible, overlapping, or conflicting surname evidence.
     """
     if not left.surnames or not right.surnames:
@@ -285,7 +293,7 @@ def score_surname_evidence(left: AuthorNames, right: AuthorNames) -> list[ScoreC
     return [
         ScoreComponent(
             "surname_conflict",
-            -100.0,
+            weights.surname_conflict,
             "no compatible surname evidence after normalization",
         )
     ]
@@ -330,7 +338,7 @@ def score_shortened_primary_surname(
     return [
         ScoreComponent(
             SHORTENED_PRIMARY_SURNAME_LABEL,
-            _SHORTENED_PRIMARY_SURNAME_WEIGHT,
+            pair_scoring_weights(context).shortened_primary_surname,
             f"primary surname '{shorter}' contains only part of '{longer}' (matcher-derived names)",
         )
     ]
@@ -415,6 +423,7 @@ def score_given_name_evidence(
         return []
 
     components: list[ScoreComponent] = []
+    weights = pair_scoring_weights(context)
     shared_first_names = sorted(
         full_given_tokens(left.given_names) & full_given_tokens(right.given_names)
     )
@@ -422,9 +431,9 @@ def score_given_name_evidence(
     if shared_first_names:
         shared_name = shared_first_names[0]
         is_general = is_general_first_name(shared_name, context)
-        weight = _GENERAL_FIRST_NAME_WEIGHT if is_general else _NONGENERAL_FIRST_NAME_WEIGHT
+        weight = weights.common_first_name if is_general else weights.uncommon_first_name
         if is_general and _has_one_sided_additional_initial(structured_given_names, shared_name):
-            weight = _GENERAL_FIRST_NAME_WITH_ONE_EXTRA_INITIAL_WEIGHT
+            weight = weights.common_first_name_one_extra_initial
         components.append(
             ScoreComponent(
                 "shared_first_name_general" if is_general else "shared_first_name_nongeneral",
@@ -441,7 +450,7 @@ def score_given_name_evidence(
             return [
                 ScoreComponent(
                     "given_conflict_with_initials_conflict",
-                    _GIVEN_CONFLICT_INITIALS_CONFLICT_WEIGHT,
+                    weights.given_conflict_initials_conflict,
                     "fully spelled given names are incompatible and initials do not overlap",
                 )
             ]
@@ -449,14 +458,14 @@ def score_given_name_evidence(
             return [
                 ScoreComponent(
                     "given_conflict_with_initial_overlap",
-                    _GIVEN_CONFLICT_INITIAL_OVERLAP_WEIGHT,
+                    weights.given_conflict_initial_overlap,
                     "fully spelled given names are incompatible but initials overlap",
                 )
             ]
         return [
             ScoreComponent(
                 "given_conflict_with_initials_conflict",
-                -25.0,
+                weights.given_conflict_blocker_penalty,
                 "fully spelled given names are incompatible after normalization",
             )
         ]
@@ -629,12 +638,14 @@ def score_initial_evidence(
     right: AuthorNames,
     *,
     transposed_pair: tuple[str, str] | None = None,
+    weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
 ) -> list[ScoreComponent]:
     """Score shared initials while respecting transposed-name evidence.
 
     :param left: Name forms for the first author.
     :param right: Name forms for the second author.
     :param transposed_pair: Detected swapped surname/given-name pair, if any.
+    :param weights: Numeric weights for pair evidence.
     :return: Initial-match or conflict components.
     """
     if not left.initials or not right.initials:
@@ -649,7 +660,7 @@ def score_initial_evidence(
         return [
             ScoreComponent(
                 "shared_initials_gt2",
-                10.0,
+                weights.shared_initials_more_than_two,
                 f"more than two shared initials: {best_pair[0]} ~ {best_pair[1]}",
             )
         ]
@@ -657,14 +668,16 @@ def score_initial_evidence(
         return [
             ScoreComponent(
                 "shared_initials_2",
-                5.0,
+                weights.shared_initials_two,
                 f"two shared initials: {best_pair[0]} ~ {best_pair[1]}",
             )
         ]
     if initials_conflict(left.initials, right.initials):
         if transposed_pair is not None:
             return []
-        return [ScoreComponent("initials_conflict", -10.0, "conflicting initials")]
+        return [
+            ScoreComponent("initials_conflict", weights.initials_conflict, "conflicting initials")
+        ]
     return []
 
 
