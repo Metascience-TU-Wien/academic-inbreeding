@@ -192,6 +192,9 @@ def test_only_preferred_fields_can_resolve_a_preferred_name_swap(preferred_swap:
 @pytest.mark.parametrize(
     ("left_given", "right_crossed_given", "expected"),
     [
+        ("T.", "Tavian", []),
+        ("T.", "Tavian Edrin", []),
+        ("T. E.", "Tavian Orel", [("initials_conflict", -10.0)]),
         ("Tavian E.", "Tavian", []),
         ("Tavian Edrin", "Tavian", []),
         ("Tavian", "Tavian Edrin", []),

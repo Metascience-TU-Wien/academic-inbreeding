@@ -12,6 +12,7 @@ import pytest
 from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
 from acib.name_disambiguation.cli import main
 from acib.name_matching.config import NameMatchingConfig
+from acib.name_matching.constants import RESEARCHER_GIVEN_NAME, RESEARCHER_SURNAME
 from acib.pipeline.config import PROJECT_ROOT, load_name_disambiguation_config
 
 _DEFAULT_PROFILE = "config/name_disambiguation_scoring.toml"
@@ -278,22 +279,30 @@ def test_preferred_conflict_weight_reaches_cli_output(
     assert config.matching_output.read_bytes() == upstream
 
 
-def test_cli_preserves_swapped_candidate_with_additional_preferred_initial(
-    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("left_given", "left_preferred"),
+    [("Tarina", "Tarina E."), ("T.", "T.")],
+)
+def test_cli_preserves_swapped_candidate_with_preferred_initial(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    left_given: str,
+    left_preferred: str,
 ) -> None:
-    """Keep both candidates in the selected cluster when a supported swap has an extra initial."""
+    """Keep both candidate IDs after a supported swap with abbreviated given names."""
     _configure(configured_pairs, "same_author_score_threshold = 4.0")
     config = load_name_disambiguation_config(configured_pairs)
     resolved = pd.read_csv(config.matching_output)
     pair = resolved.loc[resolved["sc_id"] == 1].copy()
     pair["surname"] = ["Kelvane", "Tarina"]
-    pair["given_name"] = ["Tarina", "Kelvane"]
-    pair["name"] = ["Kelvane, Tarina", "Tarina, Kelvane"]
+    pair["given_name"] = [left_given, "Kelvane"]
+    pair["name"] = [f"Kelvane, {left_given}", "Tarina, Kelvane"]
     pair["author_name"] = pair["name"]
     pair["indexed_name"] = ["Kelvane T.", "Tarina K."]
     pair["initials"] = ["T", "K"]
     pair[SURNAME_PREFERRED] = pair["surname"]
-    pair[GIVEN_NAME_PREFERRED] = ["Tarina E.", "Kelvane"]
+    pair[GIVEN_NAME_PREFERRED] = [left_preferred, "Kelvane"]
     pair.to_csv(config.matching_output, index=False)
     upstream = config.matching_output.read_bytes()
     monkeypatch.chdir(tmp_path)
@@ -313,6 +322,56 @@ def test_cli_preserves_swapped_candidate_with_additional_preferred_initial(
     assert set(clusters["author_id"]) == {101, 102}
     selection = pd.read_csv(config.outputs.final_author_selection).iloc[0]
     assert set(literal_eval(selection["selected_author_ids"])) == {"101", "102"}
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize("use_staff_fields", [False, True])
+def test_cli_corroborates_displaced_surname_before_selecting_cluster(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_staff_fields: bool,
+) -> None:
+    """Use staff fields or a same-batch witness without modifying the input artifact."""
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    profiles = resolved.loc[resolved["sc_id"] == 1].copy()
+    if not use_staff_fields:
+        witness = profiles.iloc[[0]].assign(author_id=103, eid="profile-103")
+        profiles = pd.concat([profiles, witness], ignore_index=True)
+    profiles[SURNAME_PREFERRED] = ["Kelvane", "Dravell"] + (
+        [] if use_staff_fields else ["Dravell-Kelvane"]
+    )
+    profiles[GIVEN_NAME_PREFERRED] = ["Tarina Dravell", "Tarina O."] + (
+        [] if use_staff_fields else ["Tarina"]
+    )
+    if use_staff_fields:
+        profiles[RESEARCHER_SURNAME] = "Dravell-Kelvane"
+        profiles[RESEARCHER_GIVEN_NAME] = "Tarina"
+    profiles.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    pair = decisions.loc[
+        (decisions["left_author_id"] == 101) & (decisions["right_author_id"] == 102)
+    ].iloc[0]
+    evidence = {c["label"]: c for c in literal_eval(pair["components"])}
+    alignment = evidence["preferred_surname_field_alignment"]
+    assert alignment["weight"] == 0.0
+    assert "dravell" in alignment["reason"]
+    assert ("staff fields" if use_staff_fields else "profile(s): 103") in alignment["reason"]
+    assert "initials_conflict" not in evidence
+    assert pair["label"] == "same_author"
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters.loc[clusters["author_id"].isin([101, 102]), "cluster_id"].nunique() == 1
+    selection = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+    assert {"101", "102"} <= set(literal_eval(selection["selected_author_ids"]))
     assert config.matching_output.read_bytes() == upstream
 
 

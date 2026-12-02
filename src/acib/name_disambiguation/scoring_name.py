@@ -22,6 +22,7 @@ from .gender import (
     infer_gender_from_given_name,
 )
 from .models import AuthorRecord, NameVariant, ScoreComponent
+from .name_alignment import PreferredNameAlignment
 from .scoring_common import (
     best_initials_pair,
     canonical_first_name,
@@ -46,6 +47,7 @@ _GIVEN_NAME_VARIANTS = frozenset({frozenset({"hans", "johann"}), frozenset({"ber
 _GIVEN_NAME_VARIANT_MATCH_LABEL = "given_name_variant_match"
 _INITIALS_CONFLICT_LABEL = "initials_conflict"
 _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL = "preferred_given_name_initial_overlap"
+_PREFERRED_SURNAME_ALIGNMENT_LABEL = "preferred_surname_field_alignment"
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +166,7 @@ def score_name_evidence(
     structured_given_names: tuple[str, str] | None = None,
     preferred_surnames: tuple[str, str] | None = None,
     preferred_given_names: tuple[str, str] | None = None,
+    preferred_alignment: PreferredNameAlignment | None = None,
 ) -> list[ScoreComponent]:
     """Score surname, first-name, and initials evidence for a pair.
 
@@ -173,6 +176,7 @@ def score_name_evidence(
     :param structured_given_names: Original normalized given names for the pair, if available.
     :param preferred_surnames: Both preferred surnames, when available.
     :param preferred_given_names: Both preferred given names, when available.
+    :param preferred_alignment: Corroborated field alignment for conflict scoring only.
     :return: Ordered name-based score components.
     """
     components: list[ScoreComponent] = []
@@ -234,6 +238,32 @@ def score_name_evidence(
     ):
         initial_components = [c for c in initial_components if c.label != _INITIALS_CONFLICT_LABEL]
     components.extend(initial_components)
+    if (
+        preferred_alignment is not None
+        and preferred_component is not None
+        and (
+            preferred_component.label
+            in (PREFERRED_GIVEN_NAME_CONFLICT_LABEL, _INITIALS_CONFLICT_LABEL)
+        )
+    ):
+        # Keep all independent evidence and never restore a previously suppressed bonus.
+        first_given, second_given = sorted(preferred_alignment.given_names)
+        aligned_conflict = _score_preferred_given_name_conflict(
+            left, right, (first_given, second_given), None, weights
+        )
+        components = [component for component in components if component is not preferred_component]
+        if aligned_conflict is not None and aligned_conflict.label != (
+            _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL
+        ):
+            components.append(aligned_conflict)
+        components.append(
+            ScoreComponent(
+                _PREFERRED_SURNAME_ALIGNMENT_LABEL,
+                0.0,
+                f"shifted preferred surname token '{preferred_alignment.shifted_token}'; "
+                f"source: {preferred_alignment.source}",
+            )
+        )
     return components
 
 
@@ -592,12 +622,16 @@ def _score_preferred_given_name_conflict(
     crossed_given = _crossed_preferred_given_names(given_names, surnames) if surnames else None
     if crossed_given is not None:
         crossed_left, crossed_right = (
-            [token for token in _ordered_given_tokens(name) if token.isalpha() and len(token) > 1]
+            [token for token in _ordered_given_tokens(name) if token.isalpha()]
             for name in crossed_given
         )
-        if any(_preferred_token_compatible(a, b) for a in crossed_left for b in crossed_right):
-            # A matching crossed surname and a spelled-out given-name match establish
-            # the orientation. Any remaining disagreement must be scored in those fields.
+        if any(
+            (len(a) > 1 or len(b) > 1) and _preferred_token_compatible(a, b)
+            for a in crossed_left
+            for b in crossed_right
+        ):
+            # A matching crossed surname plus a full name or its initial supports the swap.
+            # Score any remaining disagreement in the crossed orientation.
             given_names = crossed_given
             crossed_given = None
 

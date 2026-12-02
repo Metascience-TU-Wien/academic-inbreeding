@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 import itertools
+from collections import defaultdict
+from collections.abc import Sequence
 
 import pandas as pd
+
+from acib.constants import RESEARCHER_ID
 
 from .constants import (
     COMPONENTS,
@@ -37,6 +41,7 @@ from .constants import (
     TEMPORAL_HARD_CONFLICT_LABELS,
 )
 from .models import AuthorRecord, PairwiseDecision, ScoreComponent
+from .name_alignment import align_shifted_preferred_surname
 from .parsing import author_records_from_frame
 from .scoring_common import SEVERE_CONFLICT_LABELS, sigmoid
 from .scoring_context import (
@@ -91,25 +96,21 @@ def score_all_pairs(
     if isinstance(authors, pd.DataFrame):
         context = context or build_scoring_context(authors, article_author_df, name_frequency_df)
         author_records = author_records_from_frame(authors)
-        decisions = [
-            score_pair(
-                left,
-                right,
-                context=context,
-                same_author_score_threshold=same_author_score_threshold,
-                possible_author_score_threshold=possible_author_score_threshold,
-            )
-            for left, right in itertools.combinations(author_records, 2)
-        ]
-        return pd.DataFrame(decision_to_record(decision) for decision in decisions)
-
-    author_records = ensure_author_records(authors)
-    context = context or build_scoring_context(author_records, article_author_df, name_frequency_df)
+    else:
+        author_records = ensure_author_records(authors)
+        context = context or build_scoring_context(
+            author_records, article_author_df, name_frequency_df
+        )
+    batches: dict[str, list[AuthorRecord]] = defaultdict(list)
+    for author in author_records:
+        if researcher_id := author.raw.get(RESEARCHER_ID):
+            batches[researcher_id].append(author)
     decisions = [
         score_pair(
             left,
             right,
             context=context,
+            surname_witnesses=batches.get(left.raw.get(RESEARCHER_ID, ""), ()),
             same_author_score_threshold=same_author_score_threshold,
             possible_author_score_threshold=possible_author_score_threshold,
         )
@@ -123,6 +124,7 @@ def score_pair(
     right: AuthorRecord,
     *,
     context: ScoringContext | None = None,
+    surname_witnesses: Sequence[AuthorRecord] = (),
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
 ) -> PairwiseDecision:
@@ -131,6 +133,7 @@ def score_pair(
     :param left: First author profile.
     :param right: Second author profile.
     :param context: Optional reusable scoring indices.
+    :param surname_witnesses: Optional profiles for same-researcher surname corroboration.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
     :return: Pairwise score, confidence, classification, and evidence components.
@@ -178,6 +181,7 @@ def score_pair(
             structured_given_names=structured_given_names,
             preferred_surnames=preferred_surnames,
             preferred_given_names=preferred_given_names,
+            preferred_alignment=align_shifted_preferred_surname(left, right, surname_witnesses),
         )
     )
     components.extend(score_shortened_primary_surname(left, right, context=context))
