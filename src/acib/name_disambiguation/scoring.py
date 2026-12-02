@@ -164,6 +164,11 @@ def score_pair(
         if left.canonical_preferred_surname and right.canonical_preferred_surname
         else None
     )
+    preferred_given_names = (
+        (left.canonical_preferred_given_name, right.canonical_preferred_given_name)
+        if left.canonical_preferred_given_name and right.canonical_preferred_given_name
+        else None
+    )
 
     components.extend(
         score_name_evidence(
@@ -172,6 +177,7 @@ def score_pair(
             context=context,
             structured_given_names=structured_given_names,
             preferred_surnames=preferred_surnames,
+            preferred_given_names=preferred_given_names,
         )
     )
     components.extend(score_shortened_primary_surname(left, right, context=context))

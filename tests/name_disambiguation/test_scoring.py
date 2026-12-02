@@ -5,8 +5,9 @@ import pytest
 
 from acib.common.geography import CityCountry
 from acib.common.names import compound_match
-from acib.constants import SURNAME_PREFERRED
+from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
 from acib.name_disambiguation.constants import (
+    PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
     SHORTENED_PRIMARY_SURNAME_LABEL,
     SUBJECT_AREA_OVERLAP_LABEL,
     TRANSPOSED_NAME_FIELDS_LABEL,
@@ -70,6 +71,207 @@ def component_labels(decision: PairwiseDecision) -> set[str]:
     :return: Set of evidence labels.
     """
     return {component.label for component in decision.components}
+
+
+@pytest.mark.parametrize(
+    ("left_preferred", "right_preferred", "name_label", "weight"),
+    [
+        ("Bernhard", "Bernd", "given_name_variant_match", 0.0),
+        ("Bernd", "Bernhard", "given_name_variant_match", 0.0),
+        ("Tavian Edrin", "Tavian Orel", PREFERRED_GIVEN_NAME_CONFLICT_LABEL, -15.0),
+        ("Tavian Edrin", "Tavian Elric", "preferred_given_name_initial_overlap", 0.0),
+        ("Távian", "Tavien", "preferred_given_name_initial_overlap", 0.0),
+        ("Tavian", "Terenovian", "preferred_given_name_initial_overlap", 0.0),
+        ("Tavian Edrin Orel", "Orel Tavian Edrin", "shared_first_name_general", 3.0),
+        ("Tavian Edrin Orel", "Tavian Orel", "shared_first_name_general", 3.0),
+        ("Tavian Edrin Orel", "Tavian Elric Osven", "preferred_given_name_initial_overlap", 0.0),
+        ("Tavian Edrin", "Tavian E.", "shared_first_name_general", 3.0),
+        ("Tavian Edrin", "Tavian", "shared_first_name_general", 3.0),
+        ("Tavian Bernd", "Tavian Bernhard", "shared_first_name_general", 3.0),
+        ("Tavian Edrin", None, "shared_first_name_general", 3.0),
+    ],
+)
+def test_preferred_given_names_distinguish_variants_from_conflicts(
+    left_preferred: str,
+    right_preferred: str | None,
+    name_label: str,
+    weight: float,
+) -> None:
+    """Prefer full source names without turning variants into exact matches."""
+    left = author_from_row(
+        {**make_author("1", "Tavian", "T").raw, GIVEN_NAME_PREFERRED: left_preferred}
+    )
+    right = author_from_row(
+        {**make_author("2", "Tavian", "T").raw, GIVEN_NAME_PREFERRED: right_preferred}
+    )
+
+    decision = score_pair(left, right)
+
+    given = [
+        (item.label, item.weight)
+        for item in decision.components
+        if item.label.startswith(("given_", "shared_first_name_", "preferred_given_name_"))
+    ]
+    assert given == [(name_label, weight)]
+    if weight <= 0.0:
+        assert decision.label == "distinct"
+
+
+@pytest.mark.parametrize(
+    ("left_name", "right_name", "left_initials", "right_initials", "expected"),
+    [
+        ("Tavian Edrin", "Tavian O.", "TE", "TO", {"initials_conflict": -10.0}),
+        ("Tavian Edrin Elric", "Tavian E. E.", "TEE", "TEE", {"shared_initials_2": 5.0}),
+        (
+            "Tavian Edrin Elric",
+            "Tavian E. Osven",
+            "TEE",
+            "TEO",
+            {PREFERRED_GIVEN_NAME_CONFLICT_LABEL: -15.0},
+        ),
+        ("Edrin", "Osven", "E", "O", {PREFERRED_GIVEN_NAME_CONFLICT_LABEL: -15.0}),
+        ("Tavian Edrin", "Tavian Elric", "TE", "TE", {}),
+        (
+            "Tavian Edrin Elric",
+            "Tavian Eldor Osven",
+            "TEE",
+            "TEO",
+            {PREFERRED_GIVEN_NAME_CONFLICT_LABEL: -15.0},
+        ),
+        ("Tavian Edrin J.", "Tavian Elric K.", "TEJ", "TEK", {"initials_conflict": -10.0}),
+    ],
+)
+def test_preferred_alignment_scores_conflicting_initials_only_once(
+    left_name: str,
+    right_name: str,
+    left_initials: str,
+    right_initials: str,
+    expected: dict[str, float],
+) -> None:
+    """Keep initial evidence separate without reusing repeated initial tokens."""
+    left = author_from_row(
+        {**make_author("1", "Tavian", left_initials).raw, GIVEN_NAME_PREFERRED: left_name}
+    )
+    right = author_from_row(
+        {**make_author("2", "Tavian", right_initials).raw, GIVEN_NAME_PREFERRED: right_name}
+    )
+    decision = score_pair(left, right)
+    evidence = [
+        (item.label, item.weight)
+        for item in decision.components
+        if "initials" in item.label or item.label == PREFERRED_GIVEN_NAME_CONFLICT_LABEL
+    ]
+    assert evidence == list(expected.items())
+
+
+@pytest.mark.parametrize("preferred_swap", [True, False])
+def test_only_preferred_fields_can_resolve_a_preferred_name_swap(preferred_swap: bool) -> None:
+    """Do not let a swapped search form or variant hide a preferred conflict."""
+    left = author_from_row(
+        {
+            **make_author("1", "Tavian", "T").raw,
+            "surname": "Farnvick",
+            SURNAME_PREFERRED: "Farnvick",
+            GIVEN_NAME_PREFERRED: "Tavian Edrin",
+        }
+    )
+    right = author_from_row(
+        {
+            **make_author("2", "Farnvick", "F").raw,
+            "surname": "Tavian",
+            SURNAME_PREFERRED: "Edrin Tavian" if preferred_swap else "Other",
+            GIVEN_NAME_PREFERRED: "Farnvick",
+        }
+    )
+    labels = component_labels(score_pair(left, right))
+    assert TRANSPOSED_NAME_FIELDS_LABEL in labels
+    assert (PREFERRED_GIVEN_NAME_CONFLICT_LABEL not in labels) == preferred_swap
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("left_given", "right_crossed_given", "expected"),
+    [
+        ("Tavian E.", "Tavian", []),
+        ("Tavian Edrin", "Tavian", []),
+        ("Tavian", "Tavian Edrin", []),
+        ("Tavian Edrin", "Tavian Orel", [(PREFERRED_GIVEN_NAME_CONFLICT_LABEL, -15.0)]),
+        ("Tavian Edrin", "Tavian O.", [("initials_conflict", -10.0)]),
+        ("Tavian Edrin", "Tavian Elric", [("preferred_given_name_initial_overlap", 0.0)]),
+    ],
+)
+def test_preferred_swap_scores_only_residual_crossed_given_names(
+    reverse: bool,
+    left_given: str,
+    right_crossed_given: str,
+    expected: list[tuple[str, float]],
+) -> None:
+    """Keep one-sided additions neutral and score real disagreements after the swap."""
+    left = author_from_row(
+        {
+            **make_author("1", "Tavian", "T").raw,
+            "surname": "Farnvick",
+            SURNAME_PREFERRED: "Farnvick",
+            GIVEN_NAME_PREFERRED: left_given,
+        }
+    )
+    right = author_from_row(
+        {
+            **make_author("2", "Farnvick", "F").raw,
+            "surname": "Tavian",
+            SURNAME_PREFERRED: right_crossed_given,
+            GIVEN_NAME_PREFERRED: "Farnvick",
+        }
+    )
+
+    decision = score_pair(right, left) if reverse else score_pair(left, right)
+
+    assert TRANSPOSED_NAME_FIELDS_LABEL in component_labels(decision)
+    evidence = [
+        (item.label, item.weight)
+        for item in decision.components
+        if item.label.startswith(("preferred_given_name_", "shared_initials", "shared_first_name"))
+        or item.label == "initials_conflict"
+    ]
+    assert evidence == expected
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("crossed_given", "expected_label", "expected_weight"),
+    [
+        ("Tavien Elric", "preferred_given_name_initial_overlap", 0.0),
+        ("Tavien Osven", PREFERRED_GIVEN_NAME_CONFLICT_LABEL, -15.0),
+    ],
+)
+def test_preferred_swap_checks_spelled_initials_in_both_orientations(
+    reverse: bool, crossed_given: str, expected_label: str, expected_weight: float
+) -> None:
+    """Keep the exact crossed surname anchor and compare all crossed given tokens."""
+    left = author_from_row(
+        {
+            **make_author("1", "Tavian", "TE").raw,
+            SURNAME_PREFERRED: "Farnvick",
+            GIVEN_NAME_PREFERRED: "Tavian Edrin",
+        }
+    )
+    right = author_from_row(
+        {
+            **make_author("2", "Farnvick", "F").raw,
+            SURNAME_PREFERRED: crossed_given,
+            GIVEN_NAME_PREFERRED: "Farnvick",
+        }
+    )
+
+    decision = score_pair(right, left) if reverse else score_pair(left, right)
+
+    preferred = [
+        (item.label, item.weight)
+        for item in decision.components
+        if item.label.startswith("preferred_given_name_")
+    ]
+    assert preferred == [(expected_label, expected_weight)]
+    assert not {"shared_initials_2", "shared_initials_gt2"} & component_labels(decision)
 
 
 @pytest.mark.parametrize(

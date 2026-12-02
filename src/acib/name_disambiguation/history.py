@@ -19,6 +19,7 @@ from acib.constants import (
     AFFILIATION_ID_CURRENT,
     AFFILIATION_IDS_CURRENT,
     AUTHOR_ID,
+    GIVEN_NAME_PREFERRED,
     HISTORICAL_IDENTIFIER,
     RESEARCHER_ID,
     SURNAME_PREFERRED,
@@ -200,11 +201,11 @@ def _replace_profile_values(
         candidates.loc[rows, column] = (
             targets.map(profile_rows[column]).to_numpy() if column in profile_rows else pd.NA
         )
-    if SURNAME_PREFERRED in candidates:
+    for column in (SURNAME_PREFERRED, GIVEN_NAME_PREFERRED):
+        if column not in candidates:
+            continue
         # A redirect must not attribute the historical profile's preferred name to its target.
-        candidates[SURNAME_PREFERRED] = candidates[SURNAME_PREFERRED].astype("object")
-        candidates.loc[rows, SURNAME_PREFERRED] = (
-            targets.map(profile_rows[SURNAME_PREFERRED]).to_numpy()
-            if SURNAME_PREFERRED in profile_rows
-            else pd.NA
+        candidates[column] = candidates[column].astype("object")
+        candidates.loc[rows, column] = (
+            targets.map(profile_rows[column]).to_numpy() if column in profile_rows else pd.NA
         )

@@ -9,6 +9,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
 from acib.name_disambiguation.cli import main
 from acib.name_matching.config import NameMatchingConfig
 from acib.pipeline.config import PROJECT_ROOT, load_name_disambiguation_config
@@ -86,6 +87,46 @@ def _configure(config: Path, settings: str) -> None:
     )
 
 
+def test_cli_preferred_given_name_variant_does_not_restore_exact_name_weight(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep an additional identity signal necessary at the merge boundary."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text(
+        "[thresholds]\nsame_author_score_threshold = 6.0\n"
+        "[weights]\ncurrent_affiliation_id_match = 3.0\njournal_match = 5.0\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair["given_name"] = "Bernhard"
+    pair["name"] = "Kelvane, Bernhard"
+    pair["author_name"] = pair["name"]
+    pair["initials"] = "B"
+    pair["indexed_name"] = "Kelvane B."
+    pair[GIVEN_NAME_PREFERRED] = ["Bernhard", "Bernd"]
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert weights["given_name_variant_match"] == 0.0
+    assert "shared_first_name_general" not in weights
+    assert decision["raw_score"] == 3.0
+    assert decision["label"] == "possible_same_author"
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_id"].nunique() == 2
+    assert config.matching_output.read_bytes() == upstream
+
+
 def test_default_profile_reproduces_legacy_artifacts(
     configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -158,6 +199,7 @@ def test_profile_weights_and_thresholds_reach_cli_workers(
         ("[weights]\nunknown = 2", "", ValueError, "Unknown disambiguation scoring weights"),
         ("[weights]\ncurrent_affiliation_id_match = true", "", ValueError, "finite positive"),
         ("[weights]\norcid_conflict = 0", "", ValueError, "finite negative"),
+        ("[weights]\npreferred_given_name_conflict = 15", "", ValueError, "finite negative"),
         ("[weights]\nco_citation = [2,3]", "", ValueError, "five positive score bins"),
         ("[thresholds]\nsame_author_score_threshold = nan", "", ValueError, "must be finite"),
         ("[thresholds]\nweighted_asjc_min_publications = 0", "", ValueError, "positive integer"),
@@ -180,6 +222,98 @@ def test_invalid_profile_is_a_configuration_error(
     _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"\n{inline}')
     with pytest.raises(exception, match=message):
         load_name_disambiguation_config(configured_pairs)
+
+
+@pytest.mark.parametrize(
+    ("right_given", "expected_component", "weight", "score", "label"),
+    [
+        ("Tarina Elira Irel", "preferred_given_name_conflict", -20.0, -16.0, "distinct"),
+        (
+            "Tarina Elira Orel",
+            "preferred_given_name_initial_overlap",
+            0.0,
+            4.0,
+            "possible_same_author",
+        ),
+    ],
+)
+def test_preferred_conflict_weight_reaches_cli_output(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    right_given: str,
+    expected_component: str,
+    weight: float,
+    score: float,
+    label: str,
+) -> None:
+    """Apply the TOML override only for a conflict, without altering Matching."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text("[weights]\npreferred_given_name_conflict = -20.0\n", encoding="utf-8")
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair[GIVEN_NAME_PREFERRED] = ["Tarina Elira Osven", right_given]
+    pair["initials"] = "TEO"
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert {k: v for k, v in weights.items() if k.startswith("preferred_given_name_")} == {
+        expected_component: weight
+    }
+    assert not {"shared_initials_2", "shared_initials_gt2"} & weights.keys()
+    assert decision["raw_score"] == score
+    assert decision["label"] == label
+    assert pd.read_csv(config.outputs.clusters)["cluster_id"].nunique() == 2
+    assert expected_component in config.outputs.report_txt.read_text(encoding="utf-8")
+    assert config.matching_output.read_bytes() == upstream
+
+
+def test_cli_preserves_swapped_candidate_with_additional_preferred_initial(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep both candidates in the selected cluster when a supported swap has an extra initial."""
+    _configure(configured_pairs, "same_author_score_threshold = 4.0")
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair["surname"] = ["Kelvane", "Tarina"]
+    pair["given_name"] = ["Tarina", "Kelvane"]
+    pair["name"] = ["Kelvane, Tarina", "Tarina, Kelvane"]
+    pair["author_name"] = pair["name"]
+    pair["indexed_name"] = ["Kelvane T.", "Tarina K."]
+    pair["initials"] = ["T", "K"]
+    pair[SURNAME_PREFERRED] = pair["surname"]
+    pair[GIVEN_NAME_PREFERRED] = ["Tarina E.", "Kelvane"]
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert weights["transposed_name_fields"] == 0.0
+    assert not {"preferred_given_name_conflict", "initials_conflict"} & weights.keys()
+    assert decision["label"] == "same_author"
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_id"].nunique() == 1
+    assert set(clusters["author_id"]) == {101, 102}
+    selection = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+    assert set(literal_eval(selection["selected_author_ids"])) == {"101", "102"}
+    assert config.matching_output.read_bytes() == upstream
 
 
 @pytest.mark.parametrize("ambiguous_source", [False, True])

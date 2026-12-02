@@ -12,7 +12,7 @@ import pandas as pd
 import pandera.pandas as pa
 import pytest
 
-from acib.constants import AUTHOR_ID, RESEARCHER_ID
+from acib.constants import AUTHOR_ID, GIVEN_NAME_PREFERRED, RESEARCHER_ID
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
 from acib.name_matching.constants import SURNAME_PREFERRED
 from acib.name_matching.input import prepare_name_matching_inputs
@@ -198,7 +198,8 @@ def test_compute_name_matching_is_in_memory_and_persistence_is_explicit(
         save_name_matching_results(result, config)
 
 
-def test_preferred_surname_does_not_replace_search_surname(tmp_path: Path) -> None:
+def test_preferred_names_do_not_replace_search_names(tmp_path: Path) -> None:
+    """Keep the original candidate fields alongside the search names."""
     researchers = pd.DataFrame(
         [
             {
@@ -259,8 +260,15 @@ directory = {json.dumps(str(outputs.directory))}
         check=True,
     )
     output = pd.read_csv(outputs.resolved_researchers)
-    assert output.columns[-1] == SURNAME_PREFERRED
-    columns = [RESEARCHER_ID, AUTHOR_ID, "priority", "surname", SURNAME_PREFERRED]
+    assert output.columns[-2:].tolist() == [SURNAME_PREFERRED, GIVEN_NAME_PREFERRED]
+    columns = [
+        RESEARCHER_ID,
+        AUTHOR_ID,
+        "priority",
+        "surname",
+        SURNAME_PREFERRED,
+        GIVEN_NAME_PREFERRED,
+    ]
     assert output[columns].to_dict("records") == [
         {
             RESEARCHER_ID: 1,
@@ -268,14 +276,17 @@ directory = {json.dumps(str(outputs.directory))}
             "priority": 1,
             "surname": "Vossel",
             SURNAME_PREFERRED: "Vossel-Darwen",
+            GIVEN_NAME_PREFERRED: "Nella",
         }
     ]
 
     pd.testing.assert_frame_equal(MatchingOutputSchema.validate(output), output, check_dtype=False)
-    legacy = output.drop(columns=SURNAME_PREFERRED)
+    legacy = output.drop(columns=[SURNAME_PREFERRED, GIVEN_NAME_PREFERRED])
     pd.testing.assert_frame_equal(MatchingOutputSchema.validate(legacy), legacy, check_dtype=False)
     with pytest.raises(pa.errors.SchemaError, match=SURNAME_PREFERRED):
         MatchingOutputSchema.validate(output.assign(surname_preferred=123))
+    with pytest.raises(pa.errors.SchemaError, match=GIVEN_NAME_PREFERRED):
+        MatchingOutputSchema.validate(output.assign(given_name_preferred=123))
 
 
 @pytest.mark.parametrize(
@@ -318,6 +329,14 @@ def test_preferred_surname_on_passthrough_rows(
     )
     if source_values is not None:
         authors["surname"] = source_values
+        authors["given_name"] = [
+            (
+                {"Farnwick-Merrow": "Tavian Edrin", "Merrow": "Tavian", "": ""}[value.strip()]
+                if value is not None
+                else None
+            )
+            for value in source_values
+        ]
     regular_candidate = authors.iloc[[0]].assign(
         author_id=102,
         eid="E-102",
@@ -327,6 +346,7 @@ def test_preferred_surname_on_passthrough_rows(
     )
     if source_values is not None:
         regular_candidate["surname"] = "Abberley"
+        regular_candidate["given_name"] = "Marit"
     authors = pd.concat(
         [authors, regular_candidate],
         ignore_index=True,
@@ -346,10 +366,13 @@ def test_preferred_surname_on_passthrough_rows(
     assert output[[AUTHOR_ID, "priority"]].values.tolist() == [[101, 0], [999, 0], [102, 1]]
     assert output.loc[:1, "surname"].isna().all()
     assert pd.isna(output.loc[1, SURNAME_PREFERRED])
+    assert pd.isna(output.loc[1, GIVEN_NAME_PREFERRED])
     if expected is None:
         assert pd.isna(output.loc[0, SURNAME_PREFERRED])
+        assert pd.isna(output.loc[0, GIVEN_NAME_PREFERRED])
     else:
         assert output.loc[0, SURNAME_PREFERRED] == expected
+        assert output.loc[0, GIVEN_NAME_PREFERRED] == "Tavian Edrin"
 
 
 @pytest.mark.parametrize(

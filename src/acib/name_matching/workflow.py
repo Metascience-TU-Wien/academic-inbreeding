@@ -25,6 +25,8 @@ from acib.constants import (
     AFFILIATION_NAME,
     AUTHOR_ID,
     EID,
+    GIVEN_NAME,
+    GIVEN_NAME_PREFERRED,
     RESEARCHER_ID,
     SURNAME,
     SURNAME_PREFERRED,
@@ -273,23 +275,24 @@ def _is_blank_value(value: object) -> bool:
     return str(value).strip().lower() in {"", "nan", "none", "null", "[]", "<na>"}
 
 
-def _preferred_surnames_by_author(authors: pd.DataFrame) -> pd.Series:
-    """Index original profile surnames without choosing between conflicting rows.
+def _preferred_names_by_author(authors: pd.DataFrame, column: str) -> pd.Series:
+    """Index an original name field without choosing between conflicting rows.
 
     :param authors: Validated candidate rows before name preparation.
-    :return: Nonblank preferred surnames indexed by Scopus author ID.
+    :param column: Original structured name field.
+    :return: Nonblank preferred names indexed by Scopus author ID.
     """
-    if SURNAME not in authors:
+    if column not in authors:
         return pd.Series(dtype="string")
-    surnames = authors[SURNAME].astype("string").str.strip()
+    names = authors[column].astype("string").str.strip()
     unique_names = (
         authors[[AUTHOR_ID]]
-        .assign(**{SURNAME: surnames})
-        .loc[surnames.notna() & surnames.ne("")]
+        .assign(**{column: names})
+        .loc[names.notna() & names.ne("")]
         .drop_duplicates()
         .drop_duplicates(subset=AUTHOR_ID, keep=False)
     )
-    return unique_names.set_index(AUTHOR_ID)[SURNAME]
+    return unique_names.set_index(AUTHOR_ID)[column]
 
 
 def compute_name_matching(
@@ -301,7 +304,7 @@ def compute_name_matching(
     :param inputs: Validated researcher and candidate-author DataFrames.
     :param config: Settings loaded from the ``[name_matching]`` TOML table.
     :return: Validated resolved researcher-to-author records.
-    :raises ValueError: If researcher metadata uses the reserved preferred-surname column.
+    :raises ValueError: If researcher metadata uses a reserved preferred-name column.
     :raises RuntimeError: If researcher metadata restoration changes the row count.
     """
     inputs = prepare_name_matching_inputs(
@@ -314,8 +317,9 @@ def compute_name_matching(
     metadata = (
         researcher_metadata if researcher_output_metadata is None else researcher_output_metadata
     )
-    if SURNAME_PREFERRED in metadata:
-        raise ValueError(f"Researcher metadata uses the reserved column {SURNAME_PREFERRED!r}")
+    for column in (SURNAME_PREFERRED, GIVEN_NAME_PREFERRED):
+        if column in metadata:
+            raise ValueError(f"Researcher metadata uses the reserved column {column!r}")
     if config.enable_organisation_filter and UNIVERSITY_NAME not in researcher_metadata:
         raise ValueError(
             f"Researcher input requires {UNIVERSITY_NAME!r} when organization filtering is enabled"
@@ -424,16 +428,21 @@ def compute_name_matching(
                 output[column] = pd.Series(index=output.index, dtype="int64")
             else:
                 output[column] = pd.Series(pd.NA, index=output.index, dtype="object")
+    # Coerce passthrough author IDs before looking up the original profile name.
     output = MatchingOutputSchema.validate(output, lazy=True)
     ordered_columns = [column for column in _SOURCE_OUTPUT_COLUMN_ORDER if column in output]
     ordered_columns.extend(column for column in output.columns if column not in ordered_columns)
     output = output.loc[:, ordered_columns].assign(
         **{
             SURNAME_PREFERRED: output[AUTHOR_ID]
-            .map(_preferred_surnames_by_author(inputs.candidate_authors))
-            .astype("string")
+            .map(_preferred_names_by_author(inputs.candidate_authors, SURNAME))
+            .astype("string"),
+            GIVEN_NAME_PREFERRED: output[AUTHOR_ID]
+            .map(_preferred_names_by_author(inputs.candidate_authors, GIVEN_NAME))
+            .astype("string"),
         }
     )
+    output = MatchingOutputSchema.validate(output, lazy=True)
     return NameMatchingResult(
         resolved_researchers=output,
         matching_details=matching_details,

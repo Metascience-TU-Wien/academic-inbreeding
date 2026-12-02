@@ -29,6 +29,7 @@ class PairScoringWeights:
     given_conflict_initial_overlap: float = -3.0
     given_conflict_initials_conflict: float = -15.0
     given_conflict_blocker_penalty: float = -25.0
+    preferred_given_name_conflict: float = -15.0
     shared_initials_two: float = 5.0
     shared_initials_more_than_two: float = 10.0
     initials_conflict: float = -10.0

@@ -36,6 +36,7 @@ from acib.name_disambiguation.constants import (
     ORCID,
     OVERLAP_CODES,
     OVERLAP_COUNT,
+    PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
     PUBLICATION_END,
     PUBLICATION_START,
     RAW_SCORE,
@@ -65,6 +66,11 @@ _TABLE2_COMPONENTS: list[tuple[str, str | tuple[str, ...], str]] = [
         "shared_first_name",
         ("shared_first_name_general", "shared_first_name_nongeneral"),
         "no scored shared first-name evidence",
+    ),
+    (
+        PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+        PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+        "no conflicting fully spelled-out preferred given names",
     ),
     (
         SHORTENED_PRIMARY_SURNAME_LABEL,

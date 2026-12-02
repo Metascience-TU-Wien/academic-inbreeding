@@ -17,6 +17,7 @@ from acib.common.names import split_name
 from acib.constants import (
     AUTHOR_ID,
     GIVEN_NAME,
+    GIVEN_NAME_PREFERRED,
     HISTORICAL_IDENTIFIER,
     SUBJECT_AREAS,
     SURNAME,
@@ -170,6 +171,9 @@ def author_from_row(row: Mapping[str, Any]) -> AuthorRecord:
         raw=values,
         canonical_preferred_surname=" ".join(
             normalize_person_name(values.get(SURNAME_PREFERRED, "")).split()
+        ),
+        canonical_preferred_given_name=" ".join(
+            normalize_person_name(values.get(GIVEN_NAME_PREFERRED, "")).split()
         ),
     )
 

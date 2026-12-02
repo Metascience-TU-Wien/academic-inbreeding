@@ -6,11 +6,16 @@ from __future__ import annotations
 
 import itertools
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
-from acib.common.names import surname_tokens
+from acib.common.names import surname_tokens, unmatched_name_tokens
 
-from .constants import SHORTENED_PRIMARY_SURNAME_LABEL
+from .constants import (
+    GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
+    PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+    SHORTENED_PRIMARY_SURNAME_LABEL,
+)
 from .gender import (
     combine_gender_evidence,
     genders_conflict,
@@ -37,8 +42,10 @@ from .scoring_context import ScoringContext, is_general_first_name, pair_scoring
 
 _ENABLE_SURNAME_CONFLICT_BLOCKER = False
 _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
-_GIVEN_NAME_VARIANTS = frozenset({frozenset({"hans", "johann"})})
+_GIVEN_NAME_VARIANTS = frozenset({frozenset({"hans", "johann"}), frozenset({"bernd", "bernhard"})})
 _GIVEN_NAME_VARIANT_MATCH_LABEL = "given_name_variant_match"
+_INITIALS_CONFLICT_LABEL = "initials_conflict"
+_PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL = "preferred_given_name_initial_overlap"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +163,7 @@ def score_name_evidence(
     context: ScoringContext | None = None,
     structured_given_names: tuple[str, str] | None = None,
     preferred_surnames: tuple[str, str] | None = None,
+    preferred_given_names: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
     """Score surname, first-name, and initials evidence for a pair.
 
@@ -164,6 +172,7 @@ def score_name_evidence(
     :param context: Optional first-name frequency context.
     :param structured_given_names: Original normalized given names for the pair, if available.
     :param preferred_surnames: Both preferred surnames, when available.
+    :param preferred_given_names: Both preferred given names, when available.
     :return: Ordered name-based score components.
     """
     components: list[ScoreComponent] = []
@@ -185,23 +194,45 @@ def score_name_evidence(
     components.extend(
         score_gender_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
     )
-    given_components = score_given_name_evidence(
-        left,
-        right,
-        context=context,
-        transposed_pair=transposed_pair,
-        structured_given_names=structured_given_names,
+    original_given_names = preferred_given_names or structured_given_names
+    preferred_component = _score_preferred_given_name_conflict(
+        left, right, preferred_given_names, preferred_surnames, weights
     )
+    spelled_name_decision = preferred_component is not None and preferred_component.label in (
+        PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+        _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL,
+    )
+    if preferred_component is not None and spelled_name_decision:
+        given_components = [preferred_component]
+    else:
+        given_components = score_given_name_evidence(
+            left,
+            right,
+            context=context,
+            transposed_pair=transposed_pair,
+            structured_given_names=original_given_names,
+            preferred_given_names=preferred_given_names,
+        )
     components.extend(given_components)
     initial_components = score_initial_evidence(
         left, right, transposed_pair=transposed_pair, weights=weights
     )
-    if (
-        structured_given_names is not None
+    if spelled_name_decision and preferred_given_names is not None:
+        # Do not reward or penalize the same initials again.
+        initial_components = [
+            c
+            for c in initial_components
+            if c.label == _INITIALS_CONFLICT_LABEL
+            and not _initials_explained_by_given_names(left, right, preferred_given_names)
+        ]
+    elif preferred_component is not None:
+        initial_components = [preferred_component]
+    elif (
+        original_given_names is not None
         and any(c.label == _GIVEN_NAME_VARIANT_MATCH_LABEL for c in given_components)
-        and _initials_explained_by_given_names(left, right, structured_given_names)
+        and _initials_explained_by_given_names(left, right, original_given_names)
     ):
-        initial_components = [c for c in initial_components if c.label != "initials_conflict"]
+        initial_components = [c for c in initial_components if c.label != _INITIALS_CONFLICT_LABEL]
     components.extend(initial_components)
     return components
 
@@ -217,7 +248,7 @@ def _initials_explained_by_given_names(
     :return: Whether every available initial is explained by its profile's given name.
     """
     return all(
-        value.upper() == name[:1].upper()
+        set(value.upper()) <= {token[0].upper() for token in _ordered_given_tokens(name)}
         for initials, name in ((left.initials, given_names[0]), (right.initials, given_names[1]))
         for value in initials
     )
@@ -458,6 +489,189 @@ def _has_one_sided_additional_initial(
     )
 
 
+def _preferred_token_compatible(left: str, right: str) -> bool:
+    if len(left) == 1 or len(right) == 1:
+        return left == right or given_name_compatible(left, right)
+    return left == right or frozenset({left, right}) in _GIVEN_NAME_VARIANTS
+
+
+def _same_spelled_name_components(
+    left: str,
+    right: str,
+    *,
+    compatible: Callable[[str, str], bool] = _preferred_token_compatible,
+) -> bool:
+    """Require a complete alignment of two spelled-out name fields.
+
+    :param left: First normalized name field.
+    :param right: Second normalized name field.
+    :param compatible: Token comparison used for this alignment.
+    :return: Whether every token on both sides aligns.
+    """
+    left_tokens, right_tokens = map(_ordered_given_tokens, (left, right))
+    if not left_tokens or not all(
+        len(token) > 1 and token.isalpha() for token in left_tokens + right_tokens
+    ):
+        return False
+    return not any(unmatched_name_tokens(left_tokens, right_tokens, compatible=compatible))
+
+
+def _spelled_tokens_share_initial(left: str, right: str) -> bool:
+    return len(left) > 1 and len(right) > 1 and left[0] == right[0]
+
+
+def _crossed_preferred_given_names(
+    given_names: tuple[str, str], surnames: tuple[str, str]
+) -> tuple[str, str] | None:
+    """Orient the given-name fields when a crossed surname agrees exactly.
+
+    :param given_names: Preferred given-name fields from the two profiles.
+    :param surnames: Preferred surname fields from the two profiles.
+    :return: Given-name fields in profile order for the crossed orientation, if found.
+    """
+    left_given, right_given = given_names
+    left_surname, right_surname = surnames
+    if left_surname == right_surname:
+        return None
+    if left_surname == right_given:
+        return left_given, right_surname
+    if right_surname == left_given:
+        return left_surname, right_given
+    return None
+
+
+def _preferred_swap_initial_overlap(crossed_given: tuple[str, str]) -> ScoreComponent | None:
+    """Recognize matching initials across an already anchored crossed surname.
+
+    :param crossed_given: Preferred given-name fields in the crossed orientation.
+    :return: Neutral initials evidence for a complete crossed alignment, if found.
+    """
+    if not _same_spelled_name_components(
+        *crossed_given,
+        compatible=lambda a, b: _preferred_token_compatible(a, b)
+        or _spelled_tokens_share_initial(a, b),
+    ):
+        return None
+    return ScoreComponent(
+        _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL,
+        0.0,
+        "same initials in spelled-out preferred given names after field swap: "
+        + " ~ ".join(crossed_given),
+    )
+
+
+def _score_preferred_given_name_conflict(
+    left: AuthorNames,
+    right: AuthorNames,
+    given_names: tuple[str, str] | None,
+    surnames: tuple[str, str] | None,
+    weights: PairScoringWeights,
+) -> ScoreComponent | None:
+    """Compare initials of unmatched spelled-out preferred-name components.
+
+    :param left: First profile's name forms.
+    :param right: Second profile's name forms.
+    :param given_names: Preferred given-name fields from the two profiles.
+    :param surnames: Preferred surname fields for checking a supported swap.
+    :param weights: Configured pair evidence weights.
+    :return: One conflict or a neutral spelled-name initials diagnostic, if supported.
+    """
+    if given_names is None:
+        return None
+    if (
+        surnames is not None
+        and find_transposed_name_pair(
+            replace(left, surnames=(surnames[0],), given_names=(given_names[0],)),
+            replace(right, surnames=(surnames[1],), given_names=(given_names[1],)),
+            compatible=_same_spelled_name_components,
+        )
+        is not None
+    ):
+        return None
+
+    crossed_given = _crossed_preferred_given_names(given_names, surnames) if surnames else None
+    if crossed_given is not None:
+        crossed_left, crossed_right = (
+            [token for token in _ordered_given_tokens(name) if token.isalpha() and len(token) > 1]
+            for name in crossed_given
+        )
+        if any(_preferred_token_compatible(a, b) for a in crossed_left for b in crossed_right):
+            # A matching crossed surname and a spelled-out given-name match establish
+            # the orientation. Any remaining disagreement must be scored in those fields.
+            given_names = crossed_given
+            crossed_given = None
+
+    tokens_left, tokens_right = (
+        [token for token in _ordered_given_tokens(name) if token.isalpha()] for name in given_names
+    )
+    if not tokens_left or not tokens_right:
+        return None
+    remaining = unmatched_name_tokens(
+        tokens_left, tokens_right, compatible=_preferred_token_compatible
+    )
+    if not all(remaining):
+        return None
+    if all(any(len(token) > 1 for token in side) for side in remaining):
+        # An alternative alignment may cover all spelled names on one side,
+        # especially when several names share an initial.
+        full_names_can_align = any(
+            not unmatched_name_tokens(
+                [token for token in source if len(token) > 1],
+                target,
+                compatible=_preferred_token_compatible,
+            )[0]
+            for source, target in ((tokens_left, tokens_right), (tokens_right, tokens_left))
+        )
+        if full_names_can_align:
+            return None
+        if crossed_given is not None:
+            swap_overlap = _preferred_swap_initial_overlap(crossed_given)
+            if swap_overlap is not None:
+                return swap_overlap
+        after_initial_alignment = unmatched_name_tokens(
+            *remaining, compatible=_spelled_tokens_share_initial
+        )
+        if all(any(len(token) > 1 for token in side) for side in after_initial_alignment):
+            return ScoreComponent(
+                PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+                weights.preferred_given_name_conflict,
+                "different initials in spelled-out preferred given names after alignment: "
+                + " ~ ".join(" ".join(side) for side in after_initial_alignment),
+            )
+        abbreviation_conflict = _score_residual_initials(after_initial_alignment, weights)
+        if abbreviation_conflict is not None:
+            return abbreviation_conflict
+        return ScoreComponent(
+            _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL,
+            0.0,
+            "same initials in spelled-out preferred given names after alignment: "
+            + " ~ ".join(" ".join(side) for side in remaining),
+        )
+    return _score_residual_initials(remaining, weights)
+
+
+def _score_residual_initials(
+    remaining: tuple[list[str], list[str]], weights: PairScoringWeights
+) -> ScoreComponent | None:
+    """Use the existing initial-conflict weight for unresolved abbreviations.
+
+    :param remaining: Tokens not accounted for by the preferred-name alignment.
+    :param weights: Configured scoring weights.
+    :return: Initials conflict when the residual initials disagree.
+    """
+    if not all(remaining):
+        return None
+    residual_initials = tuple("".join(token[0] for token in side) for side in remaining)
+    if initials_conflict(residual_initials[:1], residual_initials[1:]):
+        return ScoreComponent(
+            _INITIALS_CONFLICT_LABEL,
+            weights.initials_conflict,
+            "conflicting initials after preferred given-name alignment: "
+            + " ~ ".join(value.upper() for value in residual_initials),
+        )
+    return None
+
+
 def score_given_name_evidence(
     left: AuthorNames,
     right: AuthorNames,
@@ -465,6 +679,7 @@ def score_given_name_evidence(
     context: ScoringContext | None = None,
     transposed_pair: tuple[str, str] | None = None,
     structured_given_names: tuple[str, str] | None = None,
+    preferred_given_names: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
     """Score shared, conflicting, or initial-only given-name evidence.
 
@@ -473,16 +688,18 @@ def score_given_name_evidence(
     :param context: Optional first-name frequency context.
     :param transposed_pair: Detected swapped surname/given-name pair, if any.
     :param structured_given_names: Original normalized given names for the pair, if available.
+    :param preferred_given_names: Preferred full names from the matching artifact, if available.
     :return: Given-name score components.
     """
-    if not left.given_names or not right.given_names:
+    left_given, right_given = left.given_names, right.given_names
+    if preferred_given_names is not None:
+        left_given, right_given = (preferred_given_names[0],), (preferred_given_names[1],)
+    if not left_given or not right_given:
         return []
 
     components: list[ScoreComponent] = []
     weights = pair_scoring_weights(context)
-    shared_first_names = sorted(
-        full_given_tokens(left.given_names) & full_given_tokens(right.given_names)
-    )
+    shared_first_names = sorted(full_given_tokens(left_given) & full_given_tokens(right_given))
 
     if shared_first_names:
         shared_name = shared_first_names[0]
@@ -499,7 +716,7 @@ def score_given_name_evidence(
         )
         return components
 
-    if full_given_names_conflict(left.given_names, right.given_names):
+    if full_given_names_conflict(left_given, right_given):
         if transposed_pair is not None:
             return []
         if (
@@ -513,6 +730,8 @@ def score_given_name_evidence(
                     "listed given-name variants: " + " ~ ".join(structured_given_names),
                 )
             ]
+        if preferred_given_names is not None:
+            return []
         if initials_conflict(left.initials, right.initials):
             return [
                 ScoreComponent(
@@ -524,7 +743,7 @@ def score_given_name_evidence(
         if not _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER:
             return [
                 ScoreComponent(
-                    "given_conflict_with_initial_overlap",
+                    GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
                     weights.given_conflict_initial_overlap,
                     "fully spelled given names are incompatible but initials overlap",
                 )
@@ -538,15 +757,15 @@ def score_given_name_evidence(
         ]
 
     direct_match = first_match(
-        left.given_names,
-        right.given_names,
+        left_given,
+        right_given,
         predicate=lambda left_name, right_name: given_name_compatible(left_name, right_name),
     )
     if direct_match:
-        risky_pair = initial_only_later_given_initial_pair(left.given_names, right.given_names)
+        risky_pair = initial_only_later_given_initial_pair(left_given, right_given)
         safe_match = first_match(
-            left.given_names,
-            right.given_names,
+            left_given,
+            right_given,
             predicate=lambda left_name, right_name: (
                 given_name_compatible(left_name, right_name)
                 and not initial_only_given_name_match(left_name, right_name)
@@ -562,7 +781,7 @@ def score_given_name_evidence(
                     f"{risky_pair[0]} ~ {risky_pair[1]}",
                 )
             ]
-        initial_only_pair = initial_only_given_name_pair(left.given_names, right.given_names)
+        initial_only_pair = initial_only_given_name_pair(left_given, right_given)
         if initial_only_pair is not None and safe_match is None:
             return [
                 ScoreComponent(
@@ -743,18 +962,27 @@ def score_initial_evidence(
         if transposed_pair is not None:
             return []
         return [
-            ScoreComponent("initials_conflict", weights.initials_conflict, "conflicting initials")
+            ScoreComponent(
+                _INITIALS_CONFLICT_LABEL, weights.initials_conflict, "conflicting initials"
+            )
         ]
     return []
 
 
-def find_transposed_name_pair(left: AuthorNames, right: AuthorNames) -> tuple[str, str] | None:
+def find_transposed_name_pair(
+    left: AuthorNames,
+    right: AuthorNames,
+    *,
+    compatible: Callable[[str, str], bool] | None = None,
+) -> tuple[str, str] | None:
     """Find names compatible only after swapping surname and given-name fields.
 
     :param left: Name forms for the first author.
     :param right: Name forms for the second author.
+    :param compatible: Optional stricter compatibility rule for the supplied fields.
     :return: Matched given/surname pair, or ``None``.
     """
+    predicate = compatible or name_value_compatible
     for left_surname in left.surnames:
         for left_given_name in left.given_names:
             if not left_surname or not left_given_name:
@@ -762,7 +990,7 @@ def find_transposed_name_pair(left: AuthorNames, right: AuthorNames) -> tuple[st
             right_given_match = first_match(
                 [left_surname],
                 right.given_names,
-                predicate=name_value_compatible,
+                predicate=predicate,
             )
             if right_given_match is None:
                 continue
@@ -770,7 +998,7 @@ def find_transposed_name_pair(left: AuthorNames, right: AuthorNames) -> tuple[st
             right_surname_match = first_match(
                 [left_given_name],
                 right.surnames,
-                predicate=name_value_compatible,
+                predicate=predicate,
             )
             if right_surname_match is None:
                 continue

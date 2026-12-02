@@ -166,6 +166,7 @@ INFERRED_ASJC_LABELS = "inferred_asjc_labels"
 INITIAL_ONLY_LATER_GIVEN_INITIAL_LABEL = "initial_only_later_given_initial"
 INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL = "initial_only_given_name_match"
 GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL = "given_conflict_with_initial_overlap"
+PREFERRED_GIVEN_NAME_CONFLICT_LABEL = "preferred_given_name_conflict"
 TRANSPOSED_NAME_FIELDS_LABEL = "transposed_name_fields"
 SHORTENED_PRIMARY_SURNAME_LABEL = "shortened_primary_surname"
 TEMPORAL_HARD_SPAN_YEARS = 70

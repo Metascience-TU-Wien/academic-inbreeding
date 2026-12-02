@@ -22,6 +22,7 @@ from acib.constants import (
     AUTHOR_ID,
     EID,
     GIVEN_NAME,
+    GIVEN_NAME_PREFERRED,
     HISTORICAL_IDENTIFIER,
     RESEARCHER_ID,
     SUBJECT_AREAS,
@@ -67,6 +68,7 @@ class MatchingOutputSchema(pa.DataFrameModel):
     indexed_name: Series[str] = pa.Field(alias=INDEXED_NAME, nullable=True)
     initials: Series[Any] = pa.Field(alias=INITIALS, nullable=True)
     given_name: Series[str] = pa.Field(alias=GIVEN_NAME, nullable=True)
+    given_name_preferred: Series[str] | None = pa.Field(alias=GIVEN_NAME_PREFERRED, nullable=True)
     surname: Series[str] = pa.Field(alias=SURNAME, nullable=True)
     surname_preferred: Series[str] | None = pa.Field(alias=SURNAME_PREFERRED, nullable=True)
     publication_range: Series[str] = pa.Field(alias=PUBLICATION_RANGE, nullable=True)
