@@ -334,7 +334,12 @@ def disambiguate_batch(
         same_author_score_threshold=same_author_score_threshold,
         possible_author_score_threshold=possible_author_score_threshold,
     )
-    clusters = cluster_authors(authors=authors, decisions=decisions)
+    publication_index = context.publication_index if context is not None else None
+    clusters = cluster_authors(
+        authors=authors,
+        decisions=decisions,
+        publication_years=publication_index.author_publication_years if publication_index else None,
+    )
     if not clusters.empty:
         clusters = clusters.copy()
         clusters[RESEARCHER_ID_COLUMN_NAME] = sc_id

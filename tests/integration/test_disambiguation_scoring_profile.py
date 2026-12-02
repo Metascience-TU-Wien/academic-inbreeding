@@ -375,6 +375,58 @@ def test_cli_corroborates_displaced_surname_before_selecting_cluster(
     assert config.matching_output.read_bytes() == upstream
 
 
+@pytest.mark.parametrize("cover_date", ["2000-03-20", "2020-03-20", None])
+def test_cli_uses_publication_dates_for_cluster_merges(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cover_date: str | None,
+) -> None:
+    """Keep gap diagnostics while dated authorship determines the final cluster."""
+    config = load_name_disambiguation_config(configured_pairs)
+    candidates = pd.read_csv(config.matching_output)
+    candidates = candidates.loc[candidates["sc_id"] == 1].copy()
+    extra = candidates.iloc[[0]].assign(author_id=103, eid="profile-103")
+    candidates = pd.concat([candidates, extra], ignore_index=True)
+    candidates["publication_range"] = ["[1980, 1980]", "[2020, 2020]", "[2000, 2000]"]
+    candidates.to_csv(config.matching_output, index=False)
+    pd.DataFrame(
+        {
+            "eid": ["article-1", "article-2", "article-3"],
+            "author_ids": ["101", "102", "103"],
+            "cover_date": ["1980-03-01", "2020-03-02", cover_date],
+        }
+    ).to_csv(tmp_path / "articles.csv", index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    pairs = pd.read_csv(config.outputs.pair_decisions)
+    distant = pairs.loc[(pairs["left_author_id"] == 101) & (pairs["right_author_id"] == 102)]
+    decision = distant.iloc[0]
+    assert decision["label"] == "same_author"
+    assert "publication_range_gap_conflict" in decision["components"]
+    clusters = pd.read_csv(config.outputs.clusters)
+    members = {frozenset(group["author_id"]) for _, group in clusters.groupby("cluster_id")}
+    selection = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+    if cover_date != "2000-03-20":
+        expected = (
+            {frozenset({101, 103}), frozenset({102})}
+            if cover_date is None
+            else {frozenset({101}), frozenset({102, 103})}
+        )
+        assert members == expected
+        assert set(literal_eval(selection["selected_author_ids"])) != {"101", "102", "103"}
+    else:
+        assert members == {frozenset({101, 102, 103})}
+        assert set(literal_eval(selection["selected_author_ids"])) == {"101", "102", "103"}
+    assert config.matching_output.read_bytes() == upstream
+
+
 @pytest.mark.parametrize("ambiguous_source", [False, True])
 def test_cli_merges_listed_variants_only_with_unambiguous_source_names(
     configured_pairs: Path,

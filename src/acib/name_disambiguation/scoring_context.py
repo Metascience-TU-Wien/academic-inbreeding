@@ -12,6 +12,7 @@ import pandas as pd
 
 from acib.common.geography import CityCountry
 from acib.constants import (
+    ARTICLE_COVER_DATE,
     AUTHOR_ID as AUTHOR_SCOPUS_ID_COLUMN,
     EID as EID_COLUMN,
     GIVEN_NAME,
@@ -70,6 +71,7 @@ class PublicationEvidenceIndex:
     :param author_specific_asjc_shares: Fractional specific publication shares by author and code.
     :param author_specific_asjc_eids: Publication IDs with valid specific codes by author.
     :param author_aliases: Historical IDs used to interpret position-aligned owners.
+    :param author_publication_years: Observed cover-date years keyed by active author ID.
     """
 
     author_articles: dict[str, set[str]]
@@ -86,6 +88,7 @@ class PublicationEvidenceIndex:
     author_specific_asjc_shares: dict[str, dict[int, float]] = field(default_factory=dict)
     author_specific_asjc_eids: dict[str, set[str]] = field(default_factory=dict)
     author_aliases: dict[str, str] = field(default_factory=dict)
+    author_publication_years: dict[str, frozenset[int]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -343,6 +346,9 @@ def build_publication_evidence_index(
         article_reference_df=article_reference_df,
         author_id_column=author_id_column,
     )
+    publication_years = _index_publication_years(
+        article_author_df, author_id_column, aliases, candidate_author_ids
+    )
 
     grouped_articles = article_author_df.groupby(EID_COLUMN, dropna=True, sort=False)
     for _, article_rows in grouped_articles:
@@ -467,7 +473,41 @@ def build_publication_evidence_index(
             for author_id, codes_by_eid in specific_codes_by_author_eid.items()
         },
         author_aliases=aliases,
+        author_publication_years=publication_years,
     )
+
+
+def _index_publication_years(
+    articles: pd.DataFrame,
+    author_id_column: str,
+    aliases: dict[str, str],
+    candidate_author_ids: set[str] | None,
+) -> dict[str, frozenset[int]]:
+    """Index dated article rows without inferring years from profile bounds.
+
+    :param articles: Source publication-author rows, with optional cover dates.
+    :param author_id_column: Source column containing the publication owners.
+    :param aliases: Resolved historical author IDs.
+    :param candidate_author_ids: Optional restriction to current candidate IDs.
+    :return: Deduplicated publication years by canonical author ID.
+    """
+    if ARTICLE_COVER_DATE not in articles:
+        return {}
+    years = pd.to_datetime(
+        articles[ARTICLE_COVER_DATE].astype("string"), format="ISO8601", errors="coerce", utc=True
+    ).dt.year
+    by_author: dict[str, set[int]] = defaultdict(set)
+    for eid, owners, year in zip(
+        articles[EID_COLUMN], articles[author_id_column], years, strict=True
+    ):
+        if pd.isna(year) or not normalize_identifier(eid):
+            continue
+        author_ids = _publication_owner_ids(owners, aliases)
+        if candidate_author_ids:
+            author_ids &= candidate_author_ids
+        for author_id in author_ids:
+            by_author[author_id].add(int(year))
+    return {author_id: frozenset(values) for author_id, values in by_author.items()}
 
 
 def _publication_owner_ids(value: object, aliases: dict[str, str]) -> set[str]:

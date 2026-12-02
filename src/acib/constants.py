@@ -7,6 +7,7 @@ RESEARCHER_ID = "sc_id"
 # This is the Scopus author-profile identifier, not the source database row ID.
 AUTHOR_ID = "author_id"
 ARTICLE_AFFILIATION_ID = "author_afids"
+ARTICLE_COVER_DATE = "cover_date"
 EID = "eid"
 
 # Shared author identity and evidence columns.

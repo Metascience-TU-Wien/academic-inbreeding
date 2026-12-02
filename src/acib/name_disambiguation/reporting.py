@@ -47,6 +47,7 @@ from acib.name_disambiguation.constants import (
     RIGHT_NAME,
     SHORTENED_PRIMARY_SURNAME_LABEL,
     SUBJECT_AREA_OVERLAP_LABEL,
+    TEMPORAL_GAP_CONFLICT_LABEL,
     TEMPORAL_HARD_CONFLICT_LABELS,
     UNIVERSITY_AFFILIATION_IDS,
 )
@@ -158,6 +159,12 @@ def render_text_report(
                 "  decision_explanation=The raw score summarizes matching evidence, but the "
                 "hard publication-history safeguard takes precedence, so these profiles "
                 "remain distinct."
+            )
+        if any(c["label"] == TEMPORAL_GAP_CONFLICT_LABEL for c in components):
+            lines.append(
+                "  temporal_note=The pairwise date gap is diagnostic for pair scoring. "
+                "Clustering checks observed publication years or uses the legacy veto "
+                "when dated evidence is incomplete."
             )
         lines.append("")
     lines.extend(["Clusters", "-" * 8])

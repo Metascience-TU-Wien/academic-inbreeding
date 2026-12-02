@@ -756,7 +756,7 @@ def test_temporal_conflict_blocks_match_without_strong_anchor() -> None:
     assert "publication_range_gap_conflict" in component_labels(decision)
 
 
-def test_publication_gap_and_span_thresholds_are_distinct_hard_conflicts() -> None:
+def test_publication_gap_is_diagnostic_but_span_remains_a_hard_conflict() -> None:
     left = make_author("1", "Otto", "O", publication_range=PublicationRange(1907, 1942))
     right = make_author("2", "Otto", "O", publication_range=PublicationRange(2011, 2026))
     decision = score_pair(left, right)
@@ -768,9 +768,11 @@ def test_publication_gap_and_span_thresholds_are_distinct_hard_conflicts() -> No
 
     left = make_author("3", "Otto", "O", publication_range=PublicationRange(1960, 1970))
     right = make_author("4", "Otto", "O", publication_range=PublicationRange(1996, 2023))
-    decision = score_pair(left, right)
-    assert decision.label == "distinct"
-    assert "publication_range_gap_conflict" in component_labels(decision)
+    decision = score_pair(left, right, same_author_score_threshold=3.0)
+    assert decision.label == "same_author"
+    assert [(c.label, c.weight) for c in decision.components if "gap" in c.label] == [
+        ("publication_range_gap_conflict", 0.0)
+    ]
     assert "publication_range_span_conflict" not in component_labels(decision)
 
     left = make_author("5", "Otto", "O", publication_range=PublicationRange(1950, 2025))
