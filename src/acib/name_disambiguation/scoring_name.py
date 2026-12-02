@@ -37,6 +37,8 @@ from .scoring_context import ScoringContext, is_general_first_name, pair_scoring
 
 _ENABLE_SURNAME_CONFLICT_BLOCKER = False
 _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
+_GIVEN_NAME_VARIANTS = frozenset({frozenset({"hans", "johann"})})
+_GIVEN_NAME_VARIANT_MATCH_LABEL = "given_name_variant_match"
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,19 +185,42 @@ def score_name_evidence(
     components.extend(
         score_gender_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
     )
-    components.extend(
-        score_given_name_evidence(
-            left,
-            right,
-            context=context,
-            transposed_pair=transposed_pair,
-            structured_given_names=structured_given_names,
-        )
+    given_components = score_given_name_evidence(
+        left,
+        right,
+        context=context,
+        transposed_pair=transposed_pair,
+        structured_given_names=structured_given_names,
     )
-    components.extend(
-        score_initial_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
+    components.extend(given_components)
+    initial_components = score_initial_evidence(
+        left, right, transposed_pair=transposed_pair, weights=weights
     )
+    if (
+        structured_given_names is not None
+        and any(c.label == _GIVEN_NAME_VARIANT_MATCH_LABEL for c in given_components)
+        and _initials_explained_by_given_names(left, right, structured_given_names)
+    ):
+        initial_components = [c for c in initial_components if c.label != "initials_conflict"]
+    components.extend(initial_components)
     return components
+
+
+def _initials_explained_by_given_names(
+    left: AuthorNames, right: AuthorNames, given_names: tuple[str, str]
+) -> bool:
+    """Check that the initials contain no evidence beyond the listed name forms.
+
+    :param left: First profile's name forms.
+    :param right: Second profile's name forms.
+    :param given_names: Structured names accepted as a listed variant pair.
+    :return: Whether every available initial is explained by its profile's given name.
+    """
+    return all(
+        value.upper() == name[:1].upper()
+        for initials, name in ((left.initials, given_names[0]), (right.initials, given_names[1]))
+        for value in initials
+    )
 
 
 def score_gender_evidence(
@@ -477,6 +502,17 @@ def score_given_name_evidence(
     if full_given_names_conflict(left.given_names, right.given_names):
         if transposed_pair is not None:
             return []
+        if (
+            structured_given_names is not None
+            and frozenset(structured_given_names) in _GIVEN_NAME_VARIANTS
+        ):
+            return [
+                ScoreComponent(
+                    _GIVEN_NAME_VARIANT_MATCH_LABEL,
+                    0.0,
+                    "listed given-name variants: " + " ~ ".join(structured_given_names),
+                )
+            ]
         if initials_conflict(left.initials, right.initials):
             return [
                 ScoreComponent(

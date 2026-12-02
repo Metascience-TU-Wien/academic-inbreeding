@@ -73,22 +73,66 @@ def component_labels(decision: PairwiseDecision) -> set[str]:
 
 
 @pytest.mark.parametrize(
-    ("primary_names", "right_orcid", "expected"),
+    ("left_name", "right_name", "left_initials", "right_initials", "source", "relief"),
     [
-        (("tervon", "nora"), "", "same_author"),
-        (None, "", "possible_same_author"),
-        (("tervon", ""), "", "possible_same_author"),
-        (("tervon", "nora elin"), "", "possible_same_author"),
-        (("nora", "tervon"), "", "possible_same_author"),
-        (("tervon", "nora"), "0000-0000-0000-001X", "distinct"),
+        ("Hans", "Johann", "H", "J", ("hans", "johann"), 25.0),
+        ("Johann", "Hans", "J", "H", ("johann", "hans"), 25.0),
+        ("Hans", "Johann", "HK", "J", ("hans", "johann"), 15.0),
+        ("Hans", "Johann", "H", "J", ("", "johann"), 0.0),
+        ("Hans", "Johann", "H", "J", ("hans otto", "johann"), 0.0),
+        ("Chris", "Christopher", "C", "C", ("chris", "christopher"), 0.0),
+        ("Hans", "Hans", "H", "H", ("hans", "johann"), 0.0),
     ],
 )
-def test_exact_primary_names_waive_only_the_transposition_blocker(
+def test_listed_given_name_variants_change_only_explained_conflicts(
+    left_name: str,
+    right_name: str,
+    left_initials: str,
+    right_initials: str,
+    source: tuple[str, str],
+    relief: float,
+) -> None:
+    """Keep other scoring evidence and preserve stronger exact matches."""
+    left = make_author("1", left_name, left_initials)
+    right = make_author("2", right_name, right_initials)
+    baseline = score_pair(left, right)
+    structured = {
+        "1": StructuredProfileName("muller", source[0]),
+        "2": StructuredProfileName("muller", source[1]),
+    }
+
+    scored = score_pair(
+        left, right, context=build_scoring_context(structured_profile_names=structured)
+    )
+
+    assert scored.raw_score == baseline.raw_score + relief
+    if not relief:
+        assert scored.components == baseline.components
+        assert scored.label == baseline.label
+    else:
+        variant = next(c for c in scored.components if c.label == "given_name_variant_match")
+        assert variant.weight == 0.0
+        assert "given_conflict_with_initials_conflict" not in component_labels(scored)
+        assert ("initials_conflict" in component_labels(scored)) == (relief == 15.0)
+        assert scored.label == "distinct"  # Name compatibility alone is not a merge.
+
+
+@pytest.mark.parametrize(
+    ("primary_names", "right_orcid"),
+    [
+        (("tervon", "nora"), ""),
+        (None, ""),
+        (("tervon", ""), ""),
+        (("tervon", "nora elin"), ""),
+        (("nora", "tervon"), ""),
+        (("tervon", "nora"), "0000-0000-0000-001X"),
+    ],
+)
+def test_transposition_is_diagnostic_and_does_not_override_other_evidence(
     primary_names: tuple[str, str] | None,
     right_orcid: str,
-    expected: str,
 ) -> None:
-    """Keep the scored evidence while limiting the waiver to complete exact names."""
+    """Keep the swap diagnostic without requiring a structured-name waiver."""
     common = {
         "name": "Tervon, Nora",
         "surname": "Tervon",
@@ -113,8 +157,12 @@ def test_exact_primary_names_waive_only_the_transposition_blocker(
         left, right, context=build_scoring_context(structured_profile_names=structured)
     )
 
-    assert TRANSPOSED_NAME_FIELDS_LABEL in component_labels(baseline)
-    assert baseline.label == ("distinct" if right_orcid else "possible_same_author")
+    diagnostic = next(c for c in baseline.components if c.label == TRANSPOSED_NAME_FIELDS_LABEL)
+    assert diagnostic.weight == 0.0
+    expected = "distinct" if right_orcid else "same_author"
+    if right_orcid:
+        assert "orcid_conflict" in component_labels(baseline)
+    assert baseline.label == expected
     assert decision.components == baseline.components
     assert decision.raw_score == baseline.raw_score
     assert decision.confidence == baseline.confidence

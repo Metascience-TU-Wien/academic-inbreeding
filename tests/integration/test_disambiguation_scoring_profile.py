@@ -182,6 +182,66 @@ def test_invalid_profile_is_a_configuration_error(
         load_name_disambiguation_config(configured_pairs)
 
 
+@pytest.mark.parametrize("ambiguous_source", [False, True])
+def test_cli_merges_listed_variants_only_with_unambiguous_source_names(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ambiguous_source: bool,
+) -> None:
+    """Resolve structured names and apply the configured shared-journal score."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text(
+        "[thresholds]\nsame_author_score_threshold = 6.0\n"
+        "[weights]\ncurrent_affiliation_id_match = 2.0\njournal_match = 5.0\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    resolved = resolved.loc[resolved["sc_id"] == 1].copy()
+    resolved["researcher_name"] = "Kelvane, Johann"
+    resolved["given_name"] = ["Johann", "Hans"]
+    resolved["initials"] = ["J", "H"]
+    resolved["indexed_name"] = ["Kelvane J.", "Kelvane H."]
+    resolved["name"] = ["Kelvane, Johann", "Kelvane, Hans"]
+    resolved["author_name"] = resolved["name"]
+    resolved.to_csv(config.matching_output, index=False)
+    originals = resolved[["author_id", "surname", "given_name"]].copy()
+    if ambiguous_source:
+        originals.loc[len(originals)] = [102, "Kelvane", "Hector"]
+    originals.to_csv(tmp_path / "candidates.csv", index=False)
+    pd.DataFrame(
+        {
+            "eid": ["article-1", "article-2"],
+            "author_ids": ["101", "102"],
+            "publication_name": ["Journal of Fictional Metrics"] * 2,
+        }
+    ).to_csv(tmp_path / "articles.csv", index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    weights = {c["label"]: c["weight"] for c in literal_eval(decisions.loc[0, "components"])}
+    assert weights["journal_match"] == 5.0
+    assert weights["current_affiliation_id_match"] == 2.0
+    assert decisions.loc[0, "raw_score"] == (-18.0 if ambiguous_source else 7.0)
+    assert decisions.loc[0, "label"] == ("distinct" if ambiguous_source else "same_author")
+    assert ("given_name_variant_match" in weights) != ambiguous_source
+    assert pd.read_csv(config.outputs.clusters)["cluster_id"].nunique() == (
+        2 if ambiguous_source else 1
+    )
+    selection = pd.read_csv(config.outputs.final_author_selection)
+    if not ambiguous_source:
+        assert set(literal_eval(selection.loc[0, "selected_author_ids"])) == {"101", "102"}
+    assert config.matching_output.read_bytes() == upstream
+
+
 @pytest.mark.parametrize("valid_profile", [True, False])
 def test_cli_runs_missing_producer_only_after_loading_profile(
     configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, valid_profile: bool
