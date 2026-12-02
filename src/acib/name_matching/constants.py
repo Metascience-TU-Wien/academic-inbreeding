@@ -20,6 +20,7 @@ from acib.constants import (
     RESEARCHER_ID,
     SUBJECT_AREAS,
     SURNAME,
+    SURNAME_PREFERRED as _SHARED_SURNAME_PREFERRED,
 )
 
 RESOLVED_RESEARCHERS_FILENAME = "resolved_researchers.csv"
@@ -91,6 +92,7 @@ AUTHOR_COLUMNS = (
 
 # Stable result-schema columns.
 MATCH_PRIORITY = "priority"
+SURNAME_PREFERRED = _SHARED_SURNAME_PREFERRED
 AUTHOR_NAME_PREFIX = "name_prefix"
 MAPPING_ID = "mapping_id"
 

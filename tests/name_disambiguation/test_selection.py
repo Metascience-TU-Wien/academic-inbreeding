@@ -100,7 +100,8 @@ def test_political_science_organization_supplies_specific_codes_for_selection() 
     [
         ([1314], [2737, 2737, 2737], "[60011394]", ["22"], "assigned_by_combined_asjc"),
         ([1314] * 3, [2737] * 3 + [None], "[60011394]", [], "manual_selection_required"),
-        ([1400], [2737], "[]", ["11"], "assigned_by_current_affiliation"),
+        ([1400], [2737], "[]", ["22"], "assigned_by_article_asjc"),
+        ([2718], [2737] * 3, "[]", ["11"], "assigned_by_current_affiliation"),
         ([1300], [2700], "[60011394]", [], "manual_selection_required"),
     ],
 )
@@ -277,6 +278,14 @@ def test_combined_selection_checks_distinct_classified_eids_after_ranking(
             ["22"],
             "assigned_by_combined_asjc",
         ),
+        (
+            "Institut für Archäologien",
+            "",
+            (1208, 1204),
+            [1204, 3302],
+            ["22"],
+            "assigned_by_combined_asjc",
+        ),
         ("Fakultät für Geschichte", "", (1208, 1202), [1200], [], "manual_selection_required"),
         (
             "Institut für Osteuropäische Geschichte",
@@ -426,6 +435,15 @@ def test_institute_supplies_specific_evidence_for_selection(
         ("Klinische Abteilung für Anästhesiologie und Intensivmedizin 1", "2700,2703,2706"),
         ("Institut für Philosophie", "1200,1211"),
         ("Institut für Geschichte", "1200,1202"),
+        ("Institut für Archäologien", "1204,3302"),
+        ("Philosophisch-Historische Fakultät", ""),
+        (
+            (
+                '[{"type":"ordered","value":'
+                '["Philosophisch-Historische Fakultät","Institut für Archäologien"]}]'
+            ),
+            "1204,3302",
+        ),
         ("Institut für Bildungswissenschaft", "3304"),
         ("Institute of Discrete Mathematics and Geometry", "2607,2608"),
         ("Institut für Diskrete Mathematik", "2600,2607"),
@@ -457,12 +475,13 @@ def test_political_science_organization_preserves_explicit_asjc_codes() -> None:
         [
             candidate("11", codes="1700", organization="Institut für Staatswissenschaft"),
             candidate("22", organization="Fachbereich Politikwissenschaft"),
+            candidate("33", codes="1200", organization="Institut für Archäologien"),
         ]
     )
 
     prepared = prepare_scoring_author_frame(authors)
 
-    assert prepared["inferred_asjc_codes"].tolist() == ["1700", "3300"]
+    assert prepared["inferred_asjc_codes"].tolist() == ["1700", "3300", "1200"]
 
 
 def test_parent_asjc_matching_retains_parent_coverage_and_code_alignment() -> None:
@@ -548,30 +567,39 @@ def test_reliable_researcher_gender_filters_incompatible_asjc_candidate() -> Non
     assert not male_math["gender_compatible"]
 
 
-def test_current_affiliation_breaks_candidate_cluster_tie() -> None:
+@pytest.mark.parametrize(
+    ("codes", "status", "selected_ids"),
+    [
+        ("2208", "assigned_by_current_affiliation", ["a1"]),
+        ("", "manual_selection_required", []),
+        ("1406", "manual_selection_required", []),
+    ],
+)
+def test_current_affiliation_breaks_tie_only_with_broad_asjc(
+    codes: str, status: str, selected_ids: list[str]
+) -> None:
+    """Require a compatible field before using a unique university match."""
     authors, clusters = selection_inputs(
         [
             candidate(
                 "a1",
-                name="zauner, gerald",
-                given="gerald",
-                subjects='[{"area":"Electrical Engineering","code":2208}]',
+                codes=codes,
+                subjects='[{"code":2203}]',
                 university_name="FH Oberösterreich",
                 affiliation_id_current="101928095.0",
             ),
             candidate(
                 "a2",
-                name="zauner, gerald",
-                given="gerald",
-                subjects='[{"area":"Electrical Engineering","code":2208}]',
+                codes=codes,
+                subjects='[{"code":2203}]',
                 university_name="FH Oberösterreich",
                 affiliation_id_current="60013500.0",
             ),
         ]
     )
-    selection, scores = select_final_author(authors, clusters, sc_id="11213")
-    assert selection.status == "assigned_by_current_affiliation"
-    assert selection.selected_author_ids == ["a1"]
+    selection, scores = select_final_author(authors, clusters, sc_id="fictional-staff")
+    assert selection.status == status
+    assert selection.selected_author_ids == selected_ids
     selected = scores.loc[scores["author_ids"].map(lambda ids: ids == ["a1"])].iloc[0]
     assert selected["university_affiliation_ids"] == [
         "101928095",

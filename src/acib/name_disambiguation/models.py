@@ -103,6 +103,7 @@ class AuthorRecord:
     :param parent_id: Source parent identifier.
     :param historical_identifier: Historical Scopus IDs.
     :param raw: String-valued original source fields.
+    :param canonical_preferred_surname: Normalized preferred surname from the matching artifact.
     """
 
     row_id: str
@@ -129,6 +130,7 @@ class AuthorRecord:
     parent_id: str = ""
     historical_identifier: str = ""
     raw: dict[str, str] = field(default_factory=dict)
+    canonical_preferred_surname: str = ""
 
 
 @dataclass(slots=True)

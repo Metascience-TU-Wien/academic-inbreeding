@@ -153,6 +153,7 @@ def score_name_evidence(
     *,
     context: ScoringContext | None = None,
     structured_given_names: tuple[str, str] | None = None,
+    preferred_surnames: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
     """Score surname, first-name, and initials evidence for a pair.
 
@@ -160,6 +161,7 @@ def score_name_evidence(
     :param right: Name forms for the second author.
     :param context: Optional first-name frequency context.
     :param structured_given_names: Original normalized given names for the pair, if available.
+    :param preferred_surnames: Both preferred surnames, when available.
     :return: Ordered name-based score components.
     """
     components: list[ScoreComponent] = []
@@ -175,7 +177,9 @@ def score_name_evidence(
             )
         )
     weights = pair_scoring_weights(context)
-    components.extend(score_surname_evidence(left, right, weights=weights))
+    components.extend(
+        score_surname_evidence(left, right, weights=weights, preferred_surnames=preferred_surnames)
+    )
     components.extend(
         score_gender_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
     )
@@ -237,19 +241,39 @@ def score_surname_evidence(
     right: AuthorNames,
     *,
     weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+    preferred_surnames: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
-    """Compare normalized surname variants using legacy conflict settings.
+    """Compare preferred surnames and variants using legacy conflict settings.
 
     :param left: Name forms for the first author.
     :param right: Name forms for the second author.
     :param weights: Numeric weights for pair evidence.
+    :param preferred_surnames: Both preferred surnames, when available.
     :return: Exact, compatible, overlapping, or conflicting surname evidence.
     """
-    if not left.surnames or not right.surnames:
+    left_surnames, right_surnames = left.surnames, right.surnames
+    if preferred_surnames is not None:
+        left_preferred, right_preferred = preferred_surnames
+        if left_preferred == right_preferred:
+            return [ScoreComponent("surname_exact", 0.0, f"preferred surnames: {left_preferred}")]
+        left_surnames = unique_values((left_preferred, *left_surnames))
+        right_surnames = unique_values((right_preferred, *right_surnames))
+
+    if not left_surnames or not right_surnames:
         return []
 
-    shared_surnames = sorted(set(left.surnames) & set(right.surnames))
+    shared_surnames = sorted(set(left_surnames) & set(right_surnames))
     if shared_surnames:
+        if preferred_surnames is not None:
+            return [
+                ScoreComponent(
+                    "surname_variant_exact",
+                    0.0,
+                    f"same surname variant: {preview_values(shared_surnames)}; "
+                    f"different preferred surnames: {preferred_surnames[0]} "
+                    f"<-> {preferred_surnames[1]}",
+                )
+            ]
         return [
             ScoreComponent(
                 "surname_exact",
@@ -258,7 +282,7 @@ def score_surname_evidence(
             )
         ]
 
-    compatible_pair = first_match(left.surnames, right.surnames, predicate=surname_compatible)
+    compatible_pair = first_match(left_surnames, right_surnames, predicate=surname_compatible)
     if compatible_pair:
         return [
             ScoreComponent(
@@ -269,8 +293,8 @@ def score_surname_evidence(
         ]
 
     shared_tokens = sorted(
-        core_surname_tokens_from_values(left.surnames)
-        & core_surname_tokens_from_values(right.surnames)
+        core_surname_tokens_from_values(left_surnames)
+        & core_surname_tokens_from_values(right_surnames)
     )
     if shared_tokens:
         return [
@@ -304,18 +328,18 @@ def score_shortened_primary_surname(
 ) -> list[ScoreComponent]:
     """Penalize a strict subset of primary surname components once per pair.
 
-    Determine the penalty from matcher-derived names. Suppress an existing
-    penalty only when both original structured surnames are unambiguous
-    and identical after normalization.
+    Prefer the producer's preferred surname only when both profiles have one.
+    Otherwise keep the search-surname rule and its external-data exception.
 
     :param left: First author profile.
     :param right: Second author profile.
     :param context: Optional index of original structured profile names.
     :return: One penalty, a zero-weight explanation of a suppressed penalty, or no evidence.
     """
+    use_preferred = bool(left.canonical_preferred_surname and right.canonical_preferred_surname)
     shortened = _shortened_surname_pair(
-        left.canonical_surname,
-        right.canonical_surname,
+        left.canonical_preferred_surname if use_preferred else left.canonical_surname,
+        right.canonical_preferred_surname if use_preferred else right.canonical_surname,
         left.canonical_given_name,
         right.canonical_given_name,
     )
@@ -324,7 +348,13 @@ def score_shortened_primary_surname(
 
     left_name = context.structured_profile_names.get(left.author_id) if context else None
     right_name = context.structured_profile_names.get(right.author_id) if context else None
-    if left_name and right_name and left_name.surname and left_name.surname == right_name.surname:
+    if (
+        not use_preferred
+        and left_name
+        and right_name
+        and left_name.surname
+        and left_name.surname == right_name.surname
+    ):
         return [
             ScoreComponent(
                 SHORTENED_PRIMARY_SURNAME_LABEL,
@@ -335,11 +365,12 @@ def score_shortened_primary_surname(
         ]
 
     shorter, longer = shortened
+    source = "preferred Scopus surnames" if use_preferred else "matcher-derived names"
     return [
         ScoreComponent(
             SHORTENED_PRIMARY_SURNAME_LABEL,
             pair_scoring_weights(context).shortened_primary_surname,
-            f"primary surname '{shorter}' contains only part of '{longer}' (matcher-derived names)",
+            f"primary surname '{shorter}' contains only part of '{longer}' ({source})",
         )
     ]
 

@@ -10,7 +10,7 @@ import geopandas as gpd
 import pandas as pd
 import pytest
 
-from acib.constants import AUTHOR_ID, RESEARCHER_ID
+from acib.constants import AUTHOR_ID, RESEARCHER_ID, SURNAME_PREFERRED
 from acib.name_disambiguation.cli import main as disambiguation_main
 from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
@@ -374,6 +374,77 @@ def test_workflow_uses_original_structured_names_without_a_geopackage(
     report = json.loads(outputs.report_jsonl.read_text(encoding="utf-8").splitlines()[0])
     assert entry in json.loads(report["report"])["pairs"][0]["components"]
     assert matching_path.read_bytes() == original_matches
+
+
+def test_workflow_uses_preferred_surnames_only_from_the_matching_artifact(
+    tmp_path: Path,
+) -> None:
+    """Keep the upstream file intact and explain the new penalty in all pair reports."""
+    matching = tmp_path / "matching.csv"
+    articles = tmp_path / "articles.csv"
+    references = tmp_path / "references.csv"
+    candidates = tmp_path / "candidates.csv"
+    rows = pd.DataFrame(
+        {
+            RESEARCHER_ID: [1, 1],
+            AUTHOR_ID: [101, 102],
+            "priority": [1, 1],
+            "eid": ["fictional-profile-a", "fictional-profile-b"],
+            "researcher_name": "Farnvick Merrow, Tavian",
+            "name": "Farnvick, Tavian",
+            "author_name": "Farnvick, Tavian",
+            "surname": "Farnvick",
+            "given_name": "Tavian",
+            "indexed_name": "Farnvick T.",
+            "initials": "T.",
+            "publication_range": "[2020,2024]",
+            "name_variants": "[]",
+            "subject_areas": "[]",
+            "affiliation_ids_current": "[901]",
+        }
+    )
+    pd.DataFrame({AUTHOR_ID: [101, 102], "surname": ["Farnvick", "Farnvick"]}).to_csv(
+        candidates, index=False
+    )
+    pd.DataFrame({"eid": ["fictional-a", "fictional-b"], "author_ids": ["101", "102"]}).to_csv(
+        articles, index=False
+    )
+    pd.DataFrame(columns=["citing_eid", "cited_eid"]).to_csv(references, index=False)
+    scores = {}
+    for mode in ("legacy", "preferred"):
+        artifact = rows.copy()
+        if mode == "preferred":
+            artifact[SURNAME_PREFERRED] = ["Farnvick-Merrow", "Farnvick"]
+        artifact.to_csv(matching, index=False)
+        original = matching.read_bytes()
+        outputs = NameDisambiguationOutputs(tmp_path / mode)
+        config = NameDisambiguationConfig(
+            matching_output=matching,
+            article_author_file_path=articles,
+            article_reference_file_path=references,
+            candidate_authors_file=candidates,
+            outputs=outputs,
+            enable_reporting=False,
+        )
+        run_name_disambiguation(config)
+        assert matching.read_bytes() == original
+        assert all(path.is_file() for path in outputs.all_paths())
+        pair = pd.read_csv(outputs.pair_decisions).iloc[0]
+        scores[mode] = pair["raw_score"]
+        items = {c["label"]: c for c in literal_eval(pair["components"])}
+        if mode == "legacy":
+            assert SHORTENED_PRIMARY_SURNAME_LABEL not in items
+            assert "surname_exact" in items
+        else:
+            assert "surname_exact" not in items
+            assert items["surname_variant_exact"]["weight"] == 0.0
+            penalty = items[SHORTENED_PRIMARY_SURNAME_LABEL]
+            assert penalty["weight"] == -3.0
+            assert "preferred Scopus surnames" in penalty["reason"]
+            assert penalty["reason"] in outputs.report_txt.read_text(encoding="utf-8")
+            report = json.loads(outputs.report_jsonl.read_text(encoding="utf-8").splitlines()[0])
+            assert penalty in json.loads(report["report"])["pairs"][0]["components"]
+    assert scores["preferred"] == scores["legacy"] - 3.0
 
 
 @pytest.mark.parametrize(

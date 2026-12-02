@@ -5,6 +5,7 @@ import pytest
 
 from acib.common.geography import CityCountry
 from acib.common.names import compound_match
+from acib.constants import SURNAME_PREFERRED
 from acib.name_disambiguation.constants import (
     SHORTENED_PRIMARY_SURNAME_LABEL,
     SUBJECT_AREA_OVERLAP_LABEL,
@@ -176,6 +177,75 @@ def test_shortened_primary_surname_is_soft_even_with_a_shared_alias() -> None:
     assert {"surname_exact", SHORTENED_PRIMARY_SURNAME_LABEL} <= component_labels(unanchored)
     assert anchored.raw_score == unanchored.raw_score + 100.0
     assert anchored.label == "same_author"
+
+
+def test_preferred_surnames_separate_primary_and_variant_matches() -> None:
+    """Reduce only the surname score when a shared search name masks a compound."""
+    search = {"surname": "Farnvick", "given_name": "Tavian", "affiliation_ids_current": "[901]"}
+    left = {"author_id": "101", **search}
+    right = {"author_id": "102", **search}
+    legacy = score_pair(author_from_row(left), author_from_row(right))
+    first = author_from_row({**left, SURNAME_PREFERRED: "Farnvick-Merrow"})
+    second = author_from_row({**right, SURNAME_PREFERRED: "Farnvick"})
+    scored = score_pair(first, second)
+    reversed_pair = score_pair(second, first)
+
+    assert legacy.label == "same_author"
+    assert scored.label == reversed_pair.label == "possible_same_author"
+    assert scored.raw_score == reversed_pair.raw_score == legacy.raw_score - 3.0
+    before = {item.label: item for item in legacy.components}
+    after = {item.label: item for item in scored.components}
+    assert "surname_exact" in before and "surname_exact" not in after
+    assert after["surname_variant_exact"].weight == 0.0
+    assert "farnvick merrow <-> farnvick" in after["surname_variant_exact"].reason
+    assert after[SHORTENED_PRIMARY_SURNAME_LABEL].weight == -3.0
+    assert "preferred Scopus surnames" in after[SHORTENED_PRIMARY_SURNAME_LABEL].reason
+    assert {key: item for key, item in before.items() if not key.startswith("surname_")} == {
+        key: item
+        for key, item in after.items()
+        if not key.startswith("surname_") and key != SHORTENED_PRIMARY_SURNAME_LABEL
+    }
+
+
+@pytest.mark.parametrize("unusable", [None, "", " ", "! - !"])
+def test_one_missing_preferred_surname_keeps_the_legacy_pair(unusable: str | None) -> None:
+    """Do not combine a preferred surname on one side with a search name on the other."""
+    left = {"author_id": "101", "surname": "Farnvick-Merrow", "given_name": "Tavian"}
+    right = {"author_id": "102", "surname": "Farnvick", "given_name": "Tavian"}
+    context = build_scoring_context(
+        structured_profile_names={
+            "101": StructuredProfileName("farnvick", "tavian"),
+            "102": StructuredProfileName("farnvick", "tavian"),
+        }
+    )
+    legacy = score_pair(author_from_row(left), author_from_row(right), context=context)
+    partial = score_pair(
+        author_from_row({**left, SURNAME_PREFERRED: "Farnvick-Merrow"}),
+        author_from_row({**right, SURNAME_PREFERRED: unusable}),
+        context=context,
+    )
+    assert partial.components == legacy.components
+    assert (partial.raw_score, partial.confidence, partial.label) == (
+        legacy.raw_score,
+        legacy.confidence,
+        legacy.label,
+    )
+
+
+def test_equal_preferred_surnames_replace_the_search_name_penalty() -> None:
+    """Treat equivalent preferred forms as exact even when the search names differ."""
+    left = {"author_id": "101", "surname": "Färnvick-Merrow", "given_name": "Tavian"}
+    right = {"author_id": "102", "surname": "Färnvick", "given_name": "Tavian"}
+    legacy = score_pair(author_from_row(left), author_from_row(right))
+    preferred = score_pair(
+        author_from_row({**left, SURNAME_PREFERRED: "Färnvick-Merrow"}),
+        author_from_row({**right, SURNAME_PREFERRED: "Faernvick Merrow"}),
+    )
+    assert SHORTENED_PRIMARY_SURNAME_LABEL in component_labels(legacy)
+    assert SHORTENED_PRIMARY_SURNAME_LABEL not in component_labels(preferred)
+    exact = next(item for item in preferred.components if item.label == "surname_exact")
+    assert "preferred surnames: farnvick merrow" in exact.reason
+    assert preferred.raw_score == legacy.raw_score + 3.0
 
 
 @pytest.mark.parametrize(

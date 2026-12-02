@@ -20,6 +20,7 @@ from acib.constants import (
     HISTORICAL_IDENTIFIER,
     SUBJECT_AREAS,
     SURNAME,
+    SURNAME_PREFERRED,
 )
 from acib.name_disambiguation.constants import (
     CANONICAL_GIVEN_NAME,
@@ -167,6 +168,9 @@ def author_from_row(row: Mapping[str, Any]) -> AuthorRecord:
         parent_id=values.get(_PARENT_ID_COLUMN, ""),
         historical_identifier=values.get(HISTORICAL_IDENTIFIER, ""),
         raw=values,
+        canonical_preferred_surname=" ".join(
+            normalize_person_name(values.get(SURNAME_PREFERRED, "")).split()
+        ),
     )
 
 

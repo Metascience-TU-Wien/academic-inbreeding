@@ -66,6 +66,7 @@ DOMAIN_SHARE_COLUMNS: tuple[str, ...] = (
 )
 UNIVERSITY_NAME = "university_name"
 SURNAME = "surname"
+SURNAME_PREFERRED = "surname_preferred"
 GIVEN_NAME = "given_name"
 HISTORICAL_IDENTIFIER = "historical_identifier"
 SUBJECT_AREAS = "subject_areas"

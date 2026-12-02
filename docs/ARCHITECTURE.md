@@ -36,6 +36,13 @@ Implemented contracts:
   can be null. Numeric author IDs are converted to `int64` from integer values
   or numeric strings; nullable affiliation IDs use pandas `Int64`. Other
   researcher metadata is retained as allowed extra columns.
+  New matching outputs append `surname_preferred`, a nullable string from
+  the original Scopus candidate `surname`, keyed by author ID. Blank source
+  values are ignored; conflicting nonblank spellings after trimming leave
+  the field empty. This also applies to pre-resolved IDs, which may have no
+  candidate profile. `surname` retains its existing meaning. The new column
+  is optional when validating existing artifacts; matching owns the column
+  and rejects a conflicting researcher metadata column.
 - `DisambiguationAuthorSchema` (`schemas/authors.py`) validates prepared
   author rows at the pair-scoring boundary. The same module defines contracts
   for the four tabular disambiguation artifacts and extends the Scopus input
@@ -286,6 +293,10 @@ GeoPackage's affiliation ID, city, and country projection, executes researcher
 batches, validates tabular outputs, and persists results. No freshness or stale
 artifact detection is performed; an existing artifact is checked only for
 presence and schema validity before runner reuse.
+Disambiguation uses `surname_preferred` for primary surname evidence only
+when both matched profiles provide it. Older artifacts and pairs with
+missing preferred surnames retain the search-surname comparison. The
+optional field does not cause a producer rerun.
 
 Disambiguation tabular field names are centralized in
 `acib.name_disambiguation.constants`; researcher, author, publication, and

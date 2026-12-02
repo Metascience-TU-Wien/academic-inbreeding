@@ -35,7 +35,6 @@ from .constants import (
     STRONG_INITIAL_ONLY_ANCHOR_LABELS,
     TEMPORAL_CONFLICT_OVERRIDE_ANCHOR_LABELS,
     TEMPORAL_HARD_CONFLICT_LABELS,
-    TRANSPOSED_NAME_FIELDS_LABEL,
 )
 from .models import AuthorRecord, PairwiseDecision, ScoreComponent
 from .parsing import author_records_from_frame
@@ -160,6 +159,11 @@ def score_pair(
         if left_primary is not None and right_primary is not None
         else None
     )
+    preferred_surnames = (
+        (left.canonical_preferred_surname, right.canonical_preferred_surname)
+        if left.canonical_preferred_surname and right.canonical_preferred_surname
+        else None
+    )
 
     components.extend(
         score_name_evidence(
@@ -167,6 +171,7 @@ def score_pair(
             right_names,
             context=context,
             structured_given_names=structured_given_names,
+            preferred_surnames=preferred_surnames,
         )
     )
     components.extend(score_shortened_primary_surname(left, right, context=context))
@@ -200,21 +205,8 @@ def score_pair(
     raw_score = round(sum(component.weight for component in components), 3)
     # Very large configured penalties already round to zero confidence.
     confidence = 0.0 if raw_score < -100.0 else round(sigmoid(raw_score / 4.0), 3)
-    classification_components = components
-    if (
-        left_primary
-        and left_primary.surname
-        and left_primary.given_name
-        and left_primary == right_primary
-        and any(component.label == TRANSPOSED_NAME_FIELDS_LABEL for component in components)
-    ):
-        # Retain the diagnostic and its scoring effects, but do not let
-        # a secondary name variant override matching structured primary names.
-        classification_components = [
-            c for c in components if c.label != TRANSPOSED_NAME_FIELDS_LABEL
-        ]
     label = classify_pair(
-        classification_components,
+        components,
         raw_score,
         same_author_score_threshold=same_author_score_threshold,
         possible_author_score_threshold=possible_author_score_threshold,
@@ -290,7 +282,6 @@ def has_weak_name_bridge_risk(components: list[ScoreComponent]) -> bool:
     weak_labels = {
         INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL,
         GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
-        TRANSPOSED_NAME_FIELDS_LABEL,
     }
     return any(component.label in weak_labels for component in components)
 

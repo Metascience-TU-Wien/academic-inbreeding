@@ -493,6 +493,16 @@ def select_final_author(
             selection_scores,
         )
 
+    current_affiliation_selection = select_by_current_affiliation(
+        selectable_scores=selectable_scores,
+        selection_scores=selection_scores,
+        sc_id=sc_id,
+        inferred_codes=inferred_codes,
+        inferred_labels=inferred_labels,
+    )
+    if current_affiliation_selection is not None:
+        return current_affiliation_selection, selection_scores
+
     combined_selection = _select_by_affiliation_and_publication_subjects(
         selectable_scores=selectable_scores,
         selection_scores=selection_scores,
@@ -503,16 +513,6 @@ def select_final_author(
     )
     if combined_selection is not None:
         return combined_selection, selection_scores
-
-    current_affiliation_selection = select_by_current_affiliation(
-        selectable_scores=selectable_scores,
-        selection_scores=selection_scores,
-        sc_id=sc_id,
-        inferred_codes=inferred_codes,
-        inferred_labels=inferred_labels,
-    )
-    if current_affiliation_selection is not None:
-        return current_affiliation_selection, selection_scores
 
     if not inferred_codes:
         if researcher_gender.reliable and len(selectable_scores) == 1:
@@ -735,39 +735,33 @@ def select_by_current_affiliation(
     inferred_codes: list[int],
     inferred_labels: list[str],
 ) -> FinalAuthorSelection | None:
-    """Select a unique cluster matching the researcher's current institution.
+    """Select a unique cluster matching both current institution and broad ASJC.
 
     :param selectable_scores: Scores restricted to gender-compatible clusters.
     :param selection_scores: Scores for all candidate clusters.
     :param sc_id: Researcher identifier.
     :param inferred_codes: Inferred subject codes for the researcher.
     :param inferred_labels: Human-readable inferred subject labels.
-    :return: Assignment when one cluster uniquely matches, otherwise ``None``.
+    :return: Assignment when exactly one cluster matches both criteria, otherwise ``None``.
     """
-    if CURRENT_AFFILIATION_OVERLAP_COUNT not in selectable_scores.columns:
+    required_columns = {
+        CURRENT_AFFILIATION_OVERLAP_COUNT,
+        ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT,
+        PROFILE_PARENT_SUBJECT_OVERLAP_COUNT,
+    }
+    if not required_columns.issubset(selectable_scores.columns):
         return None
 
-    ranked = selectable_scores.sort_values(
-        [
-            CURRENT_AFFILIATION_OVERLAP_COUNT,
-            INFERRED_CODE_OVERLAP_COUNT,
-            INFERRED_CODE_COVERAGE,
-            OVERLAP_COUNT,
-            INFERRED_COVERAGE,
-            CLUSTER_SIZE,
-        ],
-        ascending=[False, False, False, False, False, False],
-    ).reset_index(drop=True)
-    best = ranked.iloc[0]
-    second = ranked.iloc[1] if len(ranked) > 1 else None
-    best_overlap_count = int(best[CURRENT_AFFILIATION_OVERLAP_COUNT])
-    second_overlap_count = (
-        int(second[CURRENT_AFFILIATION_OVERLAP_COUNT]) if second is not None else 0
+    has_broad_overlap = selectable_scores[ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT].gt(0) | (
+        selectable_scores[PROFILE_PARENT_SUBJECT_OVERLAP_COUNT].gt(0)
     )
-
-    if best_overlap_count <= 0 or best_overlap_count <= second_overlap_count:
+    matches = selectable_scores[
+        selectable_scores[CURRENT_AFFILIATION_OVERLAP_COUNT].gt(0) & has_broad_overlap
+    ]
+    if len(matches) != 1:
         return None
 
+    best = matches.iloc[0]
     return FinalAuthorSelection(
         sc_id=sc_id,
         status="assigned_by_current_affiliation",
@@ -778,7 +772,7 @@ def select_by_current_affiliation(
         inferred_asjc_codes=inferred_codes,
         scopus_asjc_codes=best[CLUSTER_SUBJECT_CODES],
         inferred_asjc_labels=inferred_labels,
-        reason="best cluster has a unique current-affiliation match to the researcher university",
+        reason="only one cluster matches both the current university and broad ASJC field",
     )
 
 

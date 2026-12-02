@@ -5,14 +5,19 @@
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from structlog.testing import capture_logs
 
+from acib.constants import SURNAME_PREFERRED
 from acib.name_disambiguation.author_addresses import coauthor_address_pairs
 from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
 )
-from acib.name_disambiguation.history import scopus_aliases_from_profiles
+from acib.name_disambiguation.history import (
+    canonicalize_candidates,
+    scopus_aliases_from_profiles,
+)
 from acib.name_disambiguation.input import prepare_name_disambiguation_inputs
 from acib.name_disambiguation.scoring_context import build_publication_evidence_index
 from acib.name_disambiguation.workflow import compute_name_disambiguation
@@ -48,6 +53,43 @@ def test_profile_history_logs_unusable_claims_without_applying_them() -> None:
     assert "conflicting targets" in warnings["4101"]
     assert "cycle" in warnings["4104"] and "cycle" in warnings["4105"]
     assert "missing target ID" in warnings["4106"]
+
+
+@pytest.mark.parametrize(
+    ("same_match", "profile_surname", "expected"),
+    [
+        (True, None, "Vossel-Darwen"),
+        (False, "Vossel-Darwen", "Vossel-Darwen"),
+        (False, None, None),
+    ],
+    ids=["active-match", "active-profile-with-preferred", "active-profile-without-preferred"],
+)
+def test_history_never_carries_a_retired_profiles_preferred_surname(
+    same_match: bool, profile_surname: str | None, expected: str | None
+) -> None:
+    """Keep the active name if available, or discard the retired name."""
+    matching = pd.DataFrame(
+        [
+            {"sc_id": 1, "author_id": 101, "priority": 1, SURNAME_PREFERRED: "Harlowe"},
+            *(
+                [{"sc_id": 1, "author_id": 102, "priority": 2, SURNAME_PREFERRED: "Vossel-Darwen"}]
+                if same_match
+                else []
+            ),
+        ]
+    )
+    active = pd.DataFrame({"author_id": [102], "name": ["Vossel, Nella"]})
+    if profile_surname is not None:
+        active[SURNAME_PREFERRED] = profile_surname
+
+    result = canonicalize_candidates(matching, aliases={"101": "102"}, profiles=active)
+
+    assert result["author_id"].tolist() == [102]
+    actual = result.iloc[0][SURNAME_PREFERRED]
+    if expected is None:
+        assert pd.isna(actual)
+    else:
+        assert actual == expected
 
 
 def test_history_retains_publication_and_citation_evidence_at_the_original_positions() -> None:

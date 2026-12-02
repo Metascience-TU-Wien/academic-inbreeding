@@ -26,6 +26,8 @@ from acib.constants import (
     AUTHOR_ID,
     EID,
     RESEARCHER_ID,
+    SURNAME,
+    SURNAME_PREFERRED,
     UNIVERSITY_NAME,
 )
 from acib.name_matching.config import NameMatchingConfig
@@ -271,6 +273,25 @@ def _is_blank_value(value: object) -> bool:
     return str(value).strip().lower() in {"", "nan", "none", "null", "[]", "<na>"}
 
 
+def _preferred_surnames_by_author(authors: pd.DataFrame) -> pd.Series:
+    """Index original profile surnames without choosing between conflicting rows.
+
+    :param authors: Validated candidate rows before name preparation.
+    :return: Nonblank preferred surnames indexed by Scopus author ID.
+    """
+    if SURNAME not in authors:
+        return pd.Series(dtype="string")
+    surnames = authors[SURNAME].astype("string").str.strip()
+    unique_names = (
+        authors[[AUTHOR_ID]]
+        .assign(**{SURNAME: surnames})
+        .loc[surnames.notna() & surnames.ne("")]
+        .drop_duplicates()
+        .drop_duplicates(subset=AUTHOR_ID, keep=False)
+    )
+    return unique_names.set_index(AUTHOR_ID)[SURNAME]
+
+
 def compute_name_matching(
     inputs: NameMatchingInputs,
     config: NameMatchingConfig,
@@ -280,7 +301,8 @@ def compute_name_matching(
     :param inputs: Validated researcher and candidate-author DataFrames.
     :param config: Settings loaded from the ``[name_matching]`` TOML table.
     :return: Validated resolved researcher-to-author records.
-    :raises ValueError: If researcher metadata restoration changes the row count.
+    :raises ValueError: If researcher metadata uses the reserved preferred-surname column.
+    :raises RuntimeError: If researcher metadata restoration changes the row count.
     """
     inputs = prepare_name_matching_inputs(
         inputs.researchers,
@@ -288,6 +310,12 @@ def compute_name_matching(
         researcher_output_metadata=inputs.researcher_output_metadata,
     )
     researcher_metadata = inputs.researchers
+    researcher_output_metadata = inputs.researcher_output_metadata
+    metadata = (
+        researcher_metadata if researcher_output_metadata is None else researcher_output_metadata
+    )
+    if SURNAME_PREFERRED in metadata:
+        raise ValueError(f"Researcher metadata uses the reserved column {SURNAME_PREFERRED!r}")
     if config.enable_organisation_filter and UNIVERSITY_NAME not in researcher_metadata:
         raise ValueError(
             f"Researcher input requires {UNIVERSITY_NAME!r} when organization filtering is enabled"
@@ -365,11 +393,7 @@ def compute_name_matching(
     resolved = resolved.loc[
         :, [column for column in resolved.columns if column in matching_metadata_columns]
     ]
-    researcher_output_metadata = inputs.researcher_output_metadata
-    if researcher_output_metadata is None:
-        researcher_output_metadata = researcher_metadata.copy()
-    else:
-        researcher_output_metadata = researcher_output_metadata.copy()
+    researcher_output_metadata = metadata.copy()
     researcher_output_metadata[RESEARCHER_ID] = researcher_metadata[RESEARCHER_ID].array
     if config.existing_scopus_author_id_column is not None:
         researcher_output_metadata = researcher_output_metadata.drop(
@@ -403,7 +427,13 @@ def compute_name_matching(
     output = MatchingOutputSchema.validate(output, lazy=True)
     ordered_columns = [column for column in _SOURCE_OUTPUT_COLUMN_ORDER if column in output]
     ordered_columns.extend(column for column in output.columns if column not in ordered_columns)
-    output = output.loc[:, ordered_columns]
+    output = output.loc[:, ordered_columns].assign(
+        **{
+            SURNAME_PREFERRED: output[AUTHOR_ID]
+            .map(_preferred_surnames_by_author(inputs.candidate_authors))
+            .astype("string")
+        }
+    )
     return NameMatchingResult(
         resolved_researchers=output,
         matching_details=matching_details,

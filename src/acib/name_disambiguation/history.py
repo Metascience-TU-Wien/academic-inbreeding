@@ -21,6 +21,7 @@ from acib.constants import (
     AUTHOR_ID,
     HISTORICAL_IDENTIFIER,
     RESEARCHER_ID,
+    SURNAME_PREFERRED,
 )
 from acib.name_disambiguation.scoring_evidence import (
     normalize_current_affiliation_id,
@@ -198,4 +199,12 @@ def _replace_profile_values(
         ).astype("object")
         candidates.loc[rows, column] = (
             targets.map(profile_rows[column]).to_numpy() if column in profile_rows else pd.NA
+        )
+    if SURNAME_PREFERRED in candidates:
+        # A redirect must not attribute the historical profile's preferred name to its target.
+        candidates[SURNAME_PREFERRED] = candidates[SURNAME_PREFERRED].astype("object")
+        candidates.loc[rows, SURNAME_PREFERRED] = (
+            targets.map(profile_rows[SURNAME_PREFERRED]).to_numpy()
+            if SURNAME_PREFERRED in profile_rows
+            else pd.NA
         )
