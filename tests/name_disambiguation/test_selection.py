@@ -151,6 +151,51 @@ def test_physiology_selection_combines_current_affiliation_and_specific_publicat
     assert result.status == status
 
 
+@pytest.mark.parametrize(
+    ("specific_papers", "expected_status"),
+    [(2, "assigned_by_current_affiliation"), (3, "assigned_by_combined_asjc")],
+)
+def test_specific_publication_rule_precedes_unique_broad_affiliation_match(
+    specific_papers: int, expected_status: str
+) -> None:
+    """Prefer the specific rule at its unchanged evidence boundary.
+
+    :param specific_papers: Number of articles with the target specialty.
+    :param expected_status: Rule that should select the affiliated candidate.
+    """
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                codes="1314",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
+                subjects='[{"code":1300}]',
+            ),
+            candidate("22", codes="1314", university_name="MEDUNI Wien"),
+        ]
+    )
+    articles = pd.DataFrame(
+        [
+            {
+                "eid": f"fictional-specific-{index}",
+                "author_ids": "11",
+                "subject_areas": [{"code": 1314}],
+            }
+            for index in range(specific_papers)
+        ]
+        + [{"eid": "fictional-broad-only", "author_ids": "11", "subject_areas": [{"code": 1300}]}]
+    )
+
+    result, _ = select_final_author(
+        authors, clusters, "fictional-staff", context=build_scoring_context(articles)
+    )
+
+    assert result.selected_author_ids == ["11"]
+    assert result.status == expected_status
+    assert result.possible_clusters == [["11"], ["22"]]
+
+
 def test_combined_selection_weights_cluster_members_by_publication_count() -> None:
     """A short strong fragment cannot outweigh its cluster's longer unrelated record."""
     authors, clusters = selection_inputs(

@@ -605,6 +605,67 @@ def test_workflow_propagates_weighted_asjc_configuration(tmp_path: Path, workers
         ]
 
 
+def test_workflow_exports_preferred_specific_publication_selection(tmp_path: Path) -> None:
+    """Keep distinct clusters while exporting the specific-evidence selection.
+
+    :param tmp_path: Isolated location for generated artifacts.
+    """
+    matched = pd.DataFrame(
+        [
+            {
+                RESEARCHER_ID: 1,
+                AUTHOR_ID: author_id,
+                "priority": 1,
+                "eid": f"profile-{author_id}",
+                "researcher_name": "Aldrevik, Tamira",
+                "author_name": "Aldrevik, Tamira",
+                "name": "Aldrevik, Tamira",
+                "surname": "Aldrevik",
+                "given_name": "Tamira",
+                "indexed_name": "Aldrevik T.",
+                "initials": "T",
+                "publication_range": "[2020, 2024]",
+                "name_variants": "[]",
+                "subject_areas": subjects,
+                "affiliation_ids_current": affiliations,
+                "university_name": "MEDUNI Wien",
+                "organization": "Institut für Physiologie",
+            }
+            for author_id, subjects, affiliations in (
+                (11, '[{"code":1300}]', "[60011394]"),
+                (22, "[]", "[]"),
+            )
+        ]
+    )
+    articles = pd.DataFrame(
+        {
+            "eid": ["fictional-a", "fictional-b", "fictional-c"],
+            "author_ids": ["11"] * 3,
+            "subject_areas": ['[{"code":1314}]'] * 3,
+        }
+    )
+    inputs = prepare_name_disambiguation_inputs(
+        matched, articles, pd.DataFrame(columns=["citing_eid", "cited_eid"])
+    )
+    config = NameDisambiguationConfig(
+        matching_output=tmp_path / "matching.csv",
+        article_author_file_path=tmp_path / "articles.csv",
+        article_reference_file_path=tmp_path / "references.csv",
+        outputs=NameDisambiguationOutputs(directory=tmp_path / "outputs"),
+        max_workers=1,
+        same_author_score_threshold=30.0,
+    )
+
+    result = compute_name_disambiguation(inputs, config)
+    save_name_disambiguation_results(result, config)
+
+    assert result.clusters[DISAMBIGUATED_CLUSTER_ID].nunique() == 2
+    final = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+    assert literal_eval(final["selected_author_ids"]) == ["11"]
+    assert final["status"] == "assigned_by_combined_asjc"
+    assert "specific publication ASJC share" in final["reason"]
+
+
 def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path) -> None:
     """Compute from supplied frames without requiring generated input artifacts.
 

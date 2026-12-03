@@ -498,16 +498,6 @@ def select_final_author(
             selection_scores,
         )
 
-    current_affiliation_selection = select_by_current_affiliation(
-        selectable_scores=selectable_scores,
-        selection_scores=selection_scores,
-        sc_id=sc_id,
-        inferred_codes=inferred_codes,
-        inferred_labels=inferred_labels,
-    )
-    if current_affiliation_selection is not None:
-        return current_affiliation_selection, selection_scores
-
     combined_selection = _select_by_affiliation_and_publication_subjects(
         selectable_scores=selectable_scores,
         selection_scores=selection_scores,
@@ -518,6 +508,16 @@ def select_final_author(
     )
     if combined_selection is not None:
         return combined_selection, selection_scores
+
+    current_affiliation_selection = select_by_current_affiliation(
+        selectable_scores=selectable_scores,
+        selection_scores=selection_scores,
+        sc_id=sc_id,
+        inferred_codes=inferred_codes,
+        inferred_labels=inferred_labels,
+    )
+    if current_affiliation_selection is not None:
+        return current_affiliation_selection, selection_scores
 
     if not inferred_codes:
         if researcher_gender.reliable and len(selectable_scores) == 1:

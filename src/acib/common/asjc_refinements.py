@@ -177,6 +177,7 @@ _DISCIPLINES: tuple[tuple[tuple[int, ...], str], ...] = (
     ((1710,), r"datenbanktechnologie|database systems|wirtschaftsinformatik|business informatics"),
     ((1710,), r"information systems|databases and artificial intelligence"),
     ((1711,), r"signalverarbeitung|signal processing"),
+    ((1700,), r"^it services and softwareentwicklung$"),
     ((1712,), r"softwareentwicklung|software (?:systems )?engineering|compilers and languages"),
     ((1712,), r"systemsoftware|systems software|software intensive systems"),
     ((1712,), r"mobile software development|software design and cloud computing"),
@@ -597,6 +598,14 @@ _DISCIPLINES: tuple[tuple[tuple[int, ...], str], ...] = (
     ((3304,), r"^competence center for financial education$"),
     ((3321,), r"zentrum fur e governance|e governance in wirtschaft und verwaltung"),
     ((3404,), r"kleintierchirurgie"),
+    # Explicit disciplinary phrases from the professor single-cluster audit.
+    ((1314, 2800), r"neurophysiologie|neurophysiology"),
+    ((1311,), r"genetische epidemiologie|genetic epidemiology"),
+    ((1508,), r"thermochemical process engineering"),
+    ((1909,), r"ingenieurgeologie"),
+    ((2705,), r"cardiovascular and thoracic surgery"),
+    ((2708, 2723), r"translational immunodermatology"),
+    ((3500,), r"zahnersatzkunde"),
 )
 _PATTERNS = tuple((codes, re.compile(rf"\b(?:{pattern})\b")) for codes, pattern in _DISCIPLINES)
 _ADMINISTRATIVE_UNITS = re.compile(
@@ -731,6 +740,59 @@ _INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
     ("university of vienna", "department fur verhaltens und kognitionsbiologie"): (1105,),
     ("university of vienna", "institut wiener kreis"): (1207,),
     ("university of vienna", "forschungsgruppe workflow systems and technology"): (1710,),
+    # Verified institution and leaf, rather than a blanket university profile.
+    ("boku wien", "alpine naturgefahren"): (1904, 2213),
+    ("fh burgenland", "dep gesundheit and soziales"): (3300, 3600),
+    ("mci hochschule", "medical and health technologies"): (2204,),
+    ("meduni wien", "zentrum fur hirnforschung"): (2800,),
+    ("montanuni leoben", "lehrstuhl fur aufbereitung und veredlung"): (1506, 1508),
+    ("montanuni leoben", "lehrstuhl fur drilling and completion engineering"): (2100, 2200),
+    ("montanuni leoben", "lehrstuhl fur mechanik"): (2200,),
+    ("tu graz", "institut fur fahrzeugsicherheit"): (2203, 2213),
+    ("tu wien", "institute of computer technology"): (1700, 2208),
+    ("tu wien", "institute of mechanics of materials and structures"): (2205, 2211),
+    ("tu wien", "research unit of autonomous systems"): (1702, 2207),
+    ("tu wien", "research unit of building materials"): (2215, 2500),
+    ("tu wien", "research unit of fluid flow machinery"): (1507, 2210),
+    ("tu wien", "research unit of parallel computing"): (1703, 1708),
+    ("tu wien", "research group for bioanalytics"): (1602,),
+    ("tu wien", "research group for inorganic materials"): (1604, 2505),
+    ("tu wien", "research group for surface analytics trace analytics and chemometry"): (1602,),
+    ("tu wien", "research unit of visual analytics"): (1704,),
+    ("uni klagenfurt", "ifk abteilung visuelle kultur"): (3316,),
+    ("uni innsbruck", "forschungsinstitut brenner archiv"): (1208,),
+    ("uni innsbruck", "unit for peace and conflict studies"): (3300, 3320),
+    ("university of vienna", "department fur botanik und biodiversitatsforschung"): (1105, 1110),
+    ("university of vienna", "forschungsgruppe visualization and data analysis"): (1704,),
+    ("university of vienna", "institut fur sport und bewegungswissenschaft"): (
+        1314,
+        2916,
+        3304,
+        3312,
+    ),
+    ("vet meduni wien", "messerli forschungsinstitut fur mensch tier beziehung"): (
+        1105,
+        1211,
+        3400,
+    ),
+    # The institution's accreditation record identifies the numbered units.
+    ("fh militarwissenschaften", "fh stg fachbereich 2"): (3200, 3304),
+    ("fh militarwissenschaften", "fh stg fachbereich 3"): (1202, 1400, 3308, 3320),
+    (
+        "fh militarwissenschaften",
+        "dozentur fur vergleichende militarische fuhrungsausbildung doz vergl milfuausb",
+    ): (3304,),
+    (
+        "fh militarwissenschaften",
+        (
+            "bachelor studiengang militarische informations und kommunikationstechnologische "
+            "fuhrung bastg mil ikt fu"
+        ),
+    ): (1700, 2200),
+    (
+        "fh militarwissenschaften",
+        "doz ikt einsatz and elektronische kampffuhrung ikt einsatz and eloka",
+    ): (2208,),
 }
 _INSTITUTION_ALIASES = {
     "universitat wien": "university of vienna",
@@ -742,6 +804,8 @@ _INSTITUTION_ALIASES = {
     "universitat fur musik und darstellende kunst graz": "kunstuni graz",
     "medizinische universitat innsbruck": "meduni innsbruck",
     "hochschule campus wien": "fh campus wien",
+    "fh miles": "fh militarwissenschaften",
+    "fachhochschule fur angewandte militarwissenschaften": "fh militarwissenschaften",
 }
 
 
