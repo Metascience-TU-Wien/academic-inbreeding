@@ -28,6 +28,7 @@ from acib.name_disambiguation.constants import (
     CURRENT_AFFILIATION_OVERLAP_IDS,
     DECISION_LABEL,
     DISAMBIGUATED_CLUSTER_ID,
+    EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     GENDER_COMPATIBLE,
     INFERRED_COVERAGE,
     LEFT_AUTHOR_ID,
@@ -65,7 +66,11 @@ _TABLE2_COMPONENTS: list[tuple[str, str | tuple[str, ...], str]] = [
     ),
     (
         "shared_first_name",
-        ("shared_first_name_general", "shared_first_name_nongeneral"),
+        (
+            "shared_first_name_general",
+            "shared_first_name_nongeneral",
+            EXACT_TRANSPOSED_NAME_MATCH_LABEL,
+        ),
         "no scored shared first-name evidence",
     ),
     (

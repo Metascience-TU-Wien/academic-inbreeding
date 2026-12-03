@@ -9,6 +9,7 @@ from acib.common.geography import CityCountry
 from acib.common.names import compound_match
 from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
 from acib.name_disambiguation.constants import (
+    EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
     SHORTENED_PRIMARY_SURNAME_LABEL,
     SUBJECT_AREA_OVERLAP_LABEL,
@@ -23,6 +24,7 @@ from acib.name_disambiguation.models import (
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
 from acib.name_disambiguation.scoring import build_scoring_context, score_pair
 from acib.name_disambiguation.scoring_common import surname_compatible
+from acib.name_disambiguation.scoring_config import PairScoringWeights
 
 
 def make_author(
@@ -239,6 +241,51 @@ def test_preferred_swap_scores_only_residual_crossed_given_names(
         or item.label == "initials_conflict"
     ]
     assert evidence == expected
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("left_given", "right_surname", "right_given", "variants", "expected_bonus"),
+    [
+        ("Tavian", "Tavian", "Farnvick", "[]", True),
+        ("T.", "T.", "Farnvick", "[]", False),
+        ("Tavian", "Tavian", "Farnvick-Keldrin", "[]", False),
+        ("Tavian", "Orel", "Farnvick", '[{"surname":"Tavian","given_name":"Farnvick"}]', False),
+        ("Tavian", "Tavian", "Farnvick", '[{"surname":"Farnvick","given_name":"Tavian"}]', False),
+        ("Farnvick", "Farnvick", "Farnvick", "[]", False),
+    ],
+)
+def test_exact_name_swap_bonus_rewards_only_distinct_full_fields_without_duplicate_credit(
+    reverse: bool,
+    left_given: str,
+    right_surname: str,
+    right_given: str,
+    variants: str,
+    expected_bonus: bool,
+) -> None:
+    """Compare exact swaps with partial, variant-only, and already scored names."""
+    first = author_from_row({"author_id": "71", "surname": "Farnvick", "given_name": left_given})
+    second = author_from_row(
+        {
+            "author_id": "72",
+            "surname": right_surname,
+            "given_name": right_given,
+            "name_variants": variants,
+        }
+    )
+    left, right = (second, first) if reverse else (first, second)
+    baseline = score_pair(left, right)
+    scored = score_pair(
+        left,
+        right,
+        context=build_scoring_context(
+            scoring_weights=PairScoringWeights(exact_transposed_name_match=3.0)
+        ),
+    )
+    assert baseline.raw_score + (3.0 if expected_bonus else 0.0) == scored.raw_score
+    bonus = [c for c in scored.components if c.label == EXACT_TRANSPOSED_NAME_MATCH_LABEL]
+    assert [c.weight for c in bonus] == ([3.0] if expected_bonus else [])
+    assert [c for c in scored.components if c not in bonus] == baseline.components
 
 
 @pytest.mark.parametrize("reverse", [False, True])

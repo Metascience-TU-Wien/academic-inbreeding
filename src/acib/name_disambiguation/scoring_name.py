@@ -12,9 +12,11 @@ from dataclasses import dataclass, replace
 from acib.common.names import surname_tokens, unmatched_name_tokens
 
 from .constants import (
+    EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
     PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
     SHORTENED_PRIMARY_SURNAME_LABEL,
+    TRANSPOSED_NAME_FIELDS_LABEL,
 )
 from .gender import (
     combine_gender_evidence,
@@ -184,7 +186,7 @@ def score_name_evidence(
     if transposed_pair is not None:
         components.append(
             ScoreComponent(
-                "transposed_name_fields",
+                TRANSPOSED_NAME_FIELDS_LABEL,
                 0.0,
                 "surname/given-name fields appear to be swapped: "
                 f"{transposed_pair[0]}, {transposed_pair[1]}"
@@ -218,6 +220,21 @@ def score_name_evidence(
             preferred_given_names=preferred_given_names,
         )
     components.extend(given_components)
+    if (
+        weights.exact_transposed_name_match > 0
+        and not any(component.weight > 0 for component in given_components)
+        and _is_exact_name_field_swap(
+            preferred_surnames or (left.primary_surname, right.primary_surname),
+            preferred_given_names or (left.primary_given_name, right.primary_given_name),
+        )
+    ):
+        components.append(
+            ScoreComponent(
+                EXACT_TRANSPOSED_NAME_MATCH_LABEL,
+                weights.exact_transposed_name_match,
+                "exact cross-field match of spelled-out surname and given name",
+            )
+        )
     initial_components = score_initial_evidence(
         left, right, transposed_pair=transposed_pair, weights=weights
     )
@@ -974,6 +991,23 @@ def _initial_only_later_given_initial_match(*, initial_only_name: str, full_name
 
 def _ordered_given_tokens(value: str) -> list[str]:
     return [token.rstrip(".") for token in re.split(r"[-\s]+", value) if token.rstrip(".")]
+
+
+def _is_exact_name_field_swap(surnames: tuple[str, str], given_names: tuple[str, str]) -> bool:
+    """Check for two distinct, spelled-out name fields in exactly reversed order.
+
+    :param surnames: Normalized preferred or primary surnames in profile order.
+    :param given_names: Normalized preferred or primary given names in profile order.
+    :return: Whether both crossed fields match without initials or partial names.
+    """
+    left_surname, right_surname = surnames
+    left_given, right_given = given_names
+    if left_surname == right_surname or left_surname != right_given or right_surname != left_given:
+        return False
+    tokens = [_ordered_given_tokens(name) for name in given_names]
+    return all(tokens) and all(
+        len(token) > 1 and token.isalpha() for name_tokens in tokens for token in name_tokens
+    )
 
 
 def score_initial_evidence(

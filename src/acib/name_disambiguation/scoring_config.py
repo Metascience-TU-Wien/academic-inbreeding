@@ -34,7 +34,7 @@ class PairScoringWeights:
     """Keep the original scoring weights for callers without a scoring profile.
 
     Citation bins are ordered by count: one through four, then five or more.
-    Zero-weight diagnostics and decision rules do not belong to this model.
+    Fixed zero-weight diagnostics and decision rules do not belong to this model.
     """
 
     orcid_match: float = 100.0
@@ -65,6 +65,7 @@ class PairScoringWeights:
     self_citation: float = 10.0
     bibliographic_coupling: tuple[float, ...] = (2.0, 4.0, 6.0, 8.0, 10.0)
     co_citation: tuple[float, ...] = (2.0, 3.0, 4.0, 5.0, 6.0)
+    exact_transposed_name_match: float = 0.0
 
 
 DEFAULT_PAIR_SCORING_WEIGHTS = PairScoringWeights()
@@ -90,18 +91,20 @@ def parse_pair_scoring_weights(values: Mapping[str, object]) -> PairScoringWeigh
                 raise ValueError(f"weights.{key} must have five positive score bins")
             overrides[key] = tuple(_parse_weight(key, item, negative=False) for item in value)
         else:
-            overrides[key] = _parse_weight(key, value, negative=default < 0)
+            overrides[key] = _parse_weight(
+                key, value, negative=default < 0, allow_zero=default == 0
+            )
     # Field names and each field's runtime type were checked above.
     return replace(defaults, **overrides)  # type: ignore[arg-type]
 
 
-def _parse_weight(key: str, value: object, *, negative: bool) -> float:
-    direction = "negative" if negative else "positive"
+def _parse_weight(key: str, value: object, *, negative: bool, allow_zero: bool = False) -> float:
+    direction = "negative" if negative else "nonnegative" if allow_zero else "positive"
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
         or not isfinite(value)
-        or (value >= 0 if negative else value <= 0)
+        or (value >= 0 if negative else value < 0 or (value == 0 and not allow_zero))
     ):
         raise ValueError(f"weights.{key} must be a finite {direction} number")
     return float(value)

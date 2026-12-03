@@ -244,6 +244,62 @@ def test_initial_only_anchor_rule_reaches_cli_workers(
 
 
 @pytest.mark.parametrize(
+    ("weight", "score", "label"),
+    [
+        (None, 3.0, "possible_same_author"),
+        (0.0, 3.0, "possible_same_author"),
+        (2.0, 5.0, "possible_same_author"),
+        (3.0, 6.0, "same_author"),
+    ],
+)
+def test_cli_exact_swap_bonus_reaches_merge_boundary(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    weight: float | None,
+    score: float,
+    label: str,
+) -> None:
+    """Keep the original swap diagnostic while an optional bonus changes the cluster."""
+    profile = tmp_path / "scoring.toml"
+    override = "" if weight is None else f"exact_transposed_name_match = {weight}\n"
+    profile.write_text("[weights]\n" + override, encoding="utf-8")
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"].eq(1)].copy()
+    pair["surname"] = ["Kelvane", "Tarina"]
+    pair["given_name"] = ["Tarina", "Kelvane"]
+    pair[SURNAME_PREFERRED] = pair["surname"]
+    pair[GIVEN_NAME_PREFERRED] = pair["given_name"]
+    pair["name"] = ["Kelvane, Tarina", "Tarina, Kelvane"]
+    pair["author_name"] = pair["name"]
+    pair["indexed_name"] = ["Kelvane T.", "Tarina K."]
+    pair["initials"] = ["T", "K"]
+    pair["subject_areas"] = '[{"code":2720}]'
+    pair["affiliation_ids_current"] = ["[901]", "[902]"]
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    components = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert components["transposed_name_fields"] == 0.0
+    assert components.get("exact_transposed_name_match") == (weight if weight else None)
+    assert decision["raw_score"] == score
+    assert decision["label"] == label
+    assert pd.read_csv(config.outputs.clusters)["cluster_id"].nunique() == (
+        1 if label == "same_author" else 2
+    )
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
     ("profile_text", "inline", "exception", "message"),
     [
         (None, "", FileNotFoundError, "scoring.toml"),
@@ -252,6 +308,9 @@ def test_initial_only_anchor_rule_reaches_cli_workers(
         ("[weights]\ncurrent_affiliation_id_match = true", "", ValueError, "finite positive"),
         ("[weights]\norcid_conflict = 0", "", ValueError, "finite negative"),
         ("[weights]\npreferred_given_name_conflict = 15", "", ValueError, "finite negative"),
+        ("[weights]\nexact_transposed_name_match = -1", "", ValueError, "finite nonnegative"),
+        ("[weights]\nexact_transposed_name_match = inf", "", ValueError, "finite nonnegative"),
+        ("[weights]\nexact_transposed_name_match = true", "", ValueError, "finite nonnegative"),
         ("[weights]\nco_citation = [2,3]", "", ValueError, "five positive score bins"),
         ("[thresholds]\nsame_author_score_threshold = nan", "", ValueError, "must be finite"),
         ("[thresholds]\nweighted_asjc_min_publications = 0", "", ValueError, "positive integer"),
