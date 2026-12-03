@@ -1,5 +1,7 @@
 # Copyright © 2026 TU Wien
 
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
@@ -1088,6 +1090,22 @@ def test_initial_only_later_and_first_name_cases_keep_source_thresholds() -> Non
     assert first.raw_score >= 6.0
     assert first.label == "possible_same_author"
     assert "initial_only_given_name_match" in component_labels(first)
+
+    relaxed = replace(context, require_initial_only_anchor=False)
+    promoted = score_pair(first_left, first_right, context=relaxed)
+    assert promoted.label == "same_author"
+    assert promoted.raw_score == first.raw_score
+    assert promoted.components == first.components
+    assert score_pair(left, right, context=relaxed) == later
+    assert (
+        score_pair(
+            first_left,
+            first_right,
+            context=relaxed,
+            same_author_score_threshold=first.raw_score + 1,
+        ).label
+        == "possible_same_author"
+    )
 
     anchored = score_pair(
         make_author("5", "Karl Heinz", "KH", orcid="0000-0001-2345-6789"),

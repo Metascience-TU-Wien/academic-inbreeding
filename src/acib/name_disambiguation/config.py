@@ -20,6 +20,7 @@ from acib.name_disambiguation.constants import (
 )
 from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
+    DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
     PairScoringWeights,
 )
 
@@ -89,6 +90,7 @@ class NameDisambiguationConfig:
     :param weighted_asjc_min_publications: Minimum distinct publications required per profile.
     :param weighted_asjc_merge_threshold: Minimum same-author score for eligible pairs.
     :param scoring_weights: Numeric weights for pair evidence.
+    :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :param max_workers: Maximum batch worker processes.
     :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
@@ -109,6 +111,7 @@ class NameDisambiguationConfig:
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
 
     def __post_init__(self) -> None:
         """Enforce scoring and worker constraints.

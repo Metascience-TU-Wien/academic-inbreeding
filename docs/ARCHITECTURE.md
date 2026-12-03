@@ -125,11 +125,14 @@ during migration.
 Disambiguation can opt in to a stage-owned pair-scoring profile through
 `[name_disambiguation].scoring_file`. Relative profile paths resolve from the
 repository root; absolute paths are accepted. This is a settings file, not a
-dataset or generated artifact. It owns `[thresholds]` and `[weights]` for
-that run, and the loader rejects inline scoring thresholds when a profile is
-configured. A missing or invalid profile is a configuration error, not a
-trigger for producer execution. Without a profile, existing inline thresholds
-and default weights continue to work.
+dataset or generated artifact. It owns `[thresholds]`, `[weights]`, and
+`[rules]` for that run, and the loader rejects inline scoring thresholds
+when a profile is configured. The optional profile-only rule
+`[rules].require_strong_anchor_for_initial_only_given_name_match` is a
+Boolean that defaults to `true`. A missing or invalid profile is a
+configuration error, not a trigger for producer execution. Without a
+profile, existing inline thresholds, default weights, and the default
+initial-only safeguard continue to work.
 
 External inputs and generated artifacts have different location rules. Dataset
 paths are user-configured under `[data]`; they may be relative or absolute and

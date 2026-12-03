@@ -50,7 +50,11 @@ from .scoring_common import (
     normalize_text,
     parse_identifier_collection,
 )
-from .scoring_config import DEFAULT_PAIR_SCORING_WEIGHTS, PairScoringWeights
+from .scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
+    PairScoringWeights,
+)
 
 
 @dataclass(slots=True)
@@ -129,6 +133,7 @@ class ScoringContext:
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param scoring_weights: Numeric weights for pair evidence.
+    :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
@@ -139,6 +144,7 @@ class ScoringContext:
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
 
     def uses_weighted_asjc(self, left_id: str, right_id: str) -> bool:
         """Check whether both profiles meet the distinct publication minimum.
@@ -179,6 +185,7 @@ def build_scoring_context(
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
 ) -> ScoringContext:
     """Assemble reusable scoring indices from author and article corpora.
 
@@ -193,6 +200,7 @@ def build_scoring_context(
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param scoring_weights: Numeric weights for pair evidence.
+    :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :return: Context shared by pair and cluster scoring.
     """
     if isinstance(authors, pd.DataFrame) and article_author_df is None:
@@ -216,6 +224,7 @@ def build_scoring_context(
         weighted_asjc_min_publications=weighted_asjc_min_publications,
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
         scoring_weights=scoring_weights,
+        require_initial_only_anchor=require_initial_only_anchor,
     )
 
 

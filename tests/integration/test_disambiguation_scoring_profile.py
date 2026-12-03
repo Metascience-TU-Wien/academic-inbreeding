@@ -193,6 +193,57 @@ def test_profile_weights_and_thresholds_reach_cli_workers(
 
 
 @pytest.mark.parametrize(
+    ("workers", "rule", "label"),
+    [
+        (1, "", "possible_same_author"),
+        (1, "true", "possible_same_author"),
+        (1, "false", "same_author"),
+        (2, "false", "same_author"),
+    ],
+)
+def test_initial_only_anchor_rule_reaches_cli_workers(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workers: int,
+    rule: str,
+    label: str,
+) -> None:
+    """Keep the pair score at the merge boundary and vary only the safeguard."""
+    profile = tmp_path / "scoring.toml"
+    rules = f"[rules]\nrequire_strong_anchor_for_initial_only_given_name_match = {rule}\n"
+    profile.write_text(
+        "[weights]\ncurrent_affiliation_id_match = 6.0\n" + (rules if rule else ""),
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"\nmax_workers = {workers}')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    abbreviated = resolved["author_id"].mod(100).eq(2)
+    resolved.loc[abbreviated, ["given_name", "name", "author_name"]] = [
+        "T.",
+        "Kelvane, T.",
+        "Kelvane, T.",
+    ]
+    resolved.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    assert decisions["raw_score"].tolist() == [6.0] * 5
+    assert decisions["label"].tolist() == [label] * 5
+    assert decisions["components"].str.contains("initial_only_given_name_match").all()
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_size"].tolist() == [2 if label == "same_author" else 1] * 10
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
     ("profile_text", "inline", "exception", "message"),
     [
         (None, "", FileNotFoundError, "scoring.toml"),
@@ -206,6 +257,19 @@ def test_profile_weights_and_thresholds_reach_cli_workers(
         ("[thresholds]\nweighted_asjc_min_publications = 0", "", ValueError, "positive integer"),
         ("[thresholds]\nunknown = 2", "", ValueError, "Unknown disambiguation thresholds"),
         ("[thresholds]\npossible_author_score_threshold = 7", "", ValueError, "less than"),
+        ("[rules]\nunknown = false", "", ValueError, "Unknown disambiguation scoring rules"),
+        (
+            '[rules]\nrequire_strong_anchor_for_initial_only_given_name_match = "false"',
+            "",
+            TypeError,
+            "must be a TOML boolean",
+        ),
+        (
+            "[rules]\n",
+            "require_strong_anchor_for_initial_only_given_name_match = false",
+            ValueError,
+            r"belongs in the scoring file's \[rules\]",
+        ),
     ],
 )
 def test_invalid_profile_is_a_configuration_error(

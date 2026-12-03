@@ -81,6 +81,7 @@ from acib.name_disambiguation.constants import (
 )
 from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
+    DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
     PairScoringWeights,
 )
 from acib.name_matching.constants import NAME, RESEARCHER_NAME, SCOPUS_ID_MAPPING
@@ -158,6 +159,7 @@ def disambiguate_batches(
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
     max_workers: int = 1,
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
 ) -> list[BatchDisambiguationResult]:
     """Run pair scoring, clustering, and selection for each researcher batch.
 
@@ -175,6 +177,7 @@ def disambiguate_batches(
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param scoring_weights: Numeric weights for pair evidence.
     :param max_workers: Maximum parallel worker processes.
+    :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :return: One result per researcher batch.
     :raises ValueError: If no author candidates are supplied.
     """
@@ -202,6 +205,7 @@ def disambiguate_batches(
         weighted_asjc_min_publications=weighted_asjc_min_publications,
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
         scoring_weights=scoring_weights,
+        require_initial_only_anchor=require_initial_only_anchor,
     )
     _logger.info("Built disambiguation scoring context")
 

@@ -44,6 +44,7 @@ from .models import AuthorRecord, PairwiseDecision, ScoreComponent
 from .name_alignment import align_shifted_preferred_surname
 from .parsing import author_records_from_frame
 from .scoring_common import SEVERE_CONFLICT_LABELS, sigmoid
+from .scoring_config import DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
 from .scoring_context import (
     FirstNameFrequencyIndex,
     PublicationEvidenceIndex,
@@ -220,6 +221,11 @@ def score_pair(
         raw_score,
         same_author_score_threshold=same_author_score_threshold,
         possible_author_score_threshold=possible_author_score_threshold,
+        require_initial_only_anchor=(
+            context.require_initial_only_anchor
+            if context is not None
+            else DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
+        ),
     )
     return PairwiseDecision(
         left=left,
@@ -237,6 +243,7 @@ def classify_pair(
     *,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
 ) -> str:
     """Map a scored pair to the public decision labels used by clustering.
 
@@ -244,6 +251,7 @@ def classify_pair(
     :param raw_score: Combined score for the pair.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
+    :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :return: ``same_author``, ``possible_same_author``, or ``distinct``.
     """
     if any(
@@ -261,7 +269,9 @@ def classify_pair(
         if raw_score >= possible_author_score_threshold:
             return "possible_same_author"
         return "distinct"
-    if has_weak_name_bridge_risk(components) and not has_strong_weak_name_bridge_anchor(components):
+    if has_weak_name_bridge_risk(
+        components, include_initial_only_match=require_initial_only_anchor
+    ) and not has_strong_weak_name_bridge_anchor(components):
         if raw_score >= possible_author_score_threshold:
             return "possible_same_author"
         return "distinct"
@@ -283,16 +293,20 @@ def has_initial_only_later_given_initial_risk(components: list[ScoreComponent]) 
     )
 
 
-def has_weak_name_bridge_risk(components: list[ScoreComponent]) -> bool:
+def has_weak_name_bridge_risk(
+    components: list[ScoreComponent],
+    *,
+    include_initial_only_match: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
+) -> bool:
     """Check whether the pair relies on one of the weak name-bridge labels.
 
     :param components: Pairwise evidence components.
+    :param include_initial_only_match: Whether to include a single initial matching a full name.
     :return: Whether a weak name-bridge label is present.
     """
-    weak_labels = {
-        INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL,
-        GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
-    }
+    weak_labels = {GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL}
+    if include_initial_only_match:
+        weak_labels.add(INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL)
     return any(component.label in weak_labels for component in components)
 
 

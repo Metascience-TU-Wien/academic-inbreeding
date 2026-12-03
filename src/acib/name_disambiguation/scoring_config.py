@@ -1,12 +1,32 @@
 # Copyright © 2026 TU Wien
 
-"""Configuration for the numerical weights used in pair scoring."""
+"""Configuration for pair-scoring weights and decision rules."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from math import isfinite
+
+DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR = True
+INITIAL_ONLY_ANCHOR_RULE_KEY = "require_strong_anchor_for_initial_only_given_name_match"
+
+
+def parse_initial_only_anchor_rule(values: Mapping[str, object]) -> bool:
+    """Load the optional merge safeguard for a single given-name initial.
+
+    :param values: Contents of the scoring profile's ``[rules]`` table.
+    :return: Whether an initial-only given-name match requires a strong anchor.
+    :raises ValueError: If a rule is unknown.
+    :raises TypeError: If the setting is not a boolean.
+    """
+    key = INITIAL_ONLY_ANCHOR_RULE_KEY
+    if unknown := values.keys() - {key}:
+        raise ValueError(f"Unknown disambiguation scoring rules: {', '.join(sorted(unknown))}")
+    value = values.get(key, DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR)
+    if not isinstance(value, bool):
+        raise TypeError(f"rules.{key} must be a TOML boolean")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
