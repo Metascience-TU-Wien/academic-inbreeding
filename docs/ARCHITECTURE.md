@@ -129,7 +129,11 @@ dataset or generated artifact. It owns `[thresholds]`, `[weights]`, and
 `[rules]` for that run, and the loader rejects inline scoring thresholds
 when a profile is configured. The optional profile-only rule
 `[rules].require_strong_anchor_for_initial_only_given_name_match` is a
-Boolean that defaults to `true`. A missing or invalid profile is a
+Boolean that defaults to `true`. The profile-only
+`[rules].max_publication_gap_years` is a positive integer that defaults
+to `25` and sets the inclusive maximum for a newly introduced gap during
+clustering and the limit for the corresponding pair diagnostic and undated
+fallback. A missing or invalid profile is a
 configuration error, not a trigger for producer execution. Without a
 profile, existing inline thresholds, default weights, and the default
 initial-only safeguard continue to work.

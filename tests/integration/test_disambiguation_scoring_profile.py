@@ -300,6 +300,64 @@ def test_cli_exact_swap_bonus_reaches_merge_boundary(
 
 
 @pytest.mark.parametrize(
+    ("limit", "gap", "dates_available", "workers", "merge"),
+    [
+        (None, 26, True, 1, False),
+        (26, 26, True, 2, True),
+        (26, 30, True, 1, False),
+        (30, 30, True, 2, True),
+        (None, 26, False, 1, False),
+        (26, 26, False, 1, True),
+    ],
+)
+def test_cli_applies_configured_publication_gap_to_dated_and_undated_merges(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int | None,
+    gap: int,
+    dates_available: bool,
+    workers: int,
+    merge: bool,
+) -> None:
+    """Keep pair scores and labels unchanged while moving the inclusive gap boundary."""
+    profile = tmp_path / "scoring.toml"
+    setting = f"max_publication_gap_years = {limit}\n" if limit is not None else ""
+    profile.write_text("[rules]\n" + setting, encoding="utf-8")
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"\nmax_workers = {workers}')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    years = resolved["author_id"].mod(100).eq(2).map({False: 1990, True: 1990 + gap})
+    resolved["publication_range"] = years.map(lambda year: f"[{year}, {year}]")
+    resolved.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    if dates_available:
+        pd.DataFrame(
+            {
+                "eid": resolved["eid"],
+                "author_ids": resolved["author_id"].astype(str),
+                "cover_date": years.map(lambda year: f"{year}-03-01"),
+            }
+        ).to_csv(tmp_path / "articles.csv", index=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    assert decisions["raw_score"].tolist() == [7.0] * 5
+    assert decisions["label"].tolist() == ["same_author"] * 5
+    for cell in decisions["components"]:
+        weights = {item["label"]: item["weight"] for item in literal_eval(cell)}
+        assert weights.get("publication_range_gap_conflict") == (None if merge else 0.0)
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_size"].tolist() == [2 if merge else 1] * 10
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
     ("profile_text", "inline", "exception", "message"),
     [
         (None, "", FileNotFoundError, "scoring.toml"),
@@ -317,6 +375,15 @@ def test_cli_exact_swap_bonus_reaches_merge_boundary(
         ("[thresholds]\nunknown = 2", "", ValueError, "Unknown disambiguation thresholds"),
         ("[thresholds]\npossible_author_score_threshold = 7", "", ValueError, "less than"),
         ("[rules]\nunknown = false", "", ValueError, "Unknown disambiguation scoring rules"),
+        ("[rules]\nmax_publication_gap_years = 0", "", ValueError, "positive integer"),
+        ("[rules]\nmax_publication_gap_years = 26.0", "", ValueError, "positive integer"),
+        ("[rules]\nmax_publication_gap_years = true", "", ValueError, "positive integer"),
+        (
+            "[rules]\n",
+            "max_publication_gap_years = 30",
+            ValueError,
+            r"belongs in the scoring file's \[rules\]",
+        ),
         (
             '[rules]\nrequire_strong_anchor_for_initial_only_given_name_match = "false"',
             "",

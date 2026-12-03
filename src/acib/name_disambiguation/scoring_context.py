@@ -38,6 +38,7 @@ from acib.name_disambiguation.constants import (
     CITING_EID,
     DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
+    TEMPORAL_HARD_GAP_YEARS,
 )
 
 from .asjc import asjc_entry, is_level_two_asjc_code, level_two_asjc_code
@@ -134,6 +135,7 @@ class ScoringContext:
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param scoring_weights: Numeric weights for pair evidence.
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
+    :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
@@ -145,6 +147,7 @@ class ScoringContext:
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
 
     def uses_weighted_asjc(self, left_id: str, right_id: str) -> bool:
         """Check whether both profiles meet the distinct publication minimum.
@@ -186,6 +189,7 @@ def build_scoring_context(
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> ScoringContext:
     """Assemble reusable scoring indices from author and article corpora.
 
@@ -201,6 +205,7 @@ def build_scoring_context(
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param scoring_weights: Numeric weights for pair evidence.
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
+    :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
     :return: Context shared by pair and cluster scoring.
     """
     if isinstance(authors, pd.DataFrame) and article_author_df is None:
@@ -225,6 +230,7 @@ def build_scoring_context(
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
         scoring_weights=scoring_weights,
         require_initial_only_anchor=require_initial_only_anchor,
+        max_publication_gap_years=max_publication_gap_years,
     )
 
 

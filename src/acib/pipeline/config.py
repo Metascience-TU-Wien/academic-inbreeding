@@ -23,10 +23,10 @@ from acib.name_disambiguation.constants import (
 )
 from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
-    DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
-    INITIAL_ONLY_ANCHOR_RULE_KEY,
+    SCORING_RULE_KEYS,
+    PairScoringRules,
     PairScoringWeights,
-    parse_initial_only_anchor_rule,
+    parse_pair_scoring_rules,
     parse_pair_scoring_weights,
 )
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
@@ -249,7 +249,7 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
     reporting = section.get("enable_reporting", True)
     if not isinstance(reporting, bool):
         raise TypeError("name_disambiguation.enable_reporting must be a TOML boolean")
-    thresholds, weights, require_initial_only_anchor = _load_disambiguation_scoring(section)
+    thresholds, weights, rules = _load_disambiguation_scoring(section)
     return NameDisambiguationConfig(
         matching_output=matching.outputs.resolved_researchers,
         article_author_file_path=article_author,
@@ -269,7 +269,8 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
             thresholds, "weighted_asjc_merge_threshold", DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
         ),
         scoring_weights=weights,
-        require_initial_only_anchor=require_initial_only_anchor,
+        require_initial_only_anchor=rules.require_initial_only_anchor,
+        max_publication_gap_years=rules.max_publication_gap_years,
         max_workers=_positive_integer(section, "max_workers", 1),
         candidate_authors_file=matching.candidate_authors_file,
         candidate_authors_encoding=matching.encoding,
@@ -281,11 +282,11 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
 
 def _load_disambiguation_scoring(
     section: Mapping[str, Any],
-) -> tuple[Mapping[str, Any], PairScoringWeights, bool]:
+) -> tuple[Mapping[str, Any], PairScoringWeights, PairScoringRules]:
     """Resolve the single owner of pair-scoring settings.
 
     :param section: Pipeline's disambiguation table.
-    :return: Threshold values, resolved weights, and the initial-only anchor rule.
+    :return: Threshold values, resolved weights, and resolved merge safeguards.
     :raises FileNotFoundError: If the configured scoring profile is absent.
     :raises ValueError: If the profile is invalid or duplicates inline settings.
     :raises TypeError: If the anchor rule is not a boolean.
@@ -293,13 +294,13 @@ def _load_disambiguation_scoring(
     path = section.get("scoring_file")
     if "weights" in section or "thresholds" in section:
         raise ValueError("Disambiguation [thresholds] and [weights] belong in the scoring file")
-    if "rules" in section or INITIAL_ONLY_ANCHOR_RULE_KEY in section:
-        raise ValueError("The initial-only anchor rule belongs in the scoring file's [rules] table")
+    if "rules" in section or SCORING_RULE_KEYS.intersection(section):
+        raise ValueError("Each disambiguation rule belongs in the scoring file's [rules] table")
     if path is None:
         return (
             section,
             DEFAULT_PAIR_SCORING_WEIGHTS,
-            DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
+            PairScoringRules(),
         )
     if not isinstance(path, str) or not path.strip():
         raise ValueError("name_disambiguation.scoring_file must be a nonempty TOML path")
@@ -320,7 +321,7 @@ def _load_disambiguation_scoring(
     return (
         thresholds,
         parse_pair_scoring_weights(_table(profile, "weights", required=False)),
-        parse_initial_only_anchor_rule(_table(profile, "rules", required=False)),
+        parse_pair_scoring_rules(_table(profile, "rules", required=False)),
     )
 
 

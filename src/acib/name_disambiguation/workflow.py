@@ -117,6 +117,7 @@ def compute_name_disambiguation(
         weighted_asjc_merge_threshold=config.weighted_asjc_merge_threshold,
         scoring_weights=config.scoring_weights,
         require_initial_only_anchor=config.require_initial_only_anchor,
+        max_publication_gap_years=config.max_publication_gap_years,
         max_workers=config.max_workers,
     )
     return collect_name_disambiguation_result(batch_results)

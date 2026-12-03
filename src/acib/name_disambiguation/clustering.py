@@ -55,20 +55,30 @@ def cluster_authors(
     decisions: pd.DataFrame,
     *,
     publication_years: Mapping[str, AbstractSet[int]] | None = None,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> pd.DataFrame:
     """Build identity clusters from author records or a prepared author frame.
 
     :param authors: Canonicalized author rows or typed author records.
     :param decisions: Pairwise decisions used to form and constrain clusters.
     :param publication_years: Observed publication years by author ID, if available.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
     :return: One row per author profile with its assigned cluster metadata.
     """
     if isinstance(authors, pd.DataFrame):
-        return cluster_author_frame(authors, decisions, publication_years=publication_years)
+        return cluster_author_frame(
+            authors,
+            decisions,
+            publication_years=publication_years,
+            max_publication_gap_years=max_publication_gap_years,
+        )
 
     author_records = ensure_author_records(authors=authors)
     roots = _cluster_roots(
-        (author.author_id for author in author_records), decisions, publication_years or {}
+        (author.author_id for author in author_records),
+        decisions,
+        publication_years or {},
+        max_publication_gap_years=max_publication_gap_years,
     )
     grouped: dict[str, list[AuthorRecord]] = defaultdict(list)
     for author in author_records:
@@ -203,16 +213,19 @@ def components_have_hard_distinct_pair(
     )
 
 
-def _uncovered_gap(left_years: AbstractSet[int], right_years: AbstractSet[int]) -> bool:
+def _uncovered_gap(
+    left_years: AbstractSet[int], right_years: AbstractSet[int], max_publication_gap_years: int
+) -> bool:
     """Detect any long merged gap not contained in an existing gap.
 
     :param left_years: Observed years in the first component.
     :param right_years: Observed years in the second component.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
     :return: Whether merging creates a new unsupported gap.
     """
 
     def gaps(years: AbstractSet[int]) -> list[tuple[int, int]]:
-        return [(a, b) for a, b in pairwise(sorted(years)) if b - a > TEMPORAL_HARD_GAP_YEARS]
+        return [(a, b) for a, b in pairwise(sorted(years)) if b - a > max_publication_gap_years]
 
     existing = gaps(left_years) + gaps(right_years)
     return any(
@@ -246,12 +259,15 @@ def _cluster_roots(
     author_ids: Iterable[str],
     decisions: pd.DataFrame,
     years_by_id: Mapping[str, AbstractSet[int]],
+    *,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> dict[str, str]:
     """Merge ranked identity edges, revisiting temporal vetoes after cluster growth.
 
     :param author_ids: Profile IDs in the batch.
     :param decisions: Pairwise decisions and conflict diagnostics.
     :param years_by_id: Observed dated evidence per profile, excluding inferred bounds.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
     :return: Connected component roots by profile ID.
     """
     parents = {author_id: author_id for author_id in author_ids}
@@ -296,7 +312,7 @@ def _cluster_roots(
                 continue
             fully_dated = complete[left] and complete[right]
             blocked = (
-                _uncovered_gap(years[left], years[right])
+                _uncovered_gap(years[left], years[right], max_publication_gap_years)
                 if fully_dated
                 else components_have_hard_distinct_pair(
                     members[left], members[right], legacy_vetoes
@@ -324,15 +340,22 @@ def cluster_author_frame(
     decisions: pd.DataFrame,
     *,
     publication_years: Mapping[str, AbstractSet[int]] | None = None,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> pd.DataFrame:
     """Cluster canonical author rows while preserving dataframe metadata.
 
     :param authors: Prepared author rows.
     :param decisions: Pairwise identity decisions.
     :param publication_years: Observed publication years by author ID, if available.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
     :return: Cluster membership rows with representative profile metadata.
     """
-    roots = _cluster_roots(authors[AUTHOR_ID].astype(str), decisions, publication_years or {})
+    roots = _cluster_roots(
+        authors[AUTHOR_ID].astype(str),
+        decisions,
+        publication_years or {},
+        max_publication_gap_years=max_publication_gap_years,
+    )
     members_by_cluster: dict[str, list[str]] = defaultdict(list)
     for author_id in authors[AUTHOR_ID].astype(str).tolist():
         members_by_cluster[roots[author_id]].append(author_id)

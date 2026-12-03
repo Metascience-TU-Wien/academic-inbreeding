@@ -8,24 +8,48 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from math import isfinite
 
+from .constants import TEMPORAL_HARD_GAP_YEARS
+
 DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR = True
 INITIAL_ONLY_ANCHOR_RULE_KEY = "require_strong_anchor_for_initial_only_given_name_match"
+MAX_PUBLICATION_GAP_YEARS_KEY = "max_publication_gap_years"
+SCORING_RULE_KEYS = frozenset({INITIAL_ONLY_ANCHOR_RULE_KEY, MAX_PUBLICATION_GAP_YEARS_KEY})
 
 
-def parse_initial_only_anchor_rule(values: Mapping[str, object]) -> bool:
-    """Load the optional merge safeguard for a single given-name initial.
+@dataclass(frozen=True, slots=True)
+class PairScoringRules:
+    """Resolved safeguards from the disambiguation scoring profile."""
+
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
+
+
+def parse_pair_scoring_rules(values: Mapping[str, object]) -> PairScoringRules:
+    """Load optional merge safeguards from the scoring profile.
 
     :param values: Contents of the scoring profile's ``[rules]`` table.
-    :return: Whether an initial-only given-name match requires a strong anchor.
-    :raises ValueError: If a rule is unknown.
-    :raises TypeError: If the setting is not a boolean.
+    :return: Resolved safeguards, with the established defaults for omitted rules.
+    :raises ValueError: If a rule is unknown or the gap limit is invalid.
+    :raises TypeError: If the initial-only anchor rule is not a boolean.
     """
-    key = INITIAL_ONLY_ANCHOR_RULE_KEY
-    if unknown := values.keys() - {key}:
+    if unknown := values.keys() - SCORING_RULE_KEYS:
         raise ValueError(f"Unknown disambiguation scoring rules: {', '.join(sorted(unknown))}")
-    value = values.get(key, DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR)
-    if not isinstance(value, bool):
-        raise TypeError(f"rules.{key} must be a TOML boolean")
+    anchor = values.get(INITIAL_ONLY_ANCHOR_RULE_KEY, DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR)
+    if not isinstance(anchor, bool):
+        raise TypeError(f"rules.{INITIAL_ONLY_ANCHOR_RULE_KEY} must be a TOML boolean")
+    gap = values.get(MAX_PUBLICATION_GAP_YEARS_KEY, TEMPORAL_HARD_GAP_YEARS)
+    return PairScoringRules(anchor, validate_max_publication_gap_years(gap))
+
+
+def validate_max_publication_gap_years(value: object) -> int:
+    """Validate the inclusive upper bound for a newly introduced publication gap.
+
+    :param value: Configured year limit.
+    :return: Valid year limit.
+    :raises ValueError: If the limit is not a positive integer.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"rules.{MAX_PUBLICATION_GAP_YEARS_KEY} must be a positive integer")
     return value
 
 

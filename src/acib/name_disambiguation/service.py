@@ -76,6 +76,7 @@ from acib.name_disambiguation.constants import (
     SELECTION_PLAUSIBILITY,
     SPECIFIC_PUBLICATION_MATCH_COUNT,
     SUBJECT_AREAS_PARSED,
+    TEMPORAL_HARD_GAP_YEARS,
     TEMPORAL_HARD_SPAN_YEARS,
     UNIVERSITY_AFFILIATION_IDS,
 )
@@ -160,6 +161,7 @@ def disambiguate_batches(
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
     max_workers: int = 1,
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> list[BatchDisambiguationResult]:
     """Run pair scoring, clustering, and selection for each researcher batch.
 
@@ -178,6 +180,7 @@ def disambiguate_batches(
     :param scoring_weights: Numeric weights for pair evidence.
     :param max_workers: Maximum parallel worker processes.
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
+    :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
     :return: One result per researcher batch.
     :raises ValueError: If no author candidates are supplied.
     """
@@ -206,6 +209,7 @@ def disambiguate_batches(
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
         scoring_weights=scoring_weights,
         require_initial_only_anchor=require_initial_only_anchor,
+        max_publication_gap_years=max_publication_gap_years,
     )
     _logger.info("Built disambiguation scoring context")
 
@@ -346,6 +350,9 @@ def disambiguate_batch(
         authors=authors,
         decisions=decisions,
         publication_years=publication_index.author_publication_years if publication_index else None,
+        max_publication_gap_years=(
+            context.max_publication_gap_years if context is not None else TEMPORAL_HARD_GAP_YEARS
+        ),
     )
     if not clusters.empty:
         clusters = clusters.copy()

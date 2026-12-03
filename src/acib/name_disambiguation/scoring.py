@@ -39,6 +39,7 @@ from .constants import (
     STRONG_INITIAL_ONLY_ANCHOR_LABELS,
     TEMPORAL_CONFLICT_OVERRIDE_ANCHOR_LABELS,
     TEMPORAL_HARD_CONFLICT_LABELS,
+    TEMPORAL_HARD_GAP_YEARS,
 )
 from .models import AuthorRecord, PairwiseDecision, ScoreComponent
 from .name_alignment import align_shifted_preferred_surname
@@ -189,7 +190,17 @@ def score_pair(
     components.extend(score_email_evidence(left, right, weights=weights))
     components.extend(score_author_linked_address(left, right, context=context))
     components.extend(score_current_affiliation_id(left, right, weights=weights))
-    components.extend(score_publication_range_consistency(left, right))
+    components.extend(
+        score_publication_range_consistency(
+            left,
+            right,
+            max_publication_gap_years=(
+                context.max_publication_gap_years
+                if context is not None
+                else TEMPORAL_HARD_GAP_YEARS
+            ),
+        )
+    )
     components.extend(score_shared_coauthors(left, right, context=context))
     components.extend(score_grant_numbers(left, right, context=context))
     components.extend(score_publication_address(left, right, context=context))

@@ -134,13 +134,17 @@ def score_current_affiliation_id(
 
 
 def score_publication_range_consistency(
-    left: AuthorRecord, right: AuthorRecord
+    left: AuthorRecord,
+    right: AuthorRecord,
+    *,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> list[ScoreComponent]:
     """Flag implausible temporal combinations before merging profiles.
 
     :param left: First author profile.
     :param right: Second author profile.
-    :return: Hard temporal conflict components, if present.
+    :param max_publication_gap_years: Gap limit for the diagnostic and undated fallback.
+    :return: Temporal diagnostics and hard conflict components, if present.
     """
     left_range = normalized_publication_range(left)
     right_range = normalized_publication_range(right)
@@ -159,7 +163,7 @@ def score_publication_range_consistency(
         f"{left_start}-{left_end} vs {right_start}-{right_end}; "
         f"combined span {combined_span} years"
     )
-    if gap > TEMPORAL_HARD_GAP_YEARS:
+    if gap > max_publication_gap_years:
         components.append(
             ScoreComponent(
                 TEMPORAL_GAP_CONFLICT_LABEL,

@@ -17,11 +17,13 @@ from acib.name_disambiguation.constants import (
     PAIR_DECISIONS_FILENAME,
     REPORT_JSONL_FILENAME,
     REPORT_TXT_FILENAME,
+    TEMPORAL_HARD_GAP_YEARS,
 )
 from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
     DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
     PairScoringWeights,
+    validate_max_publication_gap_years,
 )
 
 
@@ -91,6 +93,7 @@ class NameDisambiguationConfig:
     :param weighted_asjc_merge_threshold: Minimum same-author score for eligible pairs.
     :param scoring_weights: Numeric weights for pair evidence.
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
+    :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
     :param max_workers: Maximum batch worker processes.
     :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
@@ -112,12 +115,14 @@ class NameDisambiguationConfig:
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
 
     def __post_init__(self) -> None:
         """Enforce scoring and worker constraints.
 
         :raises ValueError: If thresholds or worker count are invalid.
         """
+        validate_max_publication_gap_years(self.max_publication_gap_years)
         if self.same_author_score_threshold < 0:
             raise ValueError("same_author_score_threshold must be nonnegative")
         if self.possible_author_score_threshold < 0:
