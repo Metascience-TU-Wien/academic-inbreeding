@@ -54,7 +54,8 @@ def prepare_scoring_author_frame(
     The matching artifact retains corrected researcher metadata. The original
     matcher only carried researcher email on pre-resolved rows, omitted ORCID,
     and inferred missing ASJC codes from organization fields before matching.
-    Keep the email and ASJC semantics. Never use the researcher's ORCID as a
+    Discard any supplied inferred ASJC evidence and derive it from
+    organization data only. Keep the email semantics. Never use the researcher's ORCID as a
     candidate ORCID or replace the canonical matcher artifact's metadata.
 
     :param matching: Validated matcher-output rows, including preserved metadata.

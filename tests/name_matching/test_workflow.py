@@ -97,7 +97,7 @@ def test_scopus_mapping_contains_expected_university_ids() -> None:
     assert SCOPUS_ID_MAPPING["TU Wien"] == [60018163]
 
 
-def test_inferred_asjc_maps_organization_and_preserves_existing_codes() -> None:
+def test_inferred_asjc_maps_organization_instead_of_using_existing_codes() -> None:
     researchers = pd.DataFrame(
         [
             {"sc_id": 1, "organization": "Fakultät Wirtschaft"},
@@ -114,31 +114,45 @@ def test_inferred_asjc_maps_organization_and_preserves_existing_codes() -> None:
 
     assert result.loc[0, "inferred_asjc_codes"] == "1400"
     assert result.loc[0, "inferred_asjc_labels"] == "Business, Management and Accounting"
-    assert result.loc[1, "inferred_asjc_codes"] == "2700"
-    assert result.loc[1, "inferred_asjc_labels"] == "Medicine"
+    assert result.loc[1, "inferred_asjc_codes"] == "1400"
+    assert result.loc[1, "inferred_asjc_labels"] == "Business, Management and Accounting"
+
+
+def test_inferred_asjc_recompute_refreshes_codes_and_labels() -> None:
+    researchers = pd.DataFrame(
+        {
+            "organization": ["Angewandte Pflegewissenschaft", "[]"],
+            "inferred_asjc_codes": ["2700,2900,3600", "2700"],
+            "inferred_asjc_labels": ["Old subject labels", "Medicine"],
+        }
+    )
+    original = researchers.copy()
+
+    result = add_inferred_asjc_columns(researchers)
+
+    assert result["inferred_asjc_codes"].tolist() == ["2900", ""]
+    assert result["inferred_asjc_labels"].tolist() == ["Nursing", ""]
+    pd.testing.assert_frame_equal(researchers, original)
 
 
 @pytest.mark.parametrize(
     ("organization", "expected_codes"),
     [
-        (
-            "Applied Life Sciences",
-            "1300,1500,1600,1700,2300,2400,2500",
-        ),
-        ("Bauen und Gestalten", "2100,2200,2300"),
-        ("Gesundheitswissenschaften", "2700,2900,3600"),
-        ("Angewandte Pflegewissenschaft", "2700,2900,3600"),
-        ("Sozialwissenschaften", "1400,3200,3300"),
-        ("Technik", "1700,2100,2200,2500"),
-        (
-            "Verwaltung, Wirtschaft, Sicherheit, Politik",
-            "1400,1800,2000,3300",
-        ),
+        ("Applied Life Sciences", "1300,1500,1700,2300,2400,2500"),
+        ("Angewandte Pflegewissenschaft", "2900"),
+        ("Sozialwissenschaften", "3300"),
+        ("Technik", "2200"),
     ],
 )
 def test_fh_campus_wien_department_asjc_inference(organization: str, expected_codes: str) -> None:
     researcher = pd.DataFrame(
-        [{"sc_id": 1, "organization": f'[{{"type":"unordered","value":["{organization}"]}}]'}]
+        [
+            {
+                "sc_id": 1,
+                "university_name": "FH Campus Wien",
+                "organization": f'[{{"type":"unordered","value":["{organization}"]}}]',
+            }
+        ]
     )
 
     result = add_inferred_asjc_columns(researcher)
@@ -151,8 +165,9 @@ def test_fh_department_codes_union_and_deduplicate_across_organizations() -> Non
         [
             {
                 "sc_id": 1,
+                "university_name": "FH Campus Wien",
                 "organization": (
-                    '[{"type":"unordered","value":' '["Applied Life Sciences","Technik"]}]'
+                    '[{"type":"unordered","value":["Applied Life Sciences","Technik","Technik"]}]'
                 ),
             }
         ]
@@ -160,7 +175,21 @@ def test_fh_department_codes_union_and_deduplicate_across_organizations() -> Non
 
     result = add_inferred_asjc_columns(researcher)
 
-    assert result.loc[0, "inferred_asjc_codes"] == ("1300,1500,1600,1700,2100,2200,2300,2400,2500")
+    assert result.loc[0, "inferred_asjc_codes"] == "1300,1500,1700,2200,2300,2400,2500"
+
+
+def test_inferred_asjc_uses_each_rows_institution_for_scoped_rules() -> None:
+    researchers = pd.DataFrame(
+        {
+            "organization": ["Institut für Humangenetik"] * 2,
+            "university_name": ["MEDUNI Innsbruck", "FH Salzburg"],
+        }
+    )
+
+    result = add_inferred_asjc_columns(researchers)
+
+    assert result.loc[0, "inferred_asjc_codes"] == "2716"
+    assert "2716" not in result.loc[1, "inferred_asjc_codes"].split(",")
 
 
 def test_fh_department_without_organization_gets_no_asjc_evidence() -> None:

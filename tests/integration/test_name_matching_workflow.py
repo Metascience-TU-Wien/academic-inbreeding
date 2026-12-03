@@ -32,6 +32,10 @@ def test_run_name_matching_restores_metadata_and_preserves_matches(tmp_path: Pat
                 "university_name": "TU Wien",
                 "scopus_author_id": "",
                 "researcher_metadata": "preserve-me",
+                "organization": "Institut für Mathematik",
+                "inferred_asjc_codes": "2700",
+                "inferred_asjc_parent_codes_json": "[2700]",
+                "has_inferred_asjc": True,
             },
             {
                 "sc_id": 2,
@@ -121,6 +125,11 @@ def test_run_name_matching_restores_metadata_and_preserves_matches(tmp_path: Pat
     assert matched["person_surname"] == "Smith"
     assert matched["person_fullname"] == "Anna Smith"
     assert matched["researcher_metadata"] == "preserve-me"
+    assert matched["organization"] == "Institut für Mathematik"
+    saved_columns = pd.read_csv(output_path, nrows=0).columns
+    for column in ("inferred_asjc_codes", "inferred_asjc_parent_codes_json", "has_inferred_asjc"):
+        assert column not in output.columns
+        assert column not in saved_columns
     assert not any(column.endswith("_researcher_metadata") for column in output.columns)
     assert matched["affiliation_id_parent"] == 60018163
     passthrough = output.loc[output["priority"].eq(0)].iloc[0]

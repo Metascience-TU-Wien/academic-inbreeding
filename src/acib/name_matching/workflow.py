@@ -81,21 +81,8 @@ _SOURCE_OUTPUT_COLUMN_ORDER = (
     "researchgate",
     "organization_names",
     "organization_names_relevant",
-    "inferred_asjc_evidence",
-    "inferred_asjc_codes",
-    "inferred_asjc_parent_codes",
-    "inferred_asjc_labels",
-    "inferred_asjc_parent_labels",
-    "has_inferred_asjc",
-    "inferred_asjc_max_score",
-    "inferred_asjc_confidence",
     "organization_names_json",
     "organization_names_relevant_json",
-    "inferred_asjc_evidence_json",
-    "inferred_asjc_codes_json",
-    "inferred_asjc_parent_codes_json",
-    "inferred_asjc_labels_json",
-    "inferred_asjc_parent_labels_json",
     "cv_link",
     "is_alternative",
     "person_surname",
@@ -125,6 +112,8 @@ _SOURCE_OUTPUT_COLUMN_ORDER = (
 INFERRED_ASJC_CODES_COLUMN = "inferred_asjc_codes"
 INFERRED_ASJC_LABELS_COLUMN = "inferred_asjc_labels"
 ORGANIZATION_ASJC_SOURCE_COLUMNS = ("organization", "institute_name", "faculty", "faculty_name")
+_INFERRED_ASJC_PREFIX = "inferred_asjc_"
+_INFERRED_ASJC_FLAG = "has_inferred_asjc"
 
 
 def normalize_existing_scopus_author_id(value: object) -> object:
@@ -231,48 +220,46 @@ def sort_resolved_matches(matches: pd.DataFrame) -> pd.DataFrame:
     return matches.sort_values(columns, kind="mergesort", na_position="last").reset_index(drop=True)
 
 
-def add_inferred_asjc_columns(researchers: pd.DataFrame) -> pd.DataFrame:
-    """Infer ASJC codes and labels from available organization metadata.
+def _without_inferred_asjc(researchers: pd.DataFrame) -> pd.DataFrame:
+    """Drop previously derived ASJC fields without removing source subject data."""
+    columns = [
+        column
+        for column in researchers
+        if str(column).startswith(_INFERRED_ASJC_PREFIX) or column == _INFERRED_ASJC_FLAG
+    ]
+    return researchers.drop(columns=columns)
 
-    Existing nonblank code values are retained, matching the original workflow.
+
+def add_inferred_asjc_columns(researchers: pd.DataFrame) -> pd.DataFrame:
+    """Replace inferred ASJC input with codes and labels computed from organizations.
 
     :param researchers: Researcher metadata rows.
-    :return: A copy with inferred-code and label columns populated when possible.
+    :return: A copy with newly inferred evidence, or empty evidence without source labels.
     """
-    source_columns = [
-        column for column in ORGANIZATION_ASJC_SOURCE_COLUMNS if column in researchers
-    ]
+    result = _without_inferred_asjc(researchers)
+    result[INFERRED_ASJC_CODES_COLUMN] = ""
+    result[INFERRED_ASJC_LABELS_COLUMN] = ""
+    source_columns = [column for column in ORGANIZATION_ASJC_SOURCE_COLUMNS if column in result]
     if not source_columns:
-        return researchers.copy()
-    result = researchers.copy()
-    if INFERRED_ASJC_CODES_COLUMN not in result:
-        result[INFERRED_ASJC_CODES_COLUMN] = ""
-    if INFERRED_ASJC_LABELS_COLUMN not in result:
-        result[INFERRED_ASJC_LABELS_COLUMN] = ""
+        return result
     for index, row in result.iterrows():
-        if not _is_blank_value(row[INFERRED_ASJC_CODES_COLUMN]):
-            continue
-        codes = map_organization_to_asjc_codes([row[column] for column in source_columns])
+        university = row.get(UNIVERSITY_NAME)
+        codes = map_organization_to_asjc_codes(
+            [row[column] for column in source_columns],
+            university_name=university if isinstance(university, str) else None,
+        )
         if not codes:
             continue
         result.at[index, INFERRED_ASJC_CODES_COLUMN] = ",".join(map(str, codes))
-        if _is_blank_value(row[INFERRED_ASJC_LABELS_COLUMN]):
-            labels = sorted(
-                {
-                    ASJC_PARENT_LABELS[parent_code(code)]
-                    for code in codes
-                    if parent_code(code) in ASJC_PARENT_LABELS
-                }
-            )
-            result.at[index, INFERRED_ASJC_LABELS_COLUMN] = ";".join(labels)
+        labels = sorted(
+            {
+                ASJC_PARENT_LABELS[parent_code(code)]
+                for code in codes
+                if parent_code(code) in ASJC_PARENT_LABELS
+            }
+        )
+        result.at[index, INFERRED_ASJC_LABELS_COLUMN] = ";".join(labels)
     return result
-
-
-def _is_blank_value(value: object) -> bool:
-    """Return whether an inferred-ASJC cell contains no meaningful value."""
-    if value is None or pd.isna(value):
-        return True
-    return str(value).strip().lower() in {"", "nan", "none", "null", "[]", "<na>"}
 
 
 def _preferred_names_by_author(authors: pd.DataFrame, column: str) -> pd.Series:
@@ -397,7 +384,7 @@ def compute_name_matching(
     resolved = resolved.loc[
         :, [column for column in resolved.columns if column in matching_metadata_columns]
     ]
-    researcher_output_metadata = metadata.copy()
+    researcher_output_metadata = _without_inferred_asjc(metadata)
     researcher_output_metadata[RESEARCHER_ID] = researcher_metadata[RESEARCHER_ID].array
     if config.existing_scopus_author_id_column is not None:
         researcher_output_metadata = researcher_output_metadata.drop(

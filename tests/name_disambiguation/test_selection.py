@@ -286,30 +286,37 @@ def test_combined_selection_checks_distinct_classified_eids_after_ranking(
             ["22"],
             "assigned_by_combined_asjc",
         ),
-        ("Fakultät für Geschichte", "", (1208, 1202), [1200], [], "manual_selection_required"),
+        (
+            "Fakultät für Geschichte",
+            "",
+            (1208, 1202),
+            [1200, 1202],
+            ["22"],
+            "assigned_by_combined_asjc",
+        ),
         (
             "Institut für Osteuropäische Geschichte",
             "1200",
             (1208, 1202),
-            [1200],
-            [],
-            "manual_selection_required",
+            [1200, 1202],
+            ["22"],
+            "assigned_by_combined_asjc",
         ),
         (
             "Institut für Politikwissenschaft",
             "",
             (3316, 3320),
-            [3300, 3312, 3320],
+            [3300, 3320],
             ["22"],
             "assigned_by_combined_asjc",
         ),
         (
             "Institut für Politikwissenschaft",
             "3300",
-            (3316, 3312),
-            [3300],
-            [],
-            "manual_selection_required",
+            (3316, 3320),
+            [3300, 3320],
+            ["22"],
+            "assigned_by_combined_asjc",
         ),
         (
             "Universitätsklinik für Kinder- und Jugendheilkunde",
@@ -331,9 +338,9 @@ def test_combined_selection_checks_distinct_classified_eids_after_ranking(
             "Universitätsklinik für Frauenheilkunde",
             "2700",
             (2748, 2729),
-            [2700],
-            [],
-            "manual_selection_required",
+            [2700, 2729],
+            ["22"],
+            "assigned_by_combined_asjc",
         ),
     ],
 )
@@ -345,7 +352,7 @@ def test_institute_supplies_specific_evidence_for_selection(
     selected_ids: list[str],
     status: str,
 ) -> None:
-    """Break a university tie only when the institute supplies a specific code."""
+    """Use specific organization evidence even when the input contains stale codes."""
     organization = f'[{{"type":"unordered","value":["{institute}"]}}]'
     authors, clusters = selection_inputs(
         [
@@ -411,10 +418,10 @@ def test_institute_supplies_specific_evidence_for_selection(
         ("Klinisches Institut für Pathologie", "2700,2734"),
         ("Universitätsklinik für Psychiatrie und Psychotherapie", "2700,2738"),
         ("Department für Pharmazeutische Wissenschaften", "3000,3003"),
-        ("Universitätsklinik für Radiologie und Nuklearmedizin", "2700"),
-        ("Universitätsklinik für Innere Medizin III", "2700"),
-        ("Universitätszahnklinik Wien GmbH", "2700"),
-        ("Institute of Chemical Technologies and Analytics", ""),
+        ("Universitätsklinik für Radiologie und Nuklearmedizin", "2700,2741"),
+        ("Universitätsklinik für Innere Medizin III", "2700,2724"),
+        ("Universitätszahnklinik Wien GmbH", "3500"),
+        ("Institute of Chemical Technologies and Analytics", "1602"),
         ("Services of the Institute of Discrete Mathematics and Geometry", ""),
         ("Universitätsklinik für Frauenheilkunde", "2700,2729"),
         ("Universitätsklinik für Frauenheilkunde und Geburtshilfe", "2700,2729"),
@@ -427,7 +434,7 @@ def test_institute_supplies_specific_evidence_for_selection(
         ("Universitätsklinik für  Hals-, Nasen- und Ohrenheilkunde", "2700,2733"),
         ("Universitätsklinik für Dermatologie und Venerologie", "2700,2708"),
         ("Abteilung für Anatomie", "2702"),
-        ("Klinische Abteilung für Onkologie", "2730"),
+        ("Klinische Abteilung für Onkologie", "2700,2730"),
         (
             "Klinische Abteilung für Allgemein-, Viszeral- und Transplantationschirurgie",
             "2700,2746,2747",
@@ -445,15 +452,15 @@ def test_institute_supplies_specific_evidence_for_selection(
             "1204,3302",
         ),
         ("Institut für Bildungswissenschaft", "3304"),
-        ("Institute of Discrete Mathematics and Geometry", "2607,2608"),
+        ("Institute of Discrete Mathematics and Geometry", "2600,2607,2608"),
         ("Institut für Diskrete Mathematik", "2600,2607"),
-        ("Institute of Energy Systems and Electrical Drives", "2208"),
+        ("Institute of Energy Systems and Electrical Drives", "2100,2208"),
         ("Institute of Powertrain and Automotive Technology", "2203"),
         ("Research Unit of Powertrains & Automotive Technology", "2203"),
         ("Research Unit of Technical Electrochemistry", "1603"),
-        ("Institut für Molekularbiologie", "1100,1312"),
-        ("Lehrstuhl für Molekularbiologie und Biochemie", "1100,1303,1312,1600"),
-        ("Atomic and Subatomic Physics", "3106,3107"),
+        ("Institut für Molekularbiologie", "1312"),
+        ("Lehrstuhl für Molekularbiologie und Biochemie", "1303,1312"),
+        ("Atomic and Subatomic Physics", "3100,3106,3107"),
         ("Institut für Artificial Intelligence und Cybersecurity", "1700,1702"),
         ("Institute of Software Engineering and Artificial Intelligence", "1700,1702,1712"),
         ("Center for Artificial Intelligence", "1700,1702"),
@@ -469,19 +476,23 @@ def test_targeted_organization_asjc_codes(organization: str, expected: str) -> N
     assert prepared["inferred_asjc_codes"].tolist() == [expected]
 
 
-def test_political_science_organization_preserves_explicit_asjc_codes() -> None:
-    """Do not replace explicitly supplied codes with organization-derived codes."""
+def test_scoring_refreshes_explicit_inferred_asjc_codes() -> None:
+    """Rebuild scoring codes from organization evidence when stale codes are present."""
     authors, _ = selection_inputs(
         [
-            candidate("11", codes="1700", organization="Institut für Staatswissenschaft"),
-            candidate("22", organization="Fachbereich Politikwissenschaft"),
-            candidate("33", codes="1200", organization="Institut für Archäologien"),
+            candidate("11", codes="1700", organization="Angewandte Pflegewissenschaft"),
+            candidate("22", organization="Sozialwissenschaften"),
+            candidate("33", codes="1200", organization="Universitätszahnklinik"),
         ]
     )
 
     prepared = prepare_scoring_author_frame(authors)
 
-    assert prepared["inferred_asjc_codes"].tolist() == ["1700", "3300", "1200"]
+    assert prepared["inferred_asjc_codes"].tolist() == [
+        "2900",
+        "3300",
+        "3500",
+    ]
 
 
 def test_parent_asjc_matching_retains_parent_coverage_and_code_alignment() -> None:
