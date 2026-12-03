@@ -42,7 +42,7 @@ from .constants import (
     TEMPORAL_HARD_GAP_YEARS,
 )
 from .models import AuthorRecord, PairwiseDecision, ScoreComponent
-from .name_alignment import align_shifted_preferred_surname
+from .name_alignment import align_preferred_names_for_scoring
 from .parsing import author_records_from_frame
 from .scoring_common import SEVERE_CONFLICT_LABELS, sigmoid
 from .scoring_config import DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
@@ -183,7 +183,7 @@ def score_pair(
             structured_given_names=structured_given_names,
             preferred_surnames=preferred_surnames,
             preferred_given_names=preferred_given_names,
-            preferred_alignment=align_shifted_preferred_surname(left, right, surname_witnesses),
+            preferred_alignment=align_preferred_names_for_scoring(left, right, surname_witnesses),
         )
     )
     components.extend(score_shortened_primary_surname(left, right, context=context))

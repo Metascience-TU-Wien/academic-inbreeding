@@ -16,6 +16,89 @@ _FULL_CONFLICT = "preferred_given_name_conflict"
 
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize(
+    ("reference", "crossed_given", "staff_given", "aligns", "bonus"),
+    [
+        ("Tavian Edrin", "Farnvick T.", "Tavian Edrin", True, 5.0),
+        ("Tavian Edrin", "Farnvick O.", "Tavian Edrin", False, 0.0),
+        ("Tavian Edrin", "Farnvick Taviel", "Tavian Edrin", False, 0.0),
+        ("Tavian Edrin", "Farnvick T. O.", "Tavian Edrin", False, 0.0),
+        ("Tavian Edrin", "Farnvick T.", "", False, 0.0),
+        ("Tavian Edrin", "Farnvick T.", "Orel Edrin", False, 0.0),
+        ("Tavian Trelor Edrin", "Farnvick T. T.", "Tavian Trelor Edrin", False, 0.0),
+        ("Tavian Orel Edrin", "Farnvick T. O.", "Tavian Orel Edrin", True, 0.0),
+    ],
+)
+def test_crossed_fields_preserve_all_name_tokens_and_only_score_two_aligned_initials(
+    reverse: bool,
+    reference: str,
+    crossed_given: str,
+    staff_given: str,
+    aligns: bool,
+    bonus: float,
+) -> None:
+    """Require a complete staff-supported assignment before replacing the conflict."""
+    first = author_from_row(
+        {
+            "author_id": "71",
+            RESEARCHER_ID: "61",
+            "surname": "Farnvick",
+            "given_name": reference,
+            SURNAME_PREFERRED: "Farnvick",
+            GIVEN_NAME_PREFERRED: reference,
+            RESEARCHER_SURNAME: "Farnvick",
+            RESEARCHER_GIVEN_NAME: staff_given,
+        }
+    )
+    second = author_from_row(
+        {
+            "author_id": "72",
+            RESEARCHER_ID: "61",
+            "surname": "Edrin",
+            "given_name": crossed_given,
+            SURNAME_PREFERRED: "Edrin",
+            GIVEN_NAME_PREFERRED: crossed_given,
+        }
+    )
+    result = score_pair(second, first) if reverse else score_pair(first, second)
+    weights = {c.label: c.weight for c in result.components}
+    assert (_ALIGNMENT in weights) is aligns
+    assert (_FULL_CONFLICT in weights) is not aligns
+    assert {label: weight for label, weight in weights.items() if weight > 0} == (
+        {"shared_initials_2": bonus} if bonus else {}
+    )
+
+
+def test_crossed_fields_do_not_stack_initials_on_a_scored_given_name() -> None:
+    """Keep the original first-name bonus if it already accounts for the match."""
+    staff = {
+        RESEARCHER_ID: "61",
+        RESEARCHER_SURNAME: "Bernhard",
+        RESEARCHER_GIVEN_NAME: "Tavian Bernd",
+    }
+    first = author_from_row(
+        {
+            **staff,
+            "author_id": "71",
+            SURNAME_PREFERRED: "Bernhard",
+            GIVEN_NAME_PREFERRED: "Tavian Bernd",
+        }
+    )
+    second = author_from_row(
+        {
+            **staff,
+            "author_id": "72",
+            SURNAME_PREFERRED: "Bernd",
+            GIVEN_NAME_PREFERRED: "Bernhard Tavian",
+        }
+    )
+    result = score_pair(first, second)
+    assert {c.label: c.weight for c in result.components if c.weight > 0} == {
+        "shared_first_name_general": 3.0
+    }
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
     ("staff_surname", "staff_given", "witness_batch", "expected_source"),
     [
         ("Dravell Farnvick", "Tavian", "", "staff fields"),

@@ -25,6 +25,7 @@ from .gender import (
 )
 from .models import AuthorRecord, NameVariant, ScoreComponent
 from .name_alignment import PreferredNameAlignment
+from .parsing import initials_from_given_name
 from .scoring_common import (
     best_initials_pair,
     canonical_first_name,
@@ -48,6 +49,7 @@ _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
 _GIVEN_NAME_VARIANTS = frozenset({frozenset({"hans", "johann"}), frozenset({"bernd", "bernhard"})})
 _GIVEN_NAME_VARIANT_MATCH_LABEL = "given_name_variant_match"
 _INITIALS_CONFLICT_LABEL = "initials_conflict"
+_SHARED_INITIALS_TWO_LABEL = "shared_initials_2"
 _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL = "preferred_given_name_initial_overlap"
 _PREFERRED_SURNAME_ALIGNMENT_LABEL = "preferred_surname_field_alignment"
 
@@ -178,7 +180,7 @@ def score_name_evidence(
     :param structured_given_names: Original normalized given names for the pair, if available.
     :param preferred_surnames: Both preferred surnames, when available.
     :param preferred_given_names: Both preferred given names, when available.
-    :param preferred_alignment: Corroborated field alignment for conflict scoring only.
+    :param preferred_alignment: Corroborated field alignment and its applicable scoring scope.
     :return: Ordered name-based score components.
     """
     components: list[ScoreComponent] = []
@@ -201,6 +203,13 @@ def score_name_evidence(
         score_gender_evidence(left, right, transposed_pair=transposed_pair, weights=weights)
     )
     original_given_names = preferred_given_names or structured_given_names
+    aligned_conflict = None
+    if preferred_alignment is not None:
+        first_given, second_given = sorted(preferred_alignment.given_names)
+        aligned_conflict = _score_preferred_given_name_conflict(
+            left, right, (first_given, second_given), None, weights
+        )
+    # Keep the original result for the existing evidence precedence and bonus suppression.
     preferred_component = _score_preferred_given_name_conflict(
         left, right, preferred_given_names, preferred_surnames, weights
     )
@@ -263,11 +272,7 @@ def score_name_evidence(
             in (PREFERRED_GIVEN_NAME_CONFLICT_LABEL, _INITIALS_CONFLICT_LABEL)
         )
     ):
-        # Keep all independent evidence and never restore a previously suppressed bonus.
-        first_given, second_given = sorted(preferred_alignment.given_names)
-        aligned_conflict = _score_preferred_given_name_conflict(
-            left, right, (first_given, second_given), None, weights
-        )
+        # Replace only the original preferred-name conflict.
         components = [component for component in components if component is not preferred_component]
         if aligned_conflict is not None and aligned_conflict.label != (
             _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL
@@ -281,6 +286,21 @@ def score_name_evidence(
                 f"source: {preferred_alignment.source}",
             )
         )
+    if (
+        preferred_alignment is not None
+        and preferred_alignment.crossed_fields
+        and aligned_conflict is None
+        and not any(component.weight > 0 for component in given_components)
+        and not any(component.weight > 0 for component in initial_components)
+        and not any(c.label == EXACT_TRANSPOSED_NAME_MATCH_LABEL for c in components)
+    ):
+        left_given, right_given = preferred_alignment.given_names
+        aligned_initials = score_initial_evidence(
+            replace(left, initials=(initials_from_given_name(left_given),)),
+            replace(right, initials=(initials_from_given_name(right_given),)),
+            weights=weights,
+        )
+        components.extend(c for c in aligned_initials if c.label == _SHARED_INITIALS_TWO_LABEL)
     return components
 
 
@@ -1044,7 +1064,7 @@ def score_initial_evidence(
     if shared_count == 2:
         return [
             ScoreComponent(
-                "shared_initials_2",
+                _SHARED_INITIALS_TWO_LABEL,
                 weights.shared_initials_two,
                 f"two shared initials: {best_pair[0]} ~ {best_pair[1]}",
             )
