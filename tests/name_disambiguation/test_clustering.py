@@ -1,6 +1,7 @@
 # Copyright © 2026 TU Wien
 
 import pandas as pd
+import pytest
 
 from acib.name_disambiguation.clustering import cluster_authors
 from acib.name_disambiguation.models import (
@@ -156,29 +157,42 @@ def test_clustering_does_not_bridge_hard_publication_conflicts() -> None:
     assert clusters["cluster_id"].nunique() == 2
 
 
-def test_single_candidate_long_publication_span_requires_manual_review() -> None:
+@pytest.mark.parametrize(
+    ("end_year", "requires_manual_review"),
+    [(2019, False), (2020, True)],
+    ids=["70-year-span", "71-year-span"],
+)
+def test_single_candidate_publication_span_review_boundary(
+    end_year: int, requires_manual_review: bool
+) -> None:
     candidates = pd.DataFrame(
         [
             {
                 "sc_id": "1",
                 "author_id": "10",
                 "eid": "P1",
-                "name": "Scherzer, Otmar",
-                "surname": "Scherzer",
-                "given_name": "Otmar",
-                "indexed_name": "Scherzer O",
-                "initials": "O",
-                "publication_range": "{1949,2026}",
+                "name": "Quillbrook, Linnea",
+                "surname": "Quillbrook",
+                "given_name": "Linnea",
+                "indexed_name": "Quillbrook L",
+                "initials": "L",
+                "publication_range": f"{{1949,{end_year}}}",
                 "name_variants": "[]",
-                "subject_areas": "[]",
+                "inferred_asjc_codes": "1700",
+                "subject_areas": '[{"area": "Software", "code": 1712}]',
             }
         ]
     )
     selection = disambiguate_batches(candidates)[0].final_selection
-    assert selection.status == "manual_selection_required"
-    assert selection.selected_author_ids == []
-    assert "implausible publication span" in selection.reason
-    assert "1949-2026" in selection.reason
+    assert selection.possible_clusters == [["10"]]
+    if requires_manual_review:
+        assert selection.status == "manual_selection_required"
+        assert selection.selected_author_ids == []
+        assert "implausible publication span" in selection.reason
+        assert f"1949-{end_year}" in selection.reason
+    else:
+        assert selection.status == "assigned_single_candidate"
+        assert selection.selected_author_ids == ["10"]
 
 
 def test_output_history_maps_preserve_input_history_and_metadata() -> None:
@@ -243,26 +257,23 @@ def test_output_selection_carries_university_and_selected_affiliation_union() ->
                 "sc_id": "1",
                 "author_id": "1",
                 "eid": "P1",
-                "name": "Müller, Thomas",
-                "surname": "Müller",
-                "given_name": "Thomas",
-                "indexed_name": "Müller T",
+                "name": "Fennwick, Talia",
+                "surname": "Fennwick",
+                "given_name": "Talia",
+                "indexed_name": "Fennwick T",
                 "initials": "T",
                 "publication_range": "",
                 "name_variants": "[]",
-                "subject_areas": "[]",
+                "inferred_asjc_codes": "1700",
+                "subject_areas": '[{"area": "Software", "code": 1712}]',
                 "university_name": "TU Wien",
                 "affiliation_ids_current": "['A1', 'A2']",
             }
         ]
     )
-    selection = collect_final_selections(disambiguate_batches(candidates))[
-        "current_affiliation_ids"
-    ].iloc[0]
-    assert selection == ["A1", "A2"]
-    assert collect_final_selections(disambiguate_batches(candidates))[
-        "university_name"
-    ].tolist() == ["TU Wien"]
+    selections = collect_final_selections(disambiguate_batches(candidates))
+    assert selections["current_affiliation_ids"].iloc[0] == ["A1", "A2"]
+    assert selections["university_name"].tolist() == ["TU Wien"]
 
 
 def test_selected_affiliation_union_excludes_unselected_possible_cluster() -> None:

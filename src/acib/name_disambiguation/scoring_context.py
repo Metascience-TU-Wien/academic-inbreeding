@@ -69,7 +69,7 @@ class PublicationEvidenceIndex:
     :param author_article_subject_labels: Parent descriptions keyed by author ID.
     :param author_article_raw_subject_codes: Original subject codes keyed by author ID.
     :param author_specific_asjc_shares: Fractional specific publication shares by author and code.
-    :param author_specific_asjc_eids: Publication IDs with valid specific codes by author.
+    :param author_publication_asjc_codes: Subject codes keyed by active author and publication.
     :param author_aliases: Historical IDs used to interpret position-aligned owners.
     :param author_publication_years: Observed cover-date years keyed by active author ID.
     """
@@ -86,9 +86,21 @@ class PublicationEvidenceIndex:
     author_article_subject_labels: dict[str, dict[int, str]]
     author_article_raw_subject_codes: dict[str, set[int]]
     author_specific_asjc_shares: dict[str, dict[int, float]] = field(default_factory=dict)
-    author_specific_asjc_eids: dict[str, set[str]] = field(default_factory=dict)
+    author_publication_asjc_codes: dict[str, dict[str, set[int]]] = field(default_factory=dict)
     author_aliases: dict[str, str] = field(default_factory=dict)
     author_publication_years: dict[str, frozenset[int]] = field(default_factory=dict)
+
+    @property
+    def author_specific_asjc_eids(self) -> dict[str, set[str]]:
+        """Return publication IDs with valid specific codes for each author.
+
+        :return: Classified publication IDs keyed by active author.
+        """
+        return {
+            author_id: {eid for eid, codes in works.items() if _specific_codes(codes)}
+            for author_id, works in self.author_publication_asjc_codes.items()
+            if author_id in self.author_specific_asjc_shares
+        }
 
 
 @dataclass(slots=True)
@@ -313,7 +325,7 @@ def build_publication_evidence_index(
     author_article_subject_codes: dict[str, set[int]] = defaultdict(set)
     author_article_subject_labels: dict[str, dict[int, str]] = defaultdict(dict)
     author_article_raw_subject_codes: dict[str, set[int]] = defaultdict(set)
-    specific_codes_by_author_eid: dict[str, dict[str, set[int]]] = defaultdict(dict)
+    publication_codes: dict[str, dict[str, set[int]]] = defaultdict(dict)
 
     author_id_column = next(
         (
@@ -405,16 +417,16 @@ def build_publication_evidence_index(
 
         if source_eid:
             if len(article_rows) == 1:
-                _index_specific_codes(
-                    specific_codes_by_author_eid, target_author_ids, source_eid, raw_subject_codes
+                _index_publication_codes(
+                    publication_codes, target_author_ids, source_eid, raw_subject_codes
                 )
             elif SUBJECT_AREA_COLUMN in article_rows:
                 # A duplicate row may list a different author subset or different codes.
                 for row_author_ids, subjects in zip(
                     article_rows[author_id_column], article_rows[SUBJECT_AREA_COLUMN], strict=True
                 ):
-                    _index_specific_codes(
-                        specific_codes_by_author_eid,
+                    _index_publication_codes(
+                        publication_codes,
                         _publication_owner_ids(row_author_ids, aliases) & target_author_ids,
                         source_eid,
                         article_subject_area_codes(subjects),
@@ -452,6 +464,13 @@ def build_publication_evidence_index(
     ):
         return None
 
+    specific_shares = {}
+    for author_id, works in publication_codes.items():
+        specific = {eid: codes for eid, raw in works.items() if (codes := _specific_codes(raw))}
+        if specific:
+            specific_shares[author_id] = _fractional_specific_shares(
+                specific, len(author_articles[author_id])
+            )
     return PublicationEvidenceIndex(
         author_articles=dict(author_articles),
         author_cited_references=dict(author_cited_references),
@@ -464,14 +483,8 @@ def build_publication_evidence_index(
         author_article_subject_codes=dict(author_article_subject_codes),
         author_article_subject_labels=dict(author_article_subject_labels),
         author_article_raw_subject_codes=dict(author_article_raw_subject_codes),
-        author_specific_asjc_shares={
-            author_id: _fractional_specific_shares(codes, len(author_articles[author_id]))
-            for author_id, codes in specific_codes_by_author_eid.items()
-        },
-        author_specific_asjc_eids={
-            author_id: set(codes_by_eid)
-            for author_id, codes_by_eid in specific_codes_by_author_eid.items()
-        },
+        author_specific_asjc_shares=specific_shares,
+        author_publication_asjc_codes=dict(publication_codes),
         author_aliases=aliases,
         author_publication_years=publication_years,
     )
@@ -516,16 +529,19 @@ def _publication_owner_ids(value: object, aliases: dict[str, str]) -> set[str]:
     return {aliases.get(owner, owner) for owner in owners} if aliases else owners
 
 
-def _index_specific_codes(
+def _index_publication_codes(
     index: dict[str, dict[str, set[int]]],
     author_ids: set[str],
     eid: str,
     codes: set[int],
 ) -> None:
-    specific = {code for code in codes if asjc_entry(code) and not is_level_two_asjc_code(code)}
-    if specific:
+    if codes:
         for author_id in author_ids:
-            index[author_id].setdefault(eid, set()).update(specific)
+            index[author_id].setdefault(eid, set()).update(codes)
+
+
+def _specific_codes(codes: set[int]) -> set[int]:
+    return {code for code in codes if asjc_entry(code) and not is_level_two_asjc_code(code)}
 
 
 def _fractional_specific_shares(

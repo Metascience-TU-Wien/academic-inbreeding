@@ -1,10 +1,16 @@
 # Copyright © 2026 TU Wien
 
+import json
+
 import pandas as pd
 import pytest
 
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
-from acib.name_disambiguation.scoring import build_scoring_context, score_pair
+from acib.name_disambiguation.scoring import (
+    ScoringContext,
+    build_scoring_context,
+    score_pair,
+)
 from acib.name_disambiguation.service import (
     build_final_selection_scores,
     select_final_author,
@@ -66,6 +72,26 @@ def candidate(
     }
 
 
+def publication_context(records: list[tuple[str, str, tuple[int, ...]]]) -> ScoringContext:
+    """Build the scoring context from synthetic EID, owner, and ASJC tuples.
+
+    :param records: EID, semicolon-separated author IDs, and subject codes per row.
+    :return: Shared publication evidence for selection tests.
+    """
+    return build_scoring_context(
+        pd.DataFrame(
+            [
+                {
+                    "eid": eid,
+                    "author_ids": author_ids,
+                    "subject_areas": [{"code": code} for code in codes],
+                }
+                for eid, author_ids, codes in records
+            ]
+        )
+    )
+
+
 def test_political_science_organization_supplies_specific_codes_for_selection() -> None:
     """Derive the parent and distinguish specific evidence within Social Sciences."""
     authors, clusters = selection_inputs(
@@ -98,21 +124,21 @@ def test_political_science_organization_supplies_specific_codes_for_selection() 
 @pytest.mark.parametrize(
     ("left_codes", "right_codes", "right_affiliation", "expected", "status"),
     [
-        ([1314], [2737, 2737, 2737], "[60011394]", ["22"], "assigned_by_combined_asjc"),
+        ([1314], [2737, 2737, 2737], "[60011394]", ["22"], "assigned_by_article_asjc"),
         ([1314] * 3, [2737] * 3 + [None], "[60011394]", [], "manual_selection_required"),
-        ([1400], [2737], "[]", ["22"], "assigned_by_article_asjc"),
+        ([1400], [2737], "[]", ["22"], "assigned_single_cluster"),
         ([2718], [2737] * 3, "[]", ["11"], "assigned_by_current_affiliation"),
         ([1300], [2700], "[60011394]", [], "manual_selection_required"),
     ],
 )
-def test_physiology_selection_combines_current_affiliation_and_specific_publication_share(
+def test_physiology_selection_uses_plausibility_affiliation_and_publication_counts(
     left_codes: list[int | None],
     right_codes: list[int | None],
     right_affiliation: str,
     expected: list[str],
     status: str,
 ) -> None:
-    """Use exact publication shares among affiliated clusters and preserve fallback."""
+    """Distinguish exact matches, broad-only matches, and unrelated publications."""
     organization = '[{"type":"unordered","value":["Institut für Physiologie"]}]'
     authors, clusters = selection_inputs(
         [
@@ -152,149 +178,313 @@ def test_physiology_selection_combines_current_affiliation_and_specific_publicat
 
 
 @pytest.mark.parametrize(
-    ("specific_papers", "expected_status"),
-    [(2, "assigned_by_current_affiliation"), (3, "assigned_by_combined_asjc")],
+    ("affiliation", "left_given", "right_given", "expected_status", "overlap_counts"),
+    [
+        ("[]", "", "eva", "assigned_by_current_affiliation", [1, 0, 0]),
+        (
+            "[101928095,114521147]",
+            "eva",
+            "",
+            "assigned_by_researcher_given_name",
+            [1, 2, 0],
+        ),
+    ],
 )
-def test_specific_publication_rule_precedes_unique_broad_affiliation_match(
-    specific_papers: int, expected_status: str
+def test_affiliation_precedes_other_evidence_and_treats_any_match_equally(
+    affiliation: str,
+    left_given: str,
+    right_given: str,
+    expected_status: str,
+    overlap_counts: list[int],
 ) -> None:
-    """Prefer the specific rule at its unchanged evidence boundary.
-
-    :param specific_papers: Number of articles with the target specialty.
-    :param expected_status: Rule that should select the affiliated candidate.
-    """
+    """Use affiliation presence before name and article counts, regardless of ID count."""
     authors, clusters = selection_inputs(
         [
             candidate(
                 "11",
+                given=left_given,
                 codes="1314",
-                university_name="MEDUNI Wien",
-                affiliation_ids_current="[60011394]",
+                university_name="FH Oberösterreich",
+                affiliation_ids_current="[101928095]",
                 subjects='[{"code":1300}]',
             ),
-            candidate("22", codes="1314", university_name="MEDUNI Wien"),
+            candidate("22", given=right_given, codes="1314", affiliation_ids_current=affiliation),
+            candidate("33", codes="1314", subjects='[{"code":1314}]'),
         ]
     )
-    articles = pd.DataFrame(
+    context = publication_context(
         [
-            {
-                "eid": f"fictional-specific-{index}",
-                "author_ids": "11",
-                "subject_areas": [{"code": 1314}],
-            }
-            for index in range(specific_papers)
+            ("fictional-22", "22", (1314,)),
+            ("fictional-33a", "33", (1314,)),
+            ("fictional-33b", "33", (1314,)),
         ]
-        + [{"eid": "fictional-broad-only", "author_ids": "11", "subject_areas": [{"code": 1300}]}]
     )
 
-    result, _ = select_final_author(
-        authors, clusters, "fictional-staff", context=build_scoring_context(articles)
-    )
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
 
     assert result.selected_author_ids == ["11"]
     assert result.status == expected_status
-    assert result.possible_clusters == [["11"], ["22"]]
+    assert result.possible_clusters == [["11"], ["22"], ["33"]]
+    assert scores["current_affiliation_overlap_count"].tolist() == overlap_counts
 
 
-def test_combined_selection_weights_cluster_members_by_publication_count() -> None:
-    """A short strong fragment cannot outweigh its cluster's longer unrelated record."""
+def test_exact_publication_count_beats_broad_count_profile_and_share() -> None:
+    """Pick two distinct exact hits over one despite weaker other measures."""
     authors, clusters = selection_inputs(
         [
             candidate(
                 author_id,
                 codes="1314",
-                university_name="MEDUNI Wien",
-                affiliation_ids_current="[60011394]",
-                subjects='[{"code":1314}]',
+                subjects='[{"code":1314}]' if author_id == "11" else "[]",
             )
-            for author_id in ("11", "12", "22")
+            for author_id in ("11", "22")
         ]
     )
-    clusters.loc[clusters["author_id"].isin(["11", "12"]), "cluster_id"] = 1
-    clusters.loc[clusters["cluster_id"].eq(1), "cluster_size"] = 2
-    clusters.loc[clusters["cluster_id"].eq(1), "disambiguated_cluster_id"] = "11"
-    portfolios: dict[str, list[int | None]] = {
-        "11": [1314],
-        "12": [None] * 7,
-        "22": [1314, 1314, 1401, None, None],
-    }
-    articles = pd.DataFrame(
+    portfolios = {"11": [1314, 1312, 1300], "22": [1314, 1314, 1401, 1401, 1401, 1401, 1401]}
+    context = publication_context(
         [
-            {
-                "eid": f"fictional-{author_id}-{i}",
-                "author_ids": author_id,
-                "subject_areas": [] if code is None else [{"code": code}],
-            }
+            (f"fictional-{author_id}-{index}", author_id, (code,))
             for author_id, codes in portfolios.items()
-            for i, code in enumerate(codes)
+            for index, code in enumerate(codes)
         ]
     )
 
-    result, _ = select_final_author(
-        authors, clusters, "fictional-staff", context=build_scoring_context(articles)
-    )
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
 
     assert result.selected_author_ids == ["22"]
-    assert result.status == "assigned_by_combined_asjc"
-    assert "40.00%" in result.reason
+    assert result.status == "assigned_by_article_asjc"
+    assert "exact specific" in result.reason
+    assert scores["specific_publication_match_count"].tolist() == [1, 2]
+    assert scores["broad_publication_match_count"].tolist() == [3, 2]
 
 
-@pytest.mark.parametrize(
-    ("third_code", "expected", "status"),
-    [
-        (3203, ["11", "12"], "assigned_by_combined_asjc"),
-        (3200, ["33"], "assigned_by_researcher_given_name"),
-        (9999, ["33"], "assigned_by_researcher_given_name"),
-        (None, ["33"], "assigned_by_researcher_given_name"),
-    ],
-)
-def test_combined_selection_checks_distinct_classified_eids_after_ranking(
-    third_code: int | None, expected: list[str], status: str
-) -> None:
-    """Count shared EIDs once and use the normal fallback instead of the runner-up."""
+def test_publication_matches_count_distinct_eids_per_cluster() -> None:
+    """Deduplicate shared EIDs and multiple matches while retaining codes from duplicate rows."""
     authors, clusters = selection_inputs(
-        [
-            candidate(
-                author_id,
-                given="eva" if author_id == "33" else "e",
-                codes="1314",
-                university_name="MEDUNI Wien",
-                affiliation_ids_current="[60011394]",
-            )
-            for author_id in ("11", "12", "22", "33")
-        ]
+        [candidate(author_id, codes="1314,2737") for author_id in ("11", "12", "22")]
     )
     cluster_members = clusters["author_id"].isin(["11", "12"])
     clusters.loc[cluster_members, "cluster_id"] = 1
     clusters.loc[cluster_members, "cluster_size"] = 2
     clusters.loc[cluster_members, "disambiguated_cluster_id"] = "11"
-    records = [
-        ("shared", "11;12", 1314),
-        ("shared", "11", 1314),
-        ("second", "11", 1314),
-        ("third", "12", third_code),
-        ("runner-1", "22", 1314),
-        ("runner-2", "22", 3203),
-        ("runner-3", "22", 3203),
-        ("fallback", "33", 3203),
-    ]
-    articles = pd.DataFrame(
+    context = publication_context(
         [
-            {
-                "eid": eid,
-                "author_ids": ids,
-                "subject_areas": [] if code is None else [{"code": code}],
-            }
-            for eid, ids, code in records
+            ("fictional-shared", "11;12;22", (1314, 2737)),
+            ("fictional-shared", "11", (1314,)),
+            ("fictional-second", "12", (1312,)),
+            ("fictional-second", "12", (1314,)),
+            ("fictional-second", "22", (3203,)),
+            ("fictional-broad", "11", (1300, 2718)),
+            ("fictional-unrelated", "12", (3203,)),
+            ("fictional-unknown", "12", (9999,)),
+            ("fictional-unclassified", "12", ()),
+            ("", "12", (1314,)),
+            ("fictional-22", "22", (2737,)),
         ]
     )
 
-    result, _ = select_final_author(
-        authors, clusters, "fictional-staff", context=build_scoring_context(articles)
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.selected_author_ids == ["11", "12"]
+    assert result.status == "assigned_by_article_asjc"
+    assert "parent matches" in result.reason
+    assert scores["specific_publication_match_count"].tolist() == [2, 2]
+    assert scores["broad_publication_match_count"].tolist() == [3, 2]
+    assert scores["article_parent_subject_overlap_codes"].tolist() == [[1300, 2700], [1300, 2700]]
+
+
+@pytest.mark.parametrize(
+    ("extra_broad_code", "right_profile_code", "expected_ids", "expected_status"),
+    [
+        (2703, 2700, ["22"], "assigned_by_article_asjc"),
+        (1700, 2700, ["11"], "assigned_by_profile_asjc"),
+        (1700, 2705, [], "manual_selection_required"),
+    ],
+)
+def test_hierarchy_keeps_ties_and_never_reintroduces_eliminated_clusters(
+    extra_broad_code: int,
+    right_profile_code: int,
+    expected_ids: list[str],
+    expected_status: str,
+) -> None:
+    """Keep the top name and exact-count ties for the broad and profile stages."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author_id,
+                name="flaxwicker, eva anne",
+                given="eva" if author_id == "33" else "eva anne",
+                codes="2700,2705",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[]" if author_id == "44" else "[60011394]",
+                subjects=f'[{{"code":{profile_code}}}]',
+            )
+            for author_id, profile_code in [
+                ("11", 2705),
+                ("22", right_profile_code),
+                ("33", 2705),
+                ("44", 2705),
+                ("55", 2705),
+            ]
+        ]
+    )
+    context = publication_context(
+        [
+            ("fictional-11", "11", (2705,)),
+            ("fictional-22", "22", (2705,)),
+            ("fictional-extra", "22", (extra_broad_code,)),
+            ("fictional-33a", "33", (2705,)),
+            ("fictional-33b", "33", (2705,)),
+            ("fictional-44a", "44", (2705,)),
+            ("fictional-44b", "44", (2705,)),
+            ("fictional-55a", "55", (2703,)),
+            ("fictional-55b", "55", (2703,)),
+            ("fictional-55c", "55", (2703,)),
+        ]
     )
 
-    assert result.selected_author_ids == expected
-    assert result.status == status
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.selected_author_ids == expected_ids
+    assert result.status == expected_status
+    assert result.possible_clusters == [["11"], ["22"], ["33"], ["44"], ["55"]]
+    assert scores["selection_plausibility"].tolist() == ["eligible"] * 5
+    assert scores["researcher_given_name_overlap_count"].tolist() == [2, 2, 1, 2, 2]
+    assert scores["specific_publication_match_count"].tolist() == [1, 1, 2, 2, 0]
+    assert scores["broad_publication_match_count"].tolist() == [
+        1,
+        2 if extra_broad_code == 2703 else 1,
+        2,
+        2,
+        3,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("staff_name", "given", "raw_given"),
+    [
+        ("", "eva", "Eva"),
+        ("flaxwicker, eva", "", ""),
+        ("flaxwicker, eva", "eva", "E.V.A."),
+    ],
+    ids=["missing-staff-name", "missing-candidate-name", "dotted-initials"],
+)
+def test_zero_full_given_name_overlap_defers_to_publications(
+    staff_name: str, given: str, raw_given: str
+) -> None:
+    """Skip a name stage with missing names or abbreviated given-name evidence."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                name=staff_name,
+                given=given,
+                given_name=raw_given,
+                codes="2700,2705",
+                subjects='[{"code":2705}]',
+            ),
+            candidate("22", name=staff_name, given="e", codes="2700,2705"),
+        ]
+    )
+    context = publication_context([("fictional-exact", "22", (2705,))])
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.selected_author_ids == ["22"]
+    assert result.status == "assigned_by_article_asjc"
+    assert scores["researcher_given_name_overlap_count"].tolist() == [0, 0]
+
+
+def test_parent_only_staff_asjc_supports_broad_publication_selection() -> None:
+    """Use explicit parent-only staff evidence without treating a parent as exact."""
+    authors, clusters = selection_inputs(
+        [candidate(author_id, inferred_asjc_parent_codes="2700") for author_id in ("11", "22")]
+    )
+    context = publication_context(
+        [
+            ("fictional-general", "11", (2700,)),
+            ("fictional-specific", "22", (2705,)),
+            ("fictional-sibling", "22", (2703,)),
+        ]
+    )
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.selected_author_ids == ["22"]
+    assert result.status == "assigned_by_article_asjc"
+    assert scores["specific_publication_match_count"].tolist() == [0, 0]
+    assert scores["broad_publication_match_count"].tolist() == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("third_profile", "third_plausibility", "expected_status", "expected_ids", "expected_codes"),
+    [
+        ("[]", "scopus_asjc_unavailable", "manual_selection_required", [], [[], [1700], []]),
+        ('[{"code":2703}]', "eligible", "assigned_single_cluster", ["33"], [2700]),
+    ],
+)
+def test_staff_asjc_requires_broad_match_before_name_or_current_affiliation(
+    third_profile: str,
+    third_plausibility: str,
+    expected_status: str,
+    expected_ids: list[str],
+    expected_codes: list[int] | list[list[int]],
+) -> None:
+    """Reject missing and unrelated Scopus ASJC despite strong name and affiliation."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                codes="2705",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
+            ),
+            candidate("22", codes="2705", affiliation_ids_current="[60011394]"),
+            candidate("33", given="e", codes="2705", subjects=third_profile),
+        ]
+    )
+    context = publication_context([("fictional-unrelated", "22", (1702,))])
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.possible_clusters == [["11"], ["22"], ["33"]]
+    assert scores["selection_plausibility"].tolist() == [
+        "scopus_asjc_unavailable",
+        "no_broad_asjc_overlap",
+        third_plausibility,
+    ]
+    assert scores["current_affiliation_overlap_count"].tolist() == [1, 1, 0]
+    assert result.status == expected_status
+    assert result.selected_author_ids == expected_ids
+    assert result.scopus_asjc_codes == expected_codes
+
+
+@pytest.mark.parametrize("candidate_ids", [("11",), ("11", "22")], ids=["singleton", "multiple"])
+def test_no_staff_asjc_or_target_affiliation_requires_manual_selection(
+    candidate_ids: tuple[str, ...],
+) -> None:
+    """Require staff-side corroboration even when the name strongly favors one candidate."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author_id,
+                given="eva" if author_id == "11" else "e",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60025988]",
+                subjects='[{"code":2705}]',
+            )
+            for author_id in candidate_ids
+        ]
+    )
+    context = publication_context([("fictional-11", "11", (2705,))])
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.status == "manual_selection_required"
+    assert result.selected_author_ids == []
+    assert result.possible_clusters == [[author_id] for author_id in candidate_ids]
+    assert "no staff ASJC or current target-university affiliation" in result.reason
+    assert scores["selection_plausibility"].tolist() == ["eligible"] * len(candidate_ids)
 
 
 @pytest.mark.parametrize(
@@ -303,8 +493,6 @@ def test_combined_selection_checks_distinct_classified_eids_after_ranking(
         "explicit_codes",
         "publication_codes",
         "inferred_codes",
-        "selected_ids",
-        "status",
     ),
     [
         (
@@ -312,80 +500,60 @@ def test_combined_selection_checks_distinct_classified_eids_after_ranking(
             "",
             (1208, 1202),
             [1200, 1202],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Institut für Geschichte",
             "",
             (1208, 1202),
             [1200, 1202],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Institut für Archäologien",
             "",
             (1208, 1204),
             [1204, 3302],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Fakultät für Geschichte",
             "",
             (1208, 1202),
             [1200, 1202],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Institut für Osteuropäische Geschichte",
             "1200",
             (1208, 1202),
             [1200, 1202],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Institut für Politikwissenschaft",
             "",
             (3316, 3320),
             [3300, 3320],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Institut für Politikwissenschaft",
             "3300",
             (3316, 3320),
             [3300, 3320],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Universitätsklinik für Kinder- und Jugendheilkunde",
             "",
             (2728, 2735),
             [2700, 2735],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Universitätsklinik für Frauenheilkunde",
             "",
             (2748, 2729),
             [2700, 2729],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
         (
             "Universitätsklinik für Frauenheilkunde",
             "2700",
             (2748, 2729),
             [2700, 2729],
-            ["22"],
-            "assigned_by_combined_asjc",
         ),
     ],
 )
@@ -394,8 +562,6 @@ def test_institute_supplies_specific_evidence_for_selection(
     explicit_codes: str,
     publication_codes: tuple[int, int],
     inferred_codes: list[int],
-    selected_ids: list[str],
-    status: str,
 ) -> None:
     """Use specific organization evidence even when the input contains stale codes."""
     organization = f'[{{"type":"unordered","value":["{institute}"]}}]'
@@ -432,8 +598,9 @@ def test_institute_supplies_specific_evidence_for_selection(
 
     assert scores["current_affiliation_overlap_count"].tolist() == [1, 1]
     assert selection.inferred_asjc_codes == inferred_codes
-    assert selection.selected_author_ids == selected_ids
-    assert selection.status == status
+    assert selection.selected_author_ids == ["22"]
+    assert selection.status == "assigned_by_article_asjc"
+    assert scores["specific_publication_match_count"].tolist() == [0, 3]
 
 
 @pytest.mark.parametrize(
@@ -555,7 +722,7 @@ def test_parent_asjc_matching_retains_parent_coverage_and_code_alignment() -> No
         ]
     )
     selection, scores = select_final_author(authors, clusters, sc_id="1")
-    assert selection.status == "assigned_by_profile_asjc"
+    assert selection.status == "assigned_single_cluster"
     assert selection.selected_author_ids == ["a1"]
     assert selection.scopus_asjc_codes == [2700]
     assert scores["inferred_code_overlap_codes"].tolist() == [[2700], []]
@@ -582,7 +749,7 @@ def test_profile_parent_asjc_tie_remains_manual_and_preserves_possible_codes() -
             ),
         ]
     )
-    selection, scores = select_final_author(authors, clusters, sc_id="16849")
+    selection, scores = select_final_author(authors, clusters, sc_id="fictional-staff")
     assert selection.status == "manual_selection_required"
     assert selection.selected_author_ids == []
     assert scores["inferred_code_coverage"].tolist() == [1.0, 1.0]
@@ -593,48 +760,57 @@ def test_reliable_researcher_gender_filters_incompatible_asjc_candidate() -> Non
     authors, clusters = selection_inputs(
         [
             candidate(
-                "880001",
-                name="muller, sandra",
+                "fictional-author-1",
+                name="flaxwicker, sandra",
                 given="josef s",
                 codes="2600",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
                 subjects='[{"area":"General Mathematics","code":2600}]',
             ),
             candidate(
-                "880006",
-                name="muller, sandra",
+                "fictional-author-2",
+                name="flaxwicker, sandra",
                 given="sandra",
                 codes="2600",
                 subjects='[{"area":"General Mathematics","code":2600}]',
             ),
             candidate(
-                "880007",
-                name="muller, sandra",
+                "fictional-author-3",
+                name="flaxwicker, sandra",
                 given="sandra",
                 codes="2600",
                 subjects='[{"area":"General Medicine","code":2700}]',
             ),
         ]
     )
-    selection, scores = select_final_author(authors, clusters, sc_id="68920")
-    assert selection.status == "assigned_by_profile_asjc"
-    assert selection.selected_author_ids == ["880006"]
+    context = publication_context([("fictional-math", "fictional-author-1", (2604,))])
+    selection, scores = select_final_author(authors, clusters, "fictional-staff", context)
+    assert selection.status == "assigned_single_cluster"
+    assert selection.selected_author_ids == ["fictional-author-2"]
     assert selection.scopus_asjc_codes == [2600]
-    male_math = scores.loc[scores["author_ids"].map(lambda ids: ids == ["880001"])].iloc[0]
-    assert not male_math["gender_compatible"]
+    assert scores["current_affiliation_overlap_count"].tolist() == [1, 0, 0]
+    assert scores["broad_publication_match_count"].tolist() == [1, 0, 0]
+    assert scores["gender_compatible"].tolist() == [False, True, True]
+    assert scores["selection_plausibility"].tolist() == [
+        "gender_conflict",
+        "eligible",
+        "no_broad_asjc_overlap",
+    ]
 
 
 @pytest.mark.parametrize(
     ("codes", "status", "selected_ids"),
     [
         ("2208", "assigned_by_current_affiliation", ["a1"]),
-        ("", "manual_selection_required", []),
+        ("", "assigned_by_current_affiliation", ["a1"]),
         ("1406", "manual_selection_required", []),
     ],
 )
-def test_current_affiliation_breaks_tie_only_with_broad_asjc(
+def test_current_affiliation_breaks_tie_with_compatible_or_unavailable_staff_asjc(
     codes: str, status: str, selected_ids: list[str]
 ) -> None:
-    """Require a compatible field before using a unique university match."""
+    """Use university overlap unless available staff ASJC conflicts with Scopus evidence."""
     authors, clusters = selection_inputs(
         [
             candidate(
@@ -670,70 +846,76 @@ def test_current_affiliation_breaks_tie_only_with_broad_asjc(
     assert other["current_affiliation_overlap_count"] == 0
 
 
-def test_researcher_given_name_selects_full_name_and_tie_stays_manual() -> None:
+def test_researcher_given_name_precedes_publications_and_tie_stays_manual() -> None:
     authors, clusters = selection_inputs(
         [
             candidate(
                 "a1",
-                name="leitner, karl heinz",
+                name="strawfen, karl heinz",
                 given="karl heinz",
+                codes="2700,2705",
                 subjects='[{"area":"General Medicine","code":2700}]',
             ),
             candidate(
                 "a2",
-                name="leitner, karl heinz",
+                name="strawfen, karl heinz",
                 given="h",
+                codes="2700,2705",
                 subjects='[{"area":"General Medicine","code":2700}]',
             ),
         ]
     )
-    selection, scores = select_final_author(authors, clusters, sc_id="27831")
+    context = publication_context([("fictional-exact", "a2", (2705,))])
+    selection, scores = select_final_author(authors, clusters, "fictional-staff", context)
     assert selection.status == "assigned_by_researcher_given_name"
     assert selection.selected_author_ids == ["a1"]
     assert scores["researcher_given_name_overlap_count"].tolist() == [2, 0]
+    assert scores["specific_publication_match_count"].tolist() == [0, 1]
 
     tied, tied_clusters = selection_inputs(
         [
             candidate(
                 "b1",
-                name="leitner, karl heinz",
+                name="strawfen, karl heinz",
                 given="karl",
+                codes="2700",
                 subjects='[{"area":"General Medicine","code":2700}]',
             ),
             candidate(
                 "b2",
-                name="leitner, karl heinz",
+                name="strawfen, karl heinz",
                 given="heinz",
+                codes="2700",
                 subjects='[{"area":"General Medicine","code":2700}]',
             ),
         ]
     )
-    tie_selection, tie_scores = select_final_author(tied, tied_clusters, sc_id="27831")
+    tie_selection, tie_scores = select_final_author(tied, tied_clusters, sc_id="fictional-staff")
     assert tie_selection.status == "manual_selection_required"
     assert tie_scores["researcher_given_name_overlap_count"].tolist() == [1, 1]
 
 
-def test_asjc_beats_given_name_but_partial_parent_coverage_is_not_decisive() -> None:
+def test_asjc_plausibility_excludes_strong_name_but_equal_partial_profiles_tie() -> None:
     authors, clusters = selection_inputs(
         [
             candidate(
                 "a1",
-                name="leitner, karl heinz",
+                name="strawfen, karl heinz",
                 given="karl heinz",
                 codes="2700",
                 subjects='[{"area":"Computer Science Applications","code":1706}]',
             ),
             candidate(
                 "a2",
-                name="leitner, karl heinz",
+                name="strawfen, karl heinz",
                 given="h",
                 codes="2700",
                 subjects='[{"area":"General Medicine","code":2700}]',
             ),
         ]
     )
-    selection, _ = select_final_author(authors, clusters, sc_id="27831")
-    assert selection.status == "assigned_by_profile_asjc"
+    selection, _ = select_final_author(authors, clusters, sc_id="fictional-staff")
+    assert selection.status == "assigned_single_cluster"
     assert selection.selected_author_ids == ["a2"]
 
     partial, partial_clusters = selection_inputs(
@@ -753,7 +935,9 @@ def test_asjc_beats_given_name_but_partial_parent_coverage_is_not_decisive() -> 
             ),
         ]
     )
-    unresolved, partial_scores = select_final_author(partial, partial_clusters, sc_id="16811")
+    unresolved, partial_scores = select_final_author(
+        partial, partial_clusters, sc_id="fictional-staff"
+    )
     assert unresolved.status == "manual_selection_required"
     assert partial_scores["inferred_code_coverage"].tolist() == [0.5, 0.5]
 
@@ -763,7 +947,7 @@ def test_exact_profile_asjc_breaks_parent_tie_but_sibling_child_does_not() -> No
         [
             candidate(
                 "a1",
-                name="martinek, johannes",
+                name="barleyquill, johannes",
                 given="johannes",
                 codes="2204,2700",
                 subjects=(
@@ -773,7 +957,7 @@ def test_exact_profile_asjc_breaks_parent_tie_but_sibling_child_does_not() -> No
             ),
             candidate(
                 "a2",
-                name="martinek, johannes",
+                name="barleyquill, johannes",
                 given="johannes",
                 codes="2204,2700",
                 subjects=(
@@ -784,7 +968,7 @@ def test_exact_profile_asjc_breaks_parent_tie_but_sibling_child_does_not() -> No
             ),
         ]
     )
-    selection, scores = select_final_author(authors, clusters, sc_id="12690")
+    selection, scores = select_final_author(authors, clusters, sc_id="fictional-staff")
     assert selection.status == "assigned_by_profile_asjc"
     assert selection.selected_author_ids == ["a1"]
     selected = scores.loc[scores["author_ids"].map(lambda ids: ids == ["a1"])].iloc[0]
@@ -798,14 +982,14 @@ def test_exact_profile_asjc_breaks_parent_tie_but_sibling_child_does_not() -> No
         [
             candidate(
                 "s1",
-                name="hormandinger, karl",
+                name="fernclock, karl",
                 given="karl",
                 codes="2700,2706",
                 subjects='[{"area":"Anesthesiology and Pain Medicine","code":2703}]',
             ),
             candidate(
                 "s2",
-                name="hormandinger, karl",
+                name="fernclock, karl",
                 given="karl",
                 codes="2700,2706",
                 subjects='[{"area":"Surgery","code":2746}]',
@@ -813,25 +997,25 @@ def test_exact_profile_asjc_breaks_parent_tie_but_sibling_child_does_not() -> No
         ]
     )
     sibling_selection, sibling_scores = select_final_author(
-        sibling, sibling_clusters, sc_id="17615"
+        sibling, sibling_clusters, sc_id="fictional-staff"
     )
     assert sibling_selection.status == "manual_selection_required"
     assert sibling_scores["inferred_code_overlap_codes"].tolist() == [[2700], [2700]]
 
 
-def test_parent_overlap_can_assign_unique_profile_and_maps_specific_child_to_parent() -> None:
+def test_parent_overlap_makes_one_cluster_plausible_and_maps_child_to_parent() -> None:
     authors, clusters = selection_inputs(
         [
             candidate(
-                "880002",
-                name="zauner, michal",
+                "fictional-author-1",
+                name="duskrill, michal",
                 given="m",
                 codes="2100,2207,2209",
                 subjects='[{"area":"Modeling and Simulation","code":2611}]',
             ),
             candidate(
-                "880010",
-                name="zauner, michal",
+                "fictional-author-2",
+                name="duskrill, michal",
                 given="michal",
                 codes="2100,2207,2209",
                 subjects=(
@@ -842,10 +1026,10 @@ def test_parent_overlap_can_assign_unique_profile_and_maps_specific_child_to_par
             ),
         ]
     )
-    selection, scores = select_final_author(authors, clusters, sc_id="10835")
-    assert selection.status == "assigned_by_profile_asjc"
-    assert selection.selected_author_ids == ["880010"]
-    selected = scores.loc[scores["author_ids"].map(lambda ids: ids == ["880010"])].iloc[0]
+    selection, scores = select_final_author(authors, clusters, sc_id="fictional-staff")
+    assert selection.status == "assigned_single_cluster"
+    assert selection.selected_author_ids == ["fictional-author-2"]
+    selected = scores.iloc[1]
     assert selected["inferred_code_overlap_count"] == 0
     assert selected["overlap_codes"] == [2200]
 
@@ -882,13 +1066,13 @@ def test_manual_selection_preserves_scopus_codes_aligned_with_possible_clusters(
             ),
         ]
     )
-    selection, _ = select_final_author(authors, clusters, sc_id="16811")
+    selection, _ = select_final_author(authors, clusters, sc_id="fictional-staff")
     assert selection.status == "manual_selection_required"
     assert selection.possible_clusters == [["a1"], ["a2"]]
     assert selection.scopus_asjc_codes == [[2700], [2700]]
 
 
-def test_specific_child_asjc_breaks_parent_tie_and_partial_coverage_does_not() -> None:
+def test_specific_child_asjc_breaks_hierarchical_profile_overlap_tie() -> None:
     authors, clusters = selection_inputs(
         [
             candidate("a1", codes="2700,2741", subjects='[{"area":"Radiology","code":2741}]'),
@@ -908,7 +1092,43 @@ def test_specific_child_asjc_breaks_parent_tie_and_partial_coverage_does_not() -
     assert other["exact_specific_overlap_codes"] == []
 
 
-def test_single_cluster_assignment_and_possible_cluster_scopus_codes() -> None:
+@pytest.mark.parametrize(
+    ("staff_codes", "left_codes", "right_codes", "hierarchical_counts", "exact_counts"),
+    [
+        ("2700,2705,3003", (2700, 3000), (2705,), [3, 2], [0, 1]),
+        ("2705,3003", (2703, 3002), (2703,), [0, 0], [0, 0]),
+    ],
+    ids=["hierarchical-over-exact-specific", "parent-coverage-breaks-tie"],
+)
+def test_profile_asjc_compares_hierarchical_exact_then_parent_overlap(
+    staff_codes: str,
+    left_codes: tuple[int, ...],
+    right_codes: tuple[int, ...],
+    hierarchical_counts: list[int],
+    exact_counts: list[int],
+) -> None:
+    """Choose higher hierarchical coverage first, with parent coverage as a fallback."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author_id,
+                codes=staff_codes,
+                subjects=json.dumps([{"code": code} for code in codes]),
+            )
+            for author_id, codes in [("11", left_codes), ("22", right_codes)]
+        ]
+    )
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff")
+
+    assert result.status == "assigned_by_profile_asjc"
+    assert result.selected_author_ids == ["11"]
+    assert scores["inferred_code_overlap_count"].tolist() == hierarchical_counts
+    assert scores["exact_specific_overlap_count"].tolist() == exact_counts
+    assert scores["profile_parent_subject_overlap_count"].tolist() == [2, 1]
+
+
+def test_single_candidate_assignment_and_possible_cluster_scopus_codes() -> None:
     one_author, one_cluster = selection_inputs(
         [
             candidate(
@@ -922,27 +1142,27 @@ def test_single_cluster_assignment_and_possible_cluster_scopus_codes() -> None:
         ]
     )
     assigned, _ = select_final_author(one_author, one_cluster, sc_id="1")
-    assert assigned.status == "assigned_single_cluster"
+    assert assigned.status == "assigned_single_candidate"
     assert assigned.selected_author_ids == ["a1"]
     assert assigned.scopus_asjc_codes == [2700]
 
     authors, clusters = selection_inputs(
         [
             candidate(
-                "880003",
-                name="selg, manul",
+                "fictional-author-1",
+                name="thimblecroft, manul",
                 given="manuel",
                 subjects='[{"area":"Plant Science","code":1110}]',
             ),
             candidate(
-                "880008",
-                name="selg, manul",
+                "fictional-author-2",
+                name="thimblecroft, manul",
                 given="manuel",
                 subjects='[{"area":"Arts and Humanities (all)","code":1200}]',
             ),
         ]
     )
-    manual, _ = select_final_author(authors, clusters, sc_id="11210")
+    manual, _ = select_final_author(authors, clusters, sc_id="fictional-staff")
     assert manual.status == "manual_selection_required"
     assert manual.scopus_asjc_codes == [[1100], [1200]]
 
@@ -1006,11 +1226,11 @@ def test_article_general_code_only_supports_parent_overlap() -> None:
     left = author_from_row(
         {
             "author_id": "1",
-            "name": "Müller, Thomas",
-            "surname": "Müller",
+            "name": "Möorquill, Thomas",
+            "surname": "Möorquill",
             "given_name": "Thomas",
             "initials": "T",
-            "indexed_name": "Müller T",
+            "indexed_name": "Möorquill T",
             "name_variants": "[]",
             "subject_areas": "[]",
         }
@@ -1018,11 +1238,11 @@ def test_article_general_code_only_supports_parent_overlap() -> None:
     right = author_from_row(
         {
             "author_id": "2",
-            "name": "Müller, Thomas",
-            "surname": "Müller",
+            "name": "Möorquill, Thomas",
+            "surname": "Möorquill",
             "given_name": "Thomas",
             "initials": "T",
-            "indexed_name": "Müller T",
+            "indexed_name": "Möorquill T",
             "name_variants": "[]",
             "subject_areas": "[]",
         }

@@ -129,6 +129,9 @@ def test_history_retains_publication_and_citation_evidence_at_the_original_posit
     }
     assert index.author_specific_asjc_eids["4103"] == {"fictional-a", "fictional-b"}
     assert index.author_specific_asjc_shares["4103"] == {3312: 0.5, 3320: 1 / 6}
+    assert index.author_publication_asjc_codes == {
+        "4103": {"fictional-a": {3312, 3320}, "fictional-b": {3312}}
+    }
     assert index.author_cited_references["4103"] == {"fictional-c"}
     assert index.citing_papers_by_cited_article["fictional-a"] == {"fictional-outside"}
     assert index.author_coauthor_ids["4103"] == {"4110", "4112"}

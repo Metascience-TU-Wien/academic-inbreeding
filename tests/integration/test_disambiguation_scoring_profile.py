@@ -296,6 +296,8 @@ def test_cli_preserves_swapped_candidate_with_preferred_initial(
     resolved = pd.read_csv(config.matching_output)
     pair = resolved.loc[resolved["sc_id"] == 1].copy()
     pair["surname"] = ["Kelvane", "Tarina"]
+    pair["university_name"] = "TU Wien"
+    pair["affiliation_ids_current"] = "[60018163]"
     pair["given_name"] = [left_given, "Kelvane"]
     pair["name"] = [f"Kelvane, {left_given}", "Tarina, Kelvane"]
     pair["author_name"] = pair["name"]
@@ -339,6 +341,8 @@ def test_cli_corroborates_displaced_surname_before_selecting_cluster(
     if not use_staff_fields:
         witness = profiles.iloc[[0]].assign(author_id=103, eid="profile-103")
         profiles = pd.concat([profiles, witness], ignore_index=True)
+    profiles["university_name"] = "TU Wien"
+    profiles["affiliation_ids_current"] = "[60018163]"
     profiles[SURNAME_PREFERRED] = ["Kelvane", "Dravell"] + (
         [] if use_staff_fields else ["Dravell-Kelvane"]
     )
@@ -389,6 +393,8 @@ def test_cli_uses_publication_dates_for_cluster_merges(
     extra = candidates.iloc[[0]].assign(author_id=103, eid="profile-103")
     candidates = pd.concat([candidates, extra], ignore_index=True)
     candidates["publication_range"] = ["[1980, 1980]", "[2020, 2020]", "[2000, 2000]"]
+    candidates["university_name"] = "TU Wien"
+    candidates["affiliation_ids_current"] = "[60018163]"
     candidates.to_csv(config.matching_output, index=False)
     pd.DataFrame(
         {
@@ -446,6 +452,8 @@ def test_cli_merges_listed_variants_only_with_unambiguous_source_names(
     resolved = pd.read_csv(config.matching_output)
     resolved = resolved.loc[resolved["sc_id"] == 1].copy()
     resolved["researcher_name"] = "Kelvane, Johann"
+    resolved["university_name"] = "TU Wien"
+    resolved["affiliation_ids_current"] = "[60018163]"
     resolved["given_name"] = ["Johann", "Hans"]
     resolved["initials"] = ["J", "H"]
     resolved["indexed_name"] = ["Kelvane J.", "Kelvane H."]
@@ -485,6 +493,61 @@ def test_cli_merges_listed_variants_only_with_unambiguous_source_names(
     if not ambiguous_source:
         assert set(literal_eval(selection.loc[0, "selected_author_ids"])) == {"101", "102"}
     assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
+    ("organization", "affiliation", "subjects", "plausibility", "selected"),
+    [
+        ("", 60018163, "[]", "eligible", True),
+        ("", 901, '[{"code":1700}]', "eligible", False),
+        ("Wirtschaft", 60018163, "[]", "scopus_asjc_unavailable", False),
+        ("Wirtschaft", 60018163, '[{"code":1700}]', "no_broad_asjc_overlap", False),
+    ],
+    ids=["current-affiliation", "no-staff-support", "asjc-unavailable", "asjc-mismatch"],
+)
+def test_cli_applies_plausibility_to_a_single_candidate(
+    configured_pairs: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    organization: str,
+    affiliation: int,
+    subjects: str,
+    plausibility: str,
+    selected: bool,
+) -> None:
+    """Keep a singleton in cluster and score outputs even when selection is manual."""
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    resolved.loc[resolved["author_id"].eq(101)].assign(
+        university_name="TU Wien",
+        organization=organization,
+        affiliation_ids_current=f"[{affiliation}]",
+        subject_areas=subjects,
+    ).to_csv(config.matching_output, index=False)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    assert pd.read_csv(config.outputs.pair_decisions).empty
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters[["author_id", "cluster_size"]].values.tolist() == [[101, 1]]
+    selection = pd.read_csv(config.outputs.final_author_selection)
+    assert selection["status"].tolist() == [
+        "assigned_single_candidate" if selected else "manual_selection_required"
+    ]
+    assert selection["selected_author_ids"].map(literal_eval).tolist() == [
+        ["101"] if selected else []
+    ]
+    assert selection["possible_clusters"].map(literal_eval).tolist() == [[["101"]]]
+    scores = pd.read_csv(config.outputs.final_author_selection_scores)
+    assert scores["author_ids"].map(literal_eval).tolist() == [["101"]]
+    assert scores["selection_plausibility"].tolist() == [plausibility]
+    assert scores["current_affiliation_overlap_count"].tolist() == [int(affiliation == 60018163)]
+    publication_counts = scores[
+        ["specific_publication_match_count", "broad_publication_match_count"]
+    ]
+    assert publication_counts.values.tolist() == [[0, 0]]
 
 
 @pytest.mark.parametrize("valid_profile", [True, False])

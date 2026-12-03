@@ -212,6 +212,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
     provisional["historical_identifier"] = provisional["author_id"].map(
         {990000005: "[[990099905]]"}
     )
+    provisional.loc[provisional["author_id"].eq(990000005), "affiliation_id_parent"] = 60018163
     provisional.to_csv(candidate_path, index=False)
     regression_config = load_regression_config(config_path)
     mobility = load_mobility_config(config_path)

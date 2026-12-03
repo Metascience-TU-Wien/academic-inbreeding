@@ -4,9 +4,9 @@
 
 from __future__ import annotations
 
-import math
 import re
 from concurrent.futures import ProcessPoolExecutor
+from itertools import combinations
 from typing import Any
 
 import pandas as pd
@@ -19,6 +19,8 @@ from acib.constants import (
     AFFILIATION_IDS_CURRENT,
     AUTHOR_ID as AUTHOR_SCOPUS_ID_COLUMN,
     EID as EID_COLUMN,
+    GIVEN_NAME,
+    GIVEN_NAME_PREFERRED,
     INFERRED_ASJC_CODES,
     RESEARCHER_ID as RESEARCHER_ID_COLUMN_NAME,
     UNIVERSITY_NAME as UNIVERSITY_NAME_COLUMN,
@@ -29,6 +31,7 @@ from acib.name_disambiguation.constants import (
     ARTICLE_PARENT_SUBJECT_OVERLAP_CODES,
     ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT,
     AUTHOR_IDS,
+    BROAD_PUBLICATION_MATCH_COUNT,
     CANONICAL_GIVEN_NAME,
     CLUSTER_CURRENT_AFFILIATION_IDS,
     CLUSTER_GENDER,
@@ -70,6 +73,8 @@ from acib.name_disambiguation.constants import (
     RESEARCHER_GIVEN_NAME_OVERLAP_COUNT,
     RESEARCHER_GIVEN_NAME_OVERLAP_TOKENS,
     RESEARCHER_GIVEN_NAME_TOKENS,
+    SELECTION_PLAUSIBILITY,
+    SPECIFIC_PUBLICATION_MATCH_COUNT,
     SUBJECT_AREAS_PARSED,
     TEMPORAL_HARD_SPAN_YEARS,
     UNIVERSITY_AFFILIATION_IDS,
@@ -78,7 +83,7 @@ from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
     PairScoringWeights,
 )
-from acib.name_matching.constants import RESEARCHER_NAME, SCOPUS_ID_MAPPING
+from acib.name_matching.constants import NAME, RESEARCHER_NAME, SCOPUS_ID_MAPPING
 
 from .asjc import is_level_two_asjc_code, level_two_asjc_code, level_two_asjc_codes
 from .clustering import cluster_authors
@@ -95,6 +100,9 @@ from .models import (
     FinalAuthorSelection,
     StructuredProfileName,
 )
+from .name_alignment import align_shifted_preferred_surname
+from .normalization import strip_parenthesized_given_name_text
+from .parsing import author_from_row
 from .scoring import score_all_pairs
 from .scoring_common import normalize_person_name, parse_collection_field
 from .scoring_context import PublicationEvidenceIndex, build_scoring_context
@@ -102,9 +110,9 @@ from .scoring_evidence import normalize_current_affiliation_id
 
 _logger = structlog.getLogger(__name__)
 _WORKER_CONTEXT: Any = None
-_MIN_COMBINED_SELECTION_CLASSIFIED_PUBLICATIONS = 3
 _INFERRED_ASJC_PARENT_CODES_COLUMN = "inferred_asjc_parent_codes"
 _INFERRED_ASJC_PARENT_CODES_JSON_COLUMN = "inferred_asjc_parent_codes_json"
+_ELIGIBLE = "eligible"
 
 
 def initialize_disambiguation_worker(context: Any) -> None:
@@ -269,17 +277,22 @@ def disambiguate_batches(
     )
     for sc_id, batch in singleton_authors.groupby(RESEARCHER_ID_COLUMN_NAME, sort=True):
         results.append(
-            single_candidate_batch(sc_id=str(sc_id), authors=batch.reset_index(drop=True))
+            single_candidate_batch(
+                sc_id=str(sc_id), authors=batch.reset_index(drop=True), context=shared_context
+            )
         )
     _logger.info("Finished disambiguation batches", batch_count=len(results))
     return results
 
 
-def single_candidate_batch(sc_id: str, authors: pd.DataFrame) -> BatchDisambiguationResult:
+def single_candidate_batch(
+    sc_id: str, authors: pd.DataFrame, *, context: Any = None
+) -> BatchDisambiguationResult:
     """Create a final selection for a researcher with one candidate author.
 
     :param sc_id: Researcher identifier.
     :param authors: Prepared candidate frame containing exactly one row.
+    :param context: Shared publication evidence, if available.
     :return: Single-candidate selection and cluster result.
     """
     clusters = cluster_authors(authors=authors, decisions=pd.DataFrame())
@@ -287,18 +300,8 @@ def single_candidate_batch(sc_id: str, authors: pd.DataFrame) -> BatchDisambigua
         clusters = clusters.copy()
         clusters[RESEARCHER_ID_COLUMN_NAME] = sc_id
 
-    author_id = str(authors[AUTHOR_SCOPUS_ID_COLUMN].iloc[0])
-    final_selection = FinalAuthorSelection(
-        sc_id=sc_id,
-        status="assigned_single_candidate",
-        selected_cluster_id=1,
-        selected_disambiguated_cluster_id=author_id,
-        selected_author_ids=[author_id],
-        possible_clusters=[[author_id]],
-        inferred_asjc_codes=sorted(extract_inferred_asjc_codes(authors=authors)),
-        scopus_asjc_codes=sorted(extract_scopus_asjc_codes(authors=authors)),
-        inferred_asjc_labels=sorted(extract_inferred_asjc_labels(authors=authors)),
-        reason="only one candidate author exists for this sc_id; disambiguation not required",
+    final_selection, selection_scores = select_final_author(
+        authors=authors, clusters=clusters, sc_id=sc_id, context=context
     )
     final_selection = apply_publication_span_quality_control(final_selection, clusters)
     return BatchDisambiguationResult(
@@ -307,7 +310,7 @@ def single_candidate_batch(sc_id: str, authors: pd.DataFrame) -> BatchDisambigua
         decisions=pd.DataFrame(),
         clusters=clusters,
         final_selection=final_selection,
-        final_selection_scores=pd.DataFrame(),
+        final_selection_scores=selection_scores,
     )
 
 
@@ -460,403 +463,132 @@ def select_final_author(
         researcher_gender=researcher_gender,
         context=context,
     )
-    cluster_count = clusters[CLUSTER_ID].nunique()
-    selectable_scores = selection_scores[selection_scores[GENDER_COMPATIBLE]].reset_index(drop=True)
-
-    if selectable_scores.empty:
-        return (
-            FinalAuthorSelection(
-                sc_id=sc_id,
-                status="manual_selection_required",
-                selected_cluster_id=None,
-                selected_disambiguated_cluster_id="",
-                selected_author_ids=[],
-                possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-                inferred_asjc_codes=inferred_codes,
-                scopus_asjc_codes=cluster_subject_codes_by_cluster(selection_scores),
-                inferred_asjc_labels=inferred_labels,
-                reason="no cluster has compatible high-confidence researcher gender evidence",
-            ),
-            selection_scores,
-        )
-
-    if cluster_count == 1:
-        row = selectable_scores.iloc[0]
-        return (
-            FinalAuthorSelection(
-                sc_id=sc_id,
-                status="assigned_single_cluster",
-                selected_cluster_id=int(row[CLUSTER_ID]),
-                selected_disambiguated_cluster_id=str(row[DISAMBIGUATED_CLUSTER_ID]),
-                selected_author_ids=row[AUTHOR_IDS],
-                possible_clusters=[row[AUTHOR_IDS]],
-                inferred_asjc_codes=inferred_codes,
-                scopus_asjc_codes=row[CLUSTER_SUBJECT_CODES],
-                inferred_asjc_labels=inferred_labels,
-                reason="only one cluster remained after disambiguation",
-            ),
-            selection_scores,
-        )
-
-    combined_selection = _select_by_affiliation_and_publication_subjects(
-        selectable_scores=selectable_scores,
-        selection_scores=selection_scores,
-        sc_id=sc_id,
-        inferred_codes=inferred_codes,
-        inferred_labels=inferred_labels,
-        context=context,
-    )
-    if combined_selection is not None:
-        return combined_selection, selection_scores
-
-    current_affiliation_selection = select_by_current_affiliation(
-        selectable_scores=selectable_scores,
-        selection_scores=selection_scores,
-        sc_id=sc_id,
-        inferred_codes=inferred_codes,
-        inferred_labels=inferred_labels,
-    )
-    if current_affiliation_selection is not None:
-        return current_affiliation_selection, selection_scores
-
-    if not inferred_codes:
-        if researcher_gender.reliable and len(selectable_scores) == 1:
-            row = selectable_scores.iloc[0]
-            return (
-                FinalAuthorSelection(
-                    sc_id=sc_id,
-                    status="assigned_by_gender",
-                    selected_cluster_id=int(row[CLUSTER_ID]),
-                    selected_disambiguated_cluster_id=str(row[DISAMBIGUATED_CLUSTER_ID]),
-                    selected_author_ids=row[AUTHOR_IDS],
-                    possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-                    inferred_asjc_codes=inferred_codes,
-                    scopus_asjc_codes=row[CLUSTER_SUBJECT_CODES],
-                    inferred_asjc_labels=inferred_labels,
-                    reason="only one cluster remained after reliable researcher-gender filtering",
-                ),
-                selection_scores,
-            )
-        researcher_given_name_selection = select_by_researcher_given_name(
-            selectable_scores=selectable_scores,
-            selection_scores=selection_scores,
-            sc_id=sc_id,
-            inferred_codes=inferred_codes,
-            inferred_labels=inferred_labels,
-        )
-        if researcher_given_name_selection is not None:
-            return researcher_given_name_selection, selection_scores
-        return (
-            FinalAuthorSelection(
-                sc_id=sc_id,
-                status="manual_selection_required",
-                selected_cluster_id=None,
-                selected_disambiguated_cluster_id="",
-                selected_author_ids=[],
-                possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-                inferred_asjc_codes=inferred_codes,
-                scopus_asjc_codes=cluster_subject_codes_by_cluster(selection_scores),
-                inferred_asjc_labels=inferred_labels,
-                reason="multiple clusters remain and no inferred ASJC codes are available",
-            ),
-            selection_scores,
-        )
-
-    ranked = selectable_scores.sort_values(
-        [
-            ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT,
-            ARTICLE_PARENT_SUBJECT_COVERAGE,
-            INFERRED_CODE_OVERLAP_COUNT,
-            INFERRED_CODE_COVERAGE,
-            EXACT_SPECIFIC_OVERLAP_COUNT,
-            EXACT_SPECIFIC_COVERAGE,
-            OVERLAP_COUNT,
-            INFERRED_COVERAGE,
-            CLUSTER_SUBJECT_COUNT,
-            CLUSTER_SIZE,
-        ],
-        ascending=[False, False, False, False, False, False, False, False, True, False],
-    ).reset_index(drop=True)
-    best = ranked.iloc[0]
-    second = ranked.iloc[1] if len(ranked) > 1 else None
-
-    best_core_tuple = (
-        best[ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT],
-        best[ARTICLE_PARENT_SUBJECT_COVERAGE],
-        best[INFERRED_CODE_OVERLAP_COUNT],
-        best[INFERRED_CODE_COVERAGE],
-        best[EXACT_SPECIFIC_OVERLAP_COUNT],
-        best[EXACT_SPECIFIC_COVERAGE],
-        best[OVERLAP_COUNT],
-        best[INFERRED_COVERAGE],
-    )
-    second_core_tuple = (
-        (
-            second[ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT],
-            second[ARTICLE_PARENT_SUBJECT_COVERAGE],
-            second[INFERRED_CODE_OVERLAP_COUNT],
-            second[INFERRED_CODE_COVERAGE],
-            second[EXACT_SPECIFIC_OVERLAP_COUNT],
-            second[EXACT_SPECIFIC_COVERAGE],
-            second[OVERLAP_COUNT],
-            second[INFERRED_COVERAGE],
-        )
-        if second is not None
-        else (-1, -1.0, -1, -1.0, -1, -1.0, -1, -1.0)
-    )
-    best_is_unique_by_asjc = best_core_tuple > second_core_tuple
-    has_decisive_asjc_overlap = (
-        best[ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT] > 0
-        or best[INFERRED_CODE_OVERLAP_COUNT] > 0
-        or best[OVERLAP_COUNT] > 0
-    )
-    if has_decisive_asjc_overlap and best_is_unique_by_asjc:
-        status = asjc_assignment_status(best)
-        return (
-            FinalAuthorSelection(
-                sc_id=sc_id,
-                status=status,
-                selected_cluster_id=int(best[CLUSTER_ID]),
-                selected_disambiguated_cluster_id=str(best[DISAMBIGUATED_CLUSTER_ID]),
-                selected_author_ids=best[AUTHOR_IDS],
-                possible_clusters=ranked[AUTHOR_IDS].tolist(),
-                inferred_asjc_codes=inferred_codes,
-                scopus_asjc_codes=best[CLUSTER_SUBJECT_CODES],
-                inferred_asjc_labels=inferred_labels,
-                reason=f"best cluster has a unique strongest {status.replace('_', ' ')} overlap",
-            ),
-            selection_scores,
-        )
-
-    researcher_given_name_selection = select_by_researcher_given_name(
-        selectable_scores=selectable_scores,
-        selection_scores=selection_scores,
-        sc_id=sc_id,
-        inferred_codes=inferred_codes,
-        inferred_labels=inferred_labels,
-    )
-    if researcher_given_name_selection is not None:
-        return researcher_given_name_selection, selection_scores
-
+    remaining = selection_scores.loc[selection_scores[SELECTION_PLAUSIBILITY].eq(_ELIGIBLE)]
+    winner, status, reason = _pick_eligible_cluster(remaining)
+    if (
+        not remaining.empty
+        and not inferred_codes
+        and not extract_inferred_parent_asjc_codes(authors)
+        and not remaining[CURRENT_AFFILIATION_OVERLAP_COUNT].any()
+    ):
+        winner = None
+        status = "manual_selection_required"
+        reason = "no staff ASJC or current target-university affiliation supports selection"
+    if winner is not None and len(remaining) == 1:
+        if len(selection_scores) == 1 and len(winner[AUTHOR_IDS]) == 1:
+            status = "assigned_single_candidate"
+        else:
+            status = "assigned_single_cluster"
     return (
         FinalAuthorSelection(
             sc_id=sc_id,
-            status="manual_selection_required",
-            selected_cluster_id=None,
-            selected_disambiguated_cluster_id="",
-            selected_author_ids=[],
+            status=status,
+            selected_cluster_id=int(winner[CLUSTER_ID]) if winner is not None else None,
+            selected_disambiguated_cluster_id=(
+                str(winner[DISAMBIGUATED_CLUSTER_ID]) if winner is not None else ""
+            ),
+            selected_author_ids=winner[AUTHOR_IDS] if winner is not None else [],
             possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
             inferred_asjc_codes=inferred_codes,
-            scopus_asjc_codes=cluster_subject_codes_by_cluster(selection_scores),
+            scopus_asjc_codes=(
+                winner[CLUSTER_SUBJECT_CODES]
+                if winner is not None
+                else cluster_subject_codes_by_cluster(selection_scores)
+            ),
             inferred_asjc_labels=inferred_labels,
-            reason="multiple clusters remain and inferred-ASJC evidence is not decisive",
+            reason=reason,
         ),
         selection_scores,
     )
 
 
-def _select_by_affiliation_and_publication_subjects(
-    *,
-    selectable_scores: pd.DataFrame,
-    selection_scores: pd.DataFrame,
-    sc_id: str,
-    inferred_codes: list[int],
-    inferred_labels: list[str],
-    context: Any,
-) -> FinalAuthorSelection | None:
-    """Select the affiliated cluster with a unique field-share lead and enough evidence.
+def _pick_eligible_cluster(
+    remaining: pd.DataFrame,
+) -> tuple[pd.Series | None, str, str]:
+    """Narrow eligible clusters in priority order, retaining every tie.
 
-    Determine the winner before applying the evidence minimum. If it falls
-    short, defer to the existing selection rules rather than choosing a runner-up.
-
-    :param selectable_scores: Scores restricted to gender-compatible clusters.
-    :param selection_scores: Scores for all candidate clusters.
-    :param sc_id: Researcher identifier.
-    :param inferred_codes: Inferred subject codes for the researcher.
-    :param inferred_labels: Inferred subject labels for the researcher.
-    :param context: Optional publication evidence and fractional specific shares.
-    :return: Assignment on a unique positive lead, or ``None`` for the existing fallback.
+    :param remaining: Clusters that passed the gender and ASJC checks.
+    :return: Winning row, status, and explanatory reason, or a manual decision.
     """
-    codes = {
-        code
-        for code in inferred_codes
-        if level_two_asjc_code(code) is not None and not is_level_two_asjc_code(code)
-    }
-    index: PublicationEvidenceIndex | None = getattr(context, "publication_index", None)
-    if index is None or not codes or not index.author_specific_asjc_shares:
-        return None
-
-    shares = index.author_specific_asjc_shares
-    articles: dict[str, set[str]] = index.author_articles
-    affiliated = selectable_scores[selectable_scores[CURRENT_AFFILIATION_OVERLAP_COUNT].gt(0)]
-    ranked: list[tuple[float, pd.Series]] = []
-    for _, row in affiliated.iterrows():
-        counts = {author_id: len(articles.get(author_id, ())) for author_id in set(row[AUTHOR_IDS])}
-        total = sum(counts.values())
-        if total:
-            share = (
-                math.fsum(
-                    count * math.fsum(shares.get(author_id, {}).get(code, 0.0) for code in codes)
-                    for author_id, count in counts.items()
-                )
-                / total
-            )
-            ranked.append((share, row))
-
-    ranked.sort(key=lambda item: item[0], reverse=True)
-    if not ranked or ranked[0][0] <= 0.0:
-        return None
-    share, best = ranked[0]
-    if len(ranked) > 1 and math.isclose(share, ranked[1][0], rel_tol=0.0, abs_tol=1e-12):
-        return None
-    classified_eids: set[str] = set()
-    for author_id in best[AUTHOR_IDS]:
-        classified_eids.update(index.author_specific_asjc_eids.get(author_id, ()))
-        if len(classified_eids) >= _MIN_COMBINED_SELECTION_CLASSIFIED_PUBLICATIONS:
-            break
-    else:
-        return None
-
-    return FinalAuthorSelection(
-        sc_id=sc_id,
-        status="assigned_by_combined_asjc",
-        selected_cluster_id=int(best[CLUSTER_ID]),
-        selected_disambiguated_cluster_id=str(best[DISAMBIGUATED_CLUSTER_ID]),
-        selected_author_ids=best[AUTHOR_IDS],
-        possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-        inferred_asjc_codes=inferred_codes,
-        scopus_asjc_codes=best[CLUSTER_SUBJECT_CODES],
-        inferred_asjc_labels=inferred_labels,
-        reason=f"current target-university affiliation and highest specific publication "
-        f"ASJC share ({share:.2%})",
-    )
-
-
-def select_by_current_affiliation(
-    *,
-    selectable_scores: pd.DataFrame,
-    selection_scores: pd.DataFrame,
-    sc_id: str,
-    inferred_codes: list[int],
-    inferred_labels: list[str],
-) -> FinalAuthorSelection | None:
-    """Select a unique cluster matching both current institution and broad ASJC.
-
-    :param selectable_scores: Scores restricted to gender-compatible clusters.
-    :param selection_scores: Scores for all candidate clusters.
-    :param sc_id: Researcher identifier.
-    :param inferred_codes: Inferred subject codes for the researcher.
-    :param inferred_labels: Human-readable inferred subject labels.
-    :return: Assignment when exactly one cluster matches both criteria, otherwise ``None``.
-    """
-    required_columns = {
-        CURRENT_AFFILIATION_OVERLAP_COUNT,
-        ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT,
-        PROFILE_PARENT_SUBJECT_OVERLAP_COUNT,
-    }
-    if not required_columns.issubset(selectable_scores.columns):
-        return None
-
-    has_broad_overlap = selectable_scores[ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT].gt(0) | (
-        selectable_scores[PROFILE_PARENT_SUBJECT_OVERLAP_COUNT].gt(0)
-    )
-    matches = selectable_scores[
-        selectable_scores[CURRENT_AFFILIATION_OVERLAP_COUNT].gt(0) & has_broad_overlap
-    ]
-    if len(matches) != 1:
-        return None
-
-    best = matches.iloc[0]
-    return FinalAuthorSelection(
-        sc_id=sc_id,
-        status="assigned_by_current_affiliation",
-        selected_cluster_id=int(best[CLUSTER_ID]),
-        selected_disambiguated_cluster_id=str(best[DISAMBIGUATED_CLUSTER_ID]),
-        selected_author_ids=best[AUTHOR_IDS],
-        possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-        inferred_asjc_codes=inferred_codes,
-        scopus_asjc_codes=best[CLUSTER_SUBJECT_CODES],
-        inferred_asjc_labels=inferred_labels,
-        reason="only one cluster matches both the current university and broad ASJC field",
-    )
-
-
-def select_by_researcher_given_name(
-    *,
-    selectable_scores: pd.DataFrame,
-    selection_scores: pd.DataFrame,
-    sc_id: str,
-    inferred_codes: list[int],
-    inferred_labels: list[str],
-) -> FinalAuthorSelection | None:
-    """Select a unique cluster matching the researcher's full given-name tokens.
-
-    :param selectable_scores: Scores restricted to gender-compatible clusters.
-    :param selection_scores: Scores for all candidate clusters.
-    :param sc_id: Researcher identifier.
-    :param inferred_codes: Inferred subject codes for the researcher.
-    :param inferred_labels: Human-readable inferred subject labels.
-    :return: Assignment when one cluster uniquely matches, otherwise ``None``.
-    """
-    required_columns = {
-        RESEARCHER_GIVEN_NAME_OVERLAP_COUNT,
-        RESEARCHER_GIVEN_NAME_COVERAGE,
-    }
-    if not required_columns.issubset(selectable_scores.columns):
-        return None
-
-    ranked = selectable_scores.sort_values(
-        [
-            RESEARCHER_GIVEN_NAME_OVERLAP_COUNT,
-            RESEARCHER_GIVEN_NAME_COVERAGE,
-            CLUSTER_SIZE,
-        ],
-        ascending=[False, False, False],
-    ).reset_index(drop=True)
-    best = ranked.iloc[0]
-    second = ranked.iloc[1] if len(ranked) > 1 else None
-    best_tuple = (
-        int(best[RESEARCHER_GIVEN_NAME_OVERLAP_COUNT]),
-        float(best[RESEARCHER_GIVEN_NAME_COVERAGE]),
-    )
-    second_tuple = (
-        (
-            int(second[RESEARCHER_GIVEN_NAME_OVERLAP_COUNT]),
-            float(second[RESEARCHER_GIVEN_NAME_COVERAGE]),
+    if remaining.empty:
+        return (
+            None,
+            "manual_selection_required",
+            "no cluster passed gender and broad staff ASJC plausibility checks",
         )
-        if second is not None
-        else (-1, -1.0)
+    if len(remaining) == 1:
+        return remaining.iloc[0], "assigned_single_cluster", "only one plausible cluster"
+
+    criteria = (
+        (
+            (remaining[CURRENT_AFFILIATION_OVERLAP_COUNT].gt(0),),
+            "assigned_by_current_affiliation",
+            "current target-university affiliation",
+        ),
+        (
+            (remaining[RESEARCHER_GIVEN_NAME_OVERLAP_COUNT],),
+            "assigned_by_researcher_given_name",
+            "best positive full staff given-name overlap",
+        ),
+        (
+            (remaining[SPECIFIC_PUBLICATION_MATCH_COUNT],),
+            "assigned_by_article_asjc",
+            "most publications with exact specific staff ASJC matches",
+        ),
+        (
+            (remaining[BROAD_PUBLICATION_MATCH_COUNT],),
+            "assigned_by_article_asjc",
+            "most publications with staff ASJC parent matches",
+        ),
+        (
+            (
+                remaining[INFERRED_CODE_OVERLAP_COUNT],
+                remaining[EXACT_SPECIFIC_OVERLAP_COUNT],
+                remaining[PROFILE_PARENT_SUBJECT_OVERLAP_COUNT],
+            ),
+            "assigned_by_profile_asjc",
+            "best hierarchical staff ASJC profile match",
+        ),
     )
-    if best_tuple[0] <= 0 or best_tuple <= second_tuple:
-        return None
-
-    return FinalAuthorSelection(
-        sc_id=sc_id,
-        status="assigned_by_researcher_given_name",
-        selected_cluster_id=int(best[CLUSTER_ID]),
-        selected_disambiguated_cluster_id=str(best[DISAMBIGUATED_CLUSTER_ID]),
-        selected_author_ids=best[AUTHOR_IDS],
-        possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-        inferred_asjc_codes=inferred_codes,
-        scopus_asjc_codes=best[CLUSTER_SUBJECT_CODES],
-        inferred_asjc_labels=inferred_labels,
-        reason="best cluster has a unique full given-name match to the researcher name",
-    )
+    for evidence, status, reason in criteria:
+        for values in evidence:
+            values = values.loc[remaining.index]
+            best = values.max()
+            if best > 0:
+                remaining = remaining.loc[values.eq(best)]
+        if len(remaining) == 1:
+            return remaining.iloc[0], status, reason
+    return None, "manual_selection_required", "plausible clusters remain tied after ranking"
 
 
-def asjc_assignment_status(row: pd.Series) -> str:
-    """Choose the assignment status matching available article/profile overlap.
+def _matched_publications(
+    index: PublicationEvidenceIndex | None,
+    member_ids: list[str],
+    specific: set[int],
+    parents: set[int],
+) -> tuple[int, int, set[int]]:
+    """Count distinct matched publications and collect their represented parent codes.
 
-    :param row: Candidate-cluster score row.
-    :return: Combined, article-based, or profile-based assignment status.
+    :param index: Shared publication evidence, if available.
+    :param member_ids: Active author IDs assigned to the cluster.
+    :param specific: Exact staff ASJC child codes.
+    :param parents: Staff ASJC parent codes.
+    :return: Specific hit count, broad hit count, and observed publication parent codes.
     """
-    article_overlap = int(row.get(ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT, 0))
-    profile_overlap = int(row.get(PROFILE_PARENT_SUBJECT_OVERLAP_COUNT, 0))
-    if article_overlap > 0 and profile_overlap > 0:
-        return "assigned_by_combined_asjc"
-    if article_overlap > 0:
-        return "assigned_by_article_asjc"
-    return "assigned_by_profile_asjc"
+    if index is None:
+        return 0, 0, set()
+    exact_hits: set[str] = set()
+    broad_hits: set[str] = set()
+    observed_parents: set[int] = set()
+    for author_id in member_ids:
+        for eid, codes in index.author_publication_asjc_codes.get(author_id, {}).items():
+            if not specific.isdisjoint(codes):
+                exact_hits.add(eid)
+            publication_parents = level_two_asjc_codes(codes)
+            if not parents.isdisjoint(publication_parents):
+                broad_hits.add(eid)
+            observed_parents.update(publication_parents)
+    return len(exact_hits), len(broad_hits), observed_parents
 
 
 def build_final_selection_scores(
@@ -884,6 +616,8 @@ def build_final_selection_scores(
     inferred_parent_code_set = extract_inferred_parent_asjc_codes(authors=authors)
     if not inferred_parent_code_set:
         inferred_parent_code_set = level_two_asjc_codes(codes=inferred_codes)
+    has_staff_asjc = bool(inferred_codes or inferred_parent_code_set)
+    publication_index: PublicationEvidenceIndex | None = getattr(context, "publication_index", None)
     researcher_gender = researcher_gender or infer_researcher_gender(authors=authors)
     university_name = extract_researcher_university_name(authors=authors)
     university_affiliation_ids = scopus_affiliation_ids_for_university(university_name)
@@ -898,14 +632,14 @@ def build_final_selection_scores(
         )
         .drop_duplicates(subset=[AUTHOR_SCOPUS_ID_COLUMN])
     )
+    given_names_by_author = _picker_given_names(authors)
     author_current_affiliations = current_affiliation_ids_by_author(authors=authors)
 
     rows: list[dict[str, object]] = []
     for cluster_id, members in clusters.groupby(CLUSTER_ID, sort=True):
         member_ids = members[AUTHOR_SCOPUS_ID_COLUMN].astype(str).tolist()
-        article_parent_subject_codes = article_parent_subject_codes_for_members(
-            member_ids=member_ids,
-            context=context,
+        exact_hits, broad_hits, article_parent_subject_codes = _matched_publications(
+            publication_index, member_ids, inferred_specific_code_set, inferred_parent_code_set
         )
         cluster_current_affiliation_ids = sorted(
             {
@@ -927,8 +661,8 @@ def build_final_selection_scores(
         cluster_given_name_tokens = sorted(
             {
                 token
-                for given_name in matched_subjects[CANONICAL_GIVEN_NAME].dropna().astype(str)
-                for token in full_given_name_tokens(given_name)
+                for member_id in member_ids
+                for token in given_names_by_author.get(member_id, set())
             }
         )
         researcher_given_name_overlap_tokens = sorted(
@@ -951,6 +685,17 @@ def build_final_selection_scores(
         profile_overlap_codes = sorted(inferred_parent_code_set & profile_parent_subject_codes)
         article_overlap_count = len(article_overlap_codes)
         profile_overlap_count = len(profile_overlap_codes)
+        gender_compatible = not genders_conflict(researcher_gender, cluster_gender)
+        if not gender_compatible:
+            plausibility = "gender_conflict"
+        elif has_staff_asjc and not (article_overlap_count or profile_overlap_count):
+            plausibility = (
+                "no_broad_asjc_overlap"
+                if combined_parent_subject_codes
+                else "scopus_asjc_unavailable"
+            )
+        else:
+            plausibility = _ELIGIBLE
         article_coverage = (
             article_overlap_count / len(inferred_parent_code_set)
             if inferred_parent_code_set
@@ -1020,7 +765,10 @@ def build_final_selection_scores(
                 RESEARCHER_GENDER_SOURCE: researcher_gender.source_name,
                 CLUSTER_GENDER: cluster_gender.gender,
                 CLUSTER_GENDER_SOURCE: cluster_gender.source_name,
-                GENDER_COMPATIBLE: not genders_conflict(researcher_gender, cluster_gender),
+                GENDER_COMPATIBLE: gender_compatible,
+                SELECTION_PLAUSIBILITY: plausibility,
+                SPECIFIC_PUBLICATION_MATCH_COUNT: exact_hits,
+                BROAD_PUBLICATION_MATCH_COUNT: broad_hits,
             }
         )
     return pd.DataFrame(rows)
@@ -1050,7 +798,42 @@ def full_given_name_tokens(value: str) -> set[str]:
     :param value: Given-name text.
     :return: Unique full given-name tokens.
     """
-    return {token for token in given_tokens(normalize_person_name(value)) if len(token) > 1}
+    unabbreviated = " ".join(part for part in re.split(r"[\s-]+", value) if "." not in part)
+    return {token for token in given_tokens(normalize_person_name(unabbreviated)) if len(token) > 1}
+
+
+def _picker_given_names(authors: pd.DataFrame) -> dict[str, set[str]]:
+    """Reuse normalized names and corroborated alignment without changing pair evidence.
+
+    :param authors: Prepared rows of one researcher batch.
+    :return: Spelled-out given-name tokens keyed by active Scopus ID.
+    """
+    rows = authors.drop_duplicates(subset=[AUTHOR_SCOPUS_ID_COLUMN]).to_dict("records")
+    tokens: dict[str, set[str]] = {}
+    preferred = []
+    for row in rows:
+        author_id = str(row[AUTHOR_SCOPUS_ID_COLUMN])
+        given = row.get(CANONICAL_GIVEN_NAME)
+        raw_given = row.get(GIVEN_NAME)
+        if not isinstance(raw_given, str) or not raw_given:
+            name = row.get(NAME)
+            _, raw_given = split_name(name) if isinstance(name, str) else (None, None)
+        if isinstance(raw_given, str):
+            without_annotations = strip_parenthesized_given_name_text(raw_given)
+            if "." in without_annotations:
+                given = without_annotations
+        tokens[author_id] = full_given_name_tokens(given) if isinstance(given, str) else set()
+        preferred_given = row.get(GIVEN_NAME_PREFERRED)
+        if len(rows) > 1 and isinstance(preferred_given, str) and preferred_given:
+            preferred.append(author_from_row(row))
+    for left, right in combinations(preferred, 2):
+        aligned = align_shifted_preferred_surname(left, right, preferred)
+        if aligned is None:
+            continue
+        for author, given_name in zip((left, right), aligned.given_names, strict=True):
+            if aligned.shifted_token not in given_name.split():
+                tokens[author.author_id].discard(aligned.shifted_token)
+    return tokens
 
 
 def cluster_subject_codes_by_cluster(selection_scores: pd.DataFrame) -> list[list[int]]:
@@ -1171,28 +954,6 @@ def current_affiliation_ids_by_author(authors: pd.DataFrame) -> dict[str, set[st
         if affiliation_ids:
             result.setdefault(author_id, set()).update(affiliation_ids)
     return result
-
-
-def article_parent_subject_codes_for_members(
-    *,
-    member_ids: list[str],
-    context: Any = None,
-) -> set[int]:
-    """Collect article-derived parent subject codes for cluster members.
-
-    :param member_ids: Scopus author IDs in the cluster.
-    :param context: Optional publication evidence context.
-    :return: Unique parent subject codes.
-    """
-    if context is None or getattr(context, "publication_index", None) is None:
-        return set()
-    subject_index = getattr(context.publication_index, "author_article_subject_codes", {})
-    return {
-        int(code)
-        for member_id in member_ids
-        for code in subject_index.get(str(member_id), set())
-        if code not in {None, 0}
-    }
 
 
 def extract_inferred_asjc_codes(authors: pd.DataFrame) -> set[int]:

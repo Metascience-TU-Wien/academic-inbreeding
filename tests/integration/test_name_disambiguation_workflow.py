@@ -83,6 +83,7 @@ directory = "{output_dir.as_posix()}"
                 "publication_range": "[2020, 2024]",
                 "name_variants": "[]",
                 "subject_areas": "[]",
+                "organization": "Wirtschaft",
                 "historical_identifier": "[4999]" if author_id == 4103 else "",
             }
             for sc_id, author_id, name, researcher in (
@@ -115,7 +116,11 @@ directory = "{output_dir.as_posix()}"
         candidate_path, index=False
     )
     pd.DataFrame(
-        {"eid": ["fictional-article", "fictional-other"], "author_ids": ["4101", "4201"]}
+        {
+            "eid": ["fictional-article", "fictional-other"],
+            "author_ids": ["4101", "4201"],
+            "subject_areas": '[{"code":1400}]',
+        }
     ).to_csv(article_path, index=False)
     original_matches = matching_artifact.read_bytes()
     original_candidates = candidate_path.read_bytes()
@@ -147,6 +152,9 @@ directory = "{output_dir.as_posix()}"
     }
     assert clusters.loc[2, "name"] == "Zelmere, Rinola"
     assert selected.loc[2, "researcher_name"] == "Zelmere, Rinola"
+    scores = pd.read_csv(config.outputs.final_author_selection_scores).set_index("sc_id")
+    assert scores["selection_plausibility"].to_dict() == dict.fromkeys([1, 2, 3, 4], "eligible")
+    assert scores["broad_publication_match_count"].to_dict() == dict.fromkeys([1, 2, 3, 4], 1)
     assert pd.read_csv(config.outputs.pair_decisions).empty
     assert matching_artifact.read_bytes() == original_matches
     assert candidate_path.read_bytes() == original_candidates
@@ -205,7 +213,7 @@ def test_workflow_reads_matcher_and_publication_inputs_and_writes_all_outputs(
                 "eid": "P1",
                 "author_ids": "10;30",
                 "author_afids": ";101-103",
-                "subject_areas": "[]",
+                "subject_areas": '[{"code":1400}]',
                 "affiliation_city": "Wien;Berlin",
                 "affiliation_country": "Österreich;DEU",
             },
@@ -626,22 +634,19 @@ def test_workflow_exports_preferred_specific_publication_selection(tmp_path: Pat
                 "initials": "T",
                 "publication_range": "[2020, 2024]",
                 "name_variants": "[]",
-                "subject_areas": subjects,
-                "affiliation_ids_current": affiliations,
+                "subject_areas": '[{"code":1300}]',
+                "affiliation_ids_current": "[60011394]",
                 "university_name": "MEDUNI Wien",
                 "organization": "Institut für Physiologie",
             }
-            for author_id, subjects, affiliations in (
-                (11, '[{"code":1300}]', "[60011394]"),
-                (22, "[]", "[]"),
-            )
+            for author_id in (11, 22)
         ]
     )
     articles = pd.DataFrame(
         {
-            "eid": ["fictional-a", "fictional-b", "fictional-c"],
-            "author_ids": ["11"] * 3,
-            "subject_areas": ['[{"code":1314}]'] * 3,
+            "eid": [f"fictional-{i}" for i in range(6)],
+            "author_ids": ["11"] * 3 + ["22"] * 3,
+            "subject_areas": ['[{"code":1314}]'] * 3 + ['[{"code":1300}]'] * 3,
         }
     )
     inputs = prepare_name_disambiguation_inputs(
@@ -662,8 +667,15 @@ def test_workflow_exports_preferred_specific_publication_selection(tmp_path: Pat
     assert result.clusters[DISAMBIGUATED_CLUSTER_ID].nunique() == 2
     final = pd.read_csv(config.outputs.final_author_selection).iloc[0]
     assert literal_eval(final["selected_author_ids"]) == ["11"]
-    assert final["status"] == "assigned_by_combined_asjc"
-    assert "specific publication ASJC share" in final["reason"]
+    assert final["status"] == "assigned_by_article_asjc"
+    assert "exact specific staff ASJC" in final["reason"]
+    scores = pd.read_csv(config.outputs.final_author_selection_scores).set_index("author_ids")
+    assert scores["selection_plausibility"].to_dict() == {
+        "['11']": "eligible",
+        "['22']": "eligible",
+    }
+    assert scores["specific_publication_match_count"].to_dict() == {"['11']": 3, "['22']": 0}
+    assert scores["broad_publication_match_count"].to_dict() == {"['11']": 3, "['22']": 3}
 
 
 def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path) -> None:
@@ -678,17 +690,18 @@ def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path
                 AUTHOR_ID: author_id,
                 "priority": 1,
                 "eid": eid,
-                "researcher_name": "Müller, Thomas",
-                "author_name": "Müller, Thomas",
-                "name": "Müller, Thomas",
-                "surname": "Müller",
-                "given_name": "Thomas",
-                "indexed_name": "Müller T",
+                "researcher_name": "Mürvane, Tarven",
+                "author_name": "Mürvane, Tarven",
+                "name": "Mürvane, Tarven",
+                "surname": "Mürvane",
+                "given_name": "Tarven",
+                "indexed_name": "Mürvane T",
                 "initials": "T",
                 "publication_range": "{2020,2024}",
                 "name_variants": "[]",
                 "subject_areas": '[{"area":"Software","code":1712}]',
                 "affiliation_id": 60018163,
+                "affiliation_ids_current": "[60018163]",
                 "affiliation_id_parent": parent_id,
                 "person_title": "Prof.",
                 "university_name": "TU Wien",

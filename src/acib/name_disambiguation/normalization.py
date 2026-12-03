@@ -37,6 +37,20 @@ _NORDIC_REPLACEMENTS = {
     "Ø": "O",
     "Å": "A",
 }
+_PARENTHETICAL = re.compile(r"\([^()]*\)")
+
+
+def strip_parenthesized_given_name_text(value: str) -> str:
+    """Remove balanced parenthetical annotations from a Scopus given name.
+
+    :param value: Original given-name field.
+    :return: Given-name text without parenthetical annotations, including nested ones.
+    """
+    while "(" in value:
+        value, removed = _PARENTHETICAL.subn(" ", value)
+        if not removed:
+            break
+    return value
 
 
 def normalize_disambiguation_name(name: str) -> str:

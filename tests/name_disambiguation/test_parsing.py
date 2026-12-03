@@ -1,16 +1,55 @@
 # Copyright © 2026 TU Wien
 
 import pandas as pd
+import pytest
 
 from acib.name_disambiguation.data import prepare_disambiguation_author_frame
 from acib.name_disambiguation.parsing import (
+    author_from_row,
     normalize_initials,
     parse_embedded_json,
     parse_publication_range,
     parse_subject_areas,
     prepare_author_frame,
 )
-from acib.name_disambiguation.scoring import score_all_pairs
+from acib.name_disambiguation.scoring import score_all_pairs, score_pair
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("Tavian (tag7) (note (nested)) Elian", "tavian elian"),
+        ("Tavian (unclosed Elian", "tavian unclosed elian"),
+        ("Tavian Elian", "tavian elian"),
+    ],
+)
+def test_given_name_annotations_are_removed_without_changing_raw_fields(
+    given: str, expected: str
+) -> None:
+    """Clean balanced annotations from canonical and preferred names only."""
+    row = {"name": f"Farnvick, {given}", "given_name": given, "given_name_preferred": given}
+    author = author_from_row(row)
+    assert " ".join(author.canonical_given_name.split()) == expected
+    assert author.canonical_preferred_given_name == expected
+    assert author.given_name == given
+    assert author.raw["given_name_preferred"] == given
+    fallback = author_from_row({"name": row["name"]})
+    assert " ".join(fallback.canonical_given_name.split()) == expected
+
+
+def test_parenthetical_annotation_does_not_change_pair_decision() -> None:
+    """Score an annotated name exactly like the same name without the annotation."""
+    left = {"author_id": "71", "surname": "Farnvick", "surname_preferred": "Farnvick"}
+    right = author_from_row(
+        {**left, "author_id": "72", "given_name": "Tavian", "given_name_preferred": "Tavian"}
+    )
+    clean = score_pair(author_from_row({**left, "given_name_preferred": "Tavian"}), right)
+    annotated = score_pair(
+        author_from_row({**left, "given_name_preferred": "Tavian (unit7)"}), right
+    )
+    assert annotated.components == clean.components
+    assert annotated.raw_score == clean.raw_score
+    assert annotated.label == clean.label
 
 
 def test_parse_embedded_json_handles_double_encoded_payload() -> None:

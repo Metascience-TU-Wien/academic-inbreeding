@@ -240,6 +240,48 @@ def test_preferred_swap_scores_only_residual_crossed_given_names(
 
 
 @pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(("initial", "expected_score"), [("T", 1.5), ("O", -8.5)])
+def test_swapped_compound_surname_only_aligns_a_corroborating_initial(
+    reverse: bool, initial: str, expected_score: float
+) -> None:
+    """Keep broad subject evidence without mistaking surname tokens for initials."""
+    subjects = '[{"area": "Medicine", "code": 2700}]'
+    swapped = author_from_row(
+        {
+            "author_id": "71",
+            "surname": "Tavian",
+            "given_name": "Farnvick-Keldrin",
+            "initials": "FK",
+            SURNAME_PREFERRED: "Tavian",
+            GIVEN_NAME_PREFERRED: "Farnvick-Keldrin",
+            "subject_areas": subjects,
+        }
+    )
+    abbreviated = author_from_row(
+        {
+            "author_id": "72",
+            "surname": "Farnvick",
+            "given_name": f"{initial}.",
+            "initials": initial,
+            SURNAME_PREFERRED: "Farnvick",
+            GIVEN_NAME_PREFERRED: f"{initial}.",
+            "subject_areas": subjects,
+        }
+    )
+
+    decision = score_pair(abbreviated, swapped) if reverse else score_pair(swapped, abbreviated)
+
+    assert decision.raw_score == expected_score
+    assert decision.label == "distinct"
+    labels = component_labels(decision)
+    if initial == "T":
+        assert TRANSPOSED_NAME_FIELDS_LABEL in labels
+        assert "initials_conflict" not in labels
+    else:
+        assert "initials_conflict" in labels
+
+
+@pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize(
     ("crossed_given", "expected_label", "expected_weight"),
     [

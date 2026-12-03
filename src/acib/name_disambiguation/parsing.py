@@ -45,6 +45,7 @@ from acib.name_disambiguation.models import (
 )
 from acib.name_disambiguation.normalization import (
     normalize_disambiguation_name as normalize_person_name,
+    strip_parenthesized_given_name_text,
 )
 from acib.name_matching.constants import (
     AUTHOR_INTERNAL_ID,
@@ -173,7 +174,9 @@ def author_from_row(row: Mapping[str, Any]) -> AuthorRecord:
             normalize_person_name(values.get(SURNAME_PREFERRED, "")).split()
         ),
         canonical_preferred_given_name=" ".join(
-            normalize_person_name(values.get(GIVEN_NAME_PREFERRED, "")).split()
+            normalize_person_name(
+                strip_parenthesized_given_name_text(values.get(GIVEN_NAME_PREFERRED, ""))
+            ).split()
         ),
     )
 
@@ -344,7 +347,7 @@ def canonical_name_parts(name: str, surname: str, given_name: str) -> tuple[str,
     :return: Canonical surname and given-name pair.
     """
     canonical_surname, canonical_given = normalize_person_name(surname), normalize_person_name(
-        given_name
+        strip_parenthesized_given_name_text(given_name)
     )
     parsed_surname, parsed_given = parse_name(name)
     return canonical_surname or parsed_surname, canonical_given or parsed_given
@@ -357,7 +360,9 @@ def parse_name(name: str) -> tuple[str, str]:
     :return: Canonical surname and given-name pair.
     """
     surname, given = split_name(name)
-    return normalize_person_name(surname or ""), normalize_person_name(given or "")
+    return normalize_person_name(surname or ""), normalize_person_name(
+        strip_parenthesized_given_name_text(given or "")
+    )
 
 
 def compose_canonical_full_name(surname: str, given_name: str) -> str:

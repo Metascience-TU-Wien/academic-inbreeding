@@ -553,7 +553,10 @@ def _spelled_tokens_share_initial(left: str, right: str) -> bool:
 def _crossed_preferred_given_names(
     given_names: tuple[str, str], surnames: tuple[str, str]
 ) -> tuple[str, str] | None:
-    """Orient the given-name fields when a crossed surname agrees exactly.
+    """Orient preferred given names using corroborated crossed fields.
+
+    An exact crossed surname takes precedence. A shortened compound surname
+    supports a swap only with a matching full given name and single initial.
 
     :param given_names: Preferred given-name fields from the two profiles.
     :param surnames: Preferred surname fields from the two profiles.
@@ -567,7 +570,27 @@ def _crossed_preferred_given_names(
         return left_given, right_surname
     if right_surname == left_given:
         return left_surname, right_given
-    return None
+
+    orientations = []
+    for surname_a, surname_b, crossed in (
+        (left_surname, right_given, (left_given, right_surname)),
+        (right_surname, left_given, (left_surname, right_given)),
+    ):
+        short_surname, long_surname = sorted(
+            (surname_tokens(surname_a), surname_tokens(surname_b)), key=len
+        )
+        initial, full_name = sorted(crossed, key=len)
+        if (
+            short_surname
+            and short_surname < long_surname
+            and all(len(token) > 1 and token.isalpha() for token in long_surname)
+            and len(initial) == 1
+            and full_name.isalpha()
+            and len(full_name) > 1
+            and full_name.startswith(initial)
+        ):
+            orientations.append(crossed)
+    return orientations[0] if len(orientations) == 1 else None
 
 
 def _preferred_swap_initial_overlap(crossed_given: tuple[str, str]) -> ScoreComponent | None:
@@ -630,7 +653,7 @@ def _score_preferred_given_name_conflict(
             for a in crossed_left
             for b in crossed_right
         ):
-            # A matching crossed surname plus a full name or its initial supports the swap.
+            # A corroborated crossed surname and given name support the swap.
             # Score any remaining disagreement in the crossed orientation.
             given_names = crossed_given
             crossed_given = None

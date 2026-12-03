@@ -20,6 +20,7 @@ from acib.name_disambiguation.constants import (
 )
 from acib.name_disambiguation.history import scopus_aliases_from_profiles
 from acib.name_disambiguation.models import StructuredProfileName
+from acib.name_disambiguation.normalization import strip_parenthesized_given_name_text
 from acib.name_disambiguation.results import NameDisambiguationInputs
 from acib.name_matching.constants import (
     CURRENT_AFFILIATION,
@@ -214,6 +215,7 @@ def _index_structured_profile_names(rows: pd.DataFrame) -> dict[str, StructuredP
     if SURNAME not in rows:
         return {}
     names = rows.reindex(columns=[AUTHOR_ID, SURNAME, GIVEN_NAME]).drop_duplicates()
+    names[GIVEN_NAME] = names[GIVEN_NAME].fillna("").map(strip_parenthesized_given_name_text)
     for column in (SURNAME, GIVEN_NAME):
         names[column] = (
             names[column]
