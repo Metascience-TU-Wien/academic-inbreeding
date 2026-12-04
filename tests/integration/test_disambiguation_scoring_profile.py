@@ -88,6 +88,56 @@ def _configure(config: Path, settings: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("override", "anchor", "expected_score", "expected_label"),
+    [
+        (None, False, 6.0, "same_author"),
+        (0.0, False, 5.0, "possible_same_author"),
+        (2.5, False, 7.5, "same_author"),
+        (None, True, 6.0, "possible_same_author"),
+    ],
+)
+def test_cli_configures_exact_single_initial_bonus(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override: float | None,
+    anchor: bool,
+    expected_score: float,
+    expected_label: str,
+) -> None:
+    """Apply the configured bonus to abbreviated names while preserving the name safeguard."""
+    profile = tmp_path / "scoring.toml"
+    extra = "" if override is None else f"shared_initials_one_exact_surname = {override}\n"
+    profile.write_text(
+        f"[weights]\ncurrent_affiliation_id_match = 5.0\n{extra}"
+        "[rules]\n"
+        f"require_strong_anchor_for_initial_only_given_name_match = {str(anchor).lower()}\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    resolved["given_name"] = resolved["author_id"].mod(100).map({1: "T.", 2: "Tarina"})
+    resolved["name"] = "Kelvane, " + resolved["given_name"]
+    resolved["author_name"] = resolved["name"]
+    resolved.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    assert decisions["raw_score"].tolist() == [expected_score] * 5
+    assert decisions["label"].tolist() == [expected_label] * 5
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_size"].tolist() == [2 if expected_label == "same_author" else 1] * 10
+    assert config.matching_output.read_bytes() == upstream
+
+
 def test_cli_preferred_given_name_variant_does_not_restore_exact_name_weight(
     configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -235,7 +285,7 @@ def test_initial_only_anchor_rule_reaches_cli_workers(
     main()
 
     decisions = pd.read_csv(config.outputs.pair_decisions)
-    assert decisions["raw_score"].tolist() == [6.0] * 5
+    assert decisions["raw_score"].tolist() == [7.0] * 5
     assert decisions["label"].tolist() == [label] * 5
     assert decisions["components"].str.contains("initial_only_given_name_match").all()
     clusters = pd.read_csv(config.outputs.clusters)

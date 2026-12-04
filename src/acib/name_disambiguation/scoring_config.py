@@ -55,7 +55,7 @@ def validate_max_publication_gap_years(value: object) -> int:
 
 @dataclass(frozen=True, slots=True)
 class PairScoringWeights:
-    """Keep the original scoring weights for callers without a scoring profile.
+    """Define default scoring weights and overridable profile fields.
 
     Citation bins are ordered by count: one through four, then five or more.
     Fixed zero-weight diagnostics and decision rules do not belong to this model.
@@ -74,6 +74,7 @@ class PairScoringWeights:
     given_conflict_initials_conflict: float = -15.0
     given_conflict_blocker_penalty: float = -25.0
     preferred_given_name_conflict: float = -15.0
+    shared_initials_one_exact_surname: float = 1.0
     shared_initials_two: float = 5.0
     shared_initials_more_than_two: float = 10.0
     initials_conflict: float = -10.0
@@ -99,7 +100,7 @@ def parse_pair_scoring_weights(values: Mapping[str, object]) -> PairScoringWeigh
     """Load optional weight overrides without changing evidence polarity.
 
     :param values: Contents of the scoring profile's ``[weights]`` table.
-    :return: Profile weights with original defaults for omitted keys.
+    :return: Profile weights with defaults for omitted keys.
     :raises ValueError: If a name, weight, or citation bin is invalid.
     """
     defaults = DEFAULT_PAIR_SCORING_WEIGHTS
@@ -116,7 +117,10 @@ def parse_pair_scoring_weights(values: Mapping[str, object]) -> PairScoringWeigh
             overrides[key] = tuple(_parse_weight(key, item, negative=False) for item in value)
         else:
             overrides[key] = _parse_weight(
-                key, value, negative=default < 0, allow_zero=default == 0
+                key,
+                value,
+                negative=default < 0,
+                allow_zero=default == 0 or key == "shared_initials_one_exact_surname",
             )
     # Field names and each field's runtime type were checked above.
     return replace(defaults, **overrides)  # type: ignore[arg-type]

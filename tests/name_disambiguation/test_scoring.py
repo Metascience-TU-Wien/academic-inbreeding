@@ -78,6 +78,36 @@ def component_labels(decision: PairwiseDecision) -> set[str]:
 
 
 @pytest.mark.parametrize(
+    ("left_given", "right_given", "right_surname", "expected"),
+    [
+        ("A.", "a", "muller", 1.0),
+        ("A.", "B.", "muller", None),
+        ("A.", "A. B.", "muller", None),
+        ("A.", "A.", "muller reylin", None),
+        ("A.", "A.", "", None),
+        ("A.", "Ava", "muller", 1.0),
+        ("Ava", "A.", "muller", 1.0),
+        ("A.", "Ava Belyn", "muller", None),
+        ("A.", "Belyn Ava", "muller", None),
+        ("A.", "Ava", "muller reylin", None),
+        ("Ava", "Ava", "muller", None),
+    ],
+)
+def test_exact_single_initial_requires_same_normalized_surname(
+    left_given: str, right_given: str, right_surname: str, expected: float | None
+) -> None:
+    """Reward one matching abbreviated name, not a shared fragment or full name."""
+    left = make_author("11", left_given, "")
+    right = replace(make_author("22", right_given, ""), canonical_surname=right_surname)
+    decision = score_pair(left, right)
+
+    weights = [
+        c.weight for c in decision.components if c.label == "shared_initials_1_exact_surname"
+    ]
+    assert weights == ([] if expected is None else [expected])
+
+
+@pytest.mark.parametrize(
     ("left_preferred", "right_preferred", "name_label", "weight"),
     [
         ("Bernhard", "Bernd", "given_name_variant_match", 0.0),
@@ -752,7 +782,7 @@ def test_direct_address_does_not_raise_pair_above_threshold() -> None:
     baseline = score_pair(left, right)
     reported = score_pair(left, right, context=context)
 
-    assert baseline.raw_score == reported.raw_score == 4.0
+    assert baseline.raw_score == reported.raw_score == 5.0
     assert baseline.confidence == reported.confidence
     assert baseline.label == reported.label == "possible_same_author"
     direct = next(item for item in reported.components if item.label == "author_address_match")
@@ -1188,7 +1218,7 @@ def test_full_given_name_initial_compatibility_and_exact_threshold() -> None:
     )
     default = score_pair(left, right, context=context)
     lowered = score_pair(left, right, context=context, same_author_score_threshold=3.0)
-    assert default.raw_score == 3.0
+    assert default.raw_score == 4.0
     assert default.label == "possible_same_author"
     # The source implementation's initial-only risk cap takes precedence over
     # a lowered same-author threshold for this pair.
@@ -1245,7 +1275,7 @@ def test_affiliation_match_normalization_and_missing_sentinels() -> None:
         item for item in decision.components if item.label == "current_affiliation_id_match"
     )
     assert match.weight == 4.0
-    assert decision.raw_score == 4.0
+    assert decision.raw_score == 5.0
     assert decision.label == "possible_same_author"
     no_match = score_pair(
         make_author("3", "Gerald", "G", affiliation="-9999"),

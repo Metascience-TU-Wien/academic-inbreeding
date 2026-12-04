@@ -61,7 +61,12 @@ _TABLE2_COMPONENTS: list[tuple[str, str | tuple[str, ...], str]] = [
     ("email_exact", "email_exact", "no exact email match"),
     (
         "shared_initials",
-        ("shared_initials_2", "shared_initials_gt2", "initials_conflict"),
+        (
+            "shared_initials_1_exact_surname",
+            "shared_initials_2",
+            "shared_initials_gt2",
+            "initials_conflict",
+        ),
         "no scored initials evidence",
     ),
     (

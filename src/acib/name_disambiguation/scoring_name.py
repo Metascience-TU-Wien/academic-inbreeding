@@ -49,6 +49,7 @@ _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
 _GIVEN_NAME_VARIANTS = frozenset({frozenset({"hans", "johann"}), frozenset({"bernd", "bernhard"})})
 _GIVEN_NAME_VARIANT_MATCH_LABEL = "given_name_variant_match"
 _INITIALS_CONFLICT_LABEL = "initials_conflict"
+_SHARED_INITIALS_ONE_LABEL = "shared_initials_1_exact_surname"
 _SHARED_INITIALS_TWO_LABEL = "shared_initials_2"
 _PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL = "preferred_given_name_initial_overlap"
 _PREFERRED_SURNAME_ALIGNMENT_LABEL = "preferred_surname_field_alignment"
@@ -245,8 +246,20 @@ def score_name_evidence(
             )
         )
     initial_components = score_initial_evidence(
-        left, right, transposed_pair=transposed_pair, weights=weights
+        left,
+        right,
+        transposed_pair=transposed_pair,
+        weights=weights,
+        preferred_surnames=preferred_surnames,
     )
+    if (
+        preferred_alignment is not None
+        or any(c.weight != 0 for c in given_components)
+        or any(c.label == EXACT_TRANSPOSED_NAME_MATCH_LABEL for c in components)
+    ):
+        initial_components = [
+            c for c in initial_components if c.label != _SHARED_INITIALS_ONE_LABEL
+        ]
     if spelled_name_decision and preferred_given_names is not None:
         # Do not reward or penalize the same initials again.
         initial_components = [
@@ -1036,6 +1049,7 @@ def score_initial_evidence(
     *,
     transposed_pair: tuple[str, str] | None = None,
     weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+    preferred_surnames: tuple[str, str] | None = None,
 ) -> list[ScoreComponent]:
     """Score shared initials while respecting transposed-name evidence.
 
@@ -1043,6 +1057,7 @@ def score_initial_evidence(
     :param right: Name forms for the second author.
     :param transposed_pair: Detected swapped surname/given-name pair, if any.
     :param weights: Numeric weights for pair evidence.
+    :param preferred_surnames: Canonical preferred surnames when both are available.
     :return: Initial-match or conflict components.
     """
     if not left.initials or not right.initials:
@@ -1075,6 +1090,35 @@ def score_initial_evidence(
         return [
             ScoreComponent(
                 _INITIALS_CONFLICT_LABEL, weights.initials_conflict, "conflicting initials"
+            )
+        ]
+    left_surname, right_surname = preferred_surnames or (
+        left.primary_surname,
+        right.primary_surname,
+    )
+    initial = best_pair[0]
+    primary_given_tokens = [
+        _ordered_given_tokens(name) for name in (left.primary_given_name, right.primary_given_name)
+    ]
+    if (
+        weights.shared_initials_one_exact_surname > 0
+        and transposed_pair is None
+        and left_surname
+        and left_surname == right_surname
+        and len(initial) == 1
+        and initial.isalpha()
+        and left.initials == right.initials == (initial,)
+        and [initial.casefold()] in primary_given_tokens
+        and all(
+            len(tokens) == 1 and tokens[0].isalpha() and tokens[0].startswith(initial.casefold())
+            for tokens in primary_given_tokens
+        )
+    ):
+        return [
+            ScoreComponent(
+                _SHARED_INITIALS_ONE_LABEL,
+                weights.shared_initials_one_exact_surname,
+                f"matching single initial {initial} and exact normalized surname {left_surname}",
             )
         ]
     return []
