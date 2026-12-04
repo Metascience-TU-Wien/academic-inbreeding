@@ -129,8 +129,8 @@ def test_round3_administrative_branches_do_not_emit_or_inherit_codes(
         ),
         ("University of Vienna", "Institut für Afrikawissenschaften", [1202, 1203, 1208], []),
         ("MEDUNI Wien", "Max Perutz Labs", [1307, 1312], []),
-        ("MEDUNI Wien", "Max Perutz Labs 1", [], []),
-        ("MEDUNI Wien", "Max Perutz Labs 2", [], []),
+        ("MEDUNI Wien", "Max Perutz Labs 1", [1300, 1303, 1307, 1312], []),
+        ("MEDUNI Wien", "Max Perutz Labs 2", [1300, 1303, 1307, 1312], []),
         ("Johannes Kepler Uni Linz", "Institute of Process Engineering", [1500], []),
     ],
 )

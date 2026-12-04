@@ -219,7 +219,7 @@ def build_scoring_context(
             article_author_df,
             article_reference_df=article_reference_df,
             candidate_author_ids=candidate_author_ids,
-            index_addresses=bool(affiliation_addresses),
+            index_addresses=True,
             author_aliases=author_aliases,
         ),
         first_name_index=build_first_name_frequency_index(authors, name_frequency_df),
@@ -319,7 +319,7 @@ def build_publication_evidence_index(
     :param article_author_df: Publication rows linking articles and authors.
     :param article_reference_df: Optional citing-to-cited article edges.
     :param candidate_author_ids: Optional IDs used to filter source rows.
-    :param index_addresses: Retain positional address fields when a location lookup is available.
+    :param index_addresses: Retain positional affiliation fields for evidence checks.
     :param author_aliases: Resolved historical-to-active publication-owner IDs.
     :return: Publication evidence index, or ``None`` when input evidence is absent.
     """

@@ -201,6 +201,7 @@ FINAL_SELECTION_STATUS_VALUES = frozenset(
         "assigned_by_combined_asjc",
         "assigned_by_article_asjc",
         "assigned_by_profile_asjc",
+        "assigned_by_specific_asjc_compatibility",
         "manual_selection_required",
     }
 )

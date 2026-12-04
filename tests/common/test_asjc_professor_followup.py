@@ -63,7 +63,7 @@ def test_local_evidence_is_not_inherited_and_independent_affiliations_remain() -
     ]
 
 
-@pytest.mark.parametrize("organization", [None, "[]", "Rektorat", "Max Perutz Labs 1"])
+@pytest.mark.parametrize("organization", [None, "[]", "Rektorat", "Max Perutz Labs 3"])
 def test_missing_administrative_and_unverified_organizations_remain_uncoded(
     organization: object,
 ) -> None:

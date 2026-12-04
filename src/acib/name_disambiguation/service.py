@@ -17,6 +17,7 @@ from acib.common.names import given_tokens, split_name
 from acib.constants import (
     AFFILIATION_ID_CURRENT,
     AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
     AUTHOR_ID as AUTHOR_SCOPUS_ID_COLUMN,
     EID as EID_COLUMN,
     GIVEN_NAME,
@@ -105,16 +106,28 @@ from .models import (
 from .name_alignment import align_shifted_preferred_surname
 from .normalization import strip_parenthesized_given_name_text
 from .parsing import author_from_row
+from .picker_compatibility import (
+    has_own_target_publication,
+    matching_first_names,
+    specific_compatibility_pairs,
+)
 from .scoring import score_all_pairs
 from .scoring_common import normalize_person_name, parse_collection_field
 from .scoring_context import PublicationEvidenceIndex, build_scoring_context
-from .scoring_evidence import normalize_current_affiliation_id
+from .scoring_evidence import (
+    normalize_current_affiliation_id,
+    parse_current_affiliation_id_values,
+)
 
 _logger = structlog.getLogger(__name__)
 _WORKER_CONTEXT: Any = None
 _INFERRED_ASJC_PARENT_CODES_COLUMN = "inferred_asjc_parent_codes"
 _INFERRED_ASJC_PARENT_CODES_JSON_COLUMN = "inferred_asjc_parent_codes_json"
 _ELIGIBLE = "eligible"
+_COMPATIBILITY_LAYER = "asjc_compatibility_layer"
+_COMPATIBILITY_PAIRS = "asjc_compatibility_pairs"
+_FALLBACK_EVIDENCE_PASSED = "asjc_fallback_evidence_passed"
+_FALLBACK_REJECTION = "asjc_fallback_rejection_reason"
 
 
 def initialize_disambiguation_worker(context: Any) -> None:
@@ -476,6 +489,14 @@ def select_final_author(
     )
     remaining = selection_scores.loc[selection_scores[SELECTION_PLAUSIBILITY].eq(_ELIGIBLE)]
     winner, status, reason = _pick_eligible_cluster(remaining)
+    if remaining.empty and inferred_codes:
+        fallback, rejection = _specific_fallback(authors, selection_scores, inferred_codes, context)
+        if fallback is not None:
+            winner = fallback
+            status = "assigned_by_specific_asjc_compatibility"
+            reason = "only one cluster passed specific ASJC compatibility and identity checks"
+        elif rejection:
+            reason = rejection
     if (
         not remaining.empty
         and not inferred_codes
@@ -490,27 +511,29 @@ def select_final_author(
             status = "assigned_single_candidate"
         else:
             status = "assigned_single_cluster"
-    return (
-        FinalAuthorSelection(
-            sc_id=sc_id,
-            status=status,
-            selected_cluster_id=int(winner[CLUSTER_ID]) if winner is not None else None,
-            selected_disambiguated_cluster_id=(
-                str(winner[DISAMBIGUATED_CLUSTER_ID]) if winner is not None else ""
-            ),
-            selected_author_ids=winner[AUTHOR_IDS] if winner is not None else [],
-            possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
-            inferred_asjc_codes=inferred_codes,
-            scopus_asjc_codes=(
-                winner[CLUSTER_SUBJECT_CODES]
-                if winner is not None
-                else cluster_subject_codes_by_cluster(selection_scores)
-            ),
-            inferred_asjc_labels=inferred_labels,
-            reason=reason,
+    selection = FinalAuthorSelection(
+        sc_id=sc_id,
+        status=status,
+        selected_cluster_id=int(winner[CLUSTER_ID]) if winner is not None else None,
+        selected_disambiguated_cluster_id=(
+            str(winner[DISAMBIGUATED_CLUSTER_ID]) if winner is not None else ""
         ),
-        selection_scores,
+        selected_author_ids=winner[AUTHOR_IDS] if winner is not None else [],
+        possible_clusters=selection_scores[AUTHOR_IDS].tolist(),
+        inferred_asjc_codes=inferred_codes,
+        scopus_asjc_codes=(
+            winner[CLUSTER_SUBJECT_CODES]
+            if winner is not None
+            else cluster_subject_codes_by_cluster(selection_scores)
+        ),
+        inferred_asjc_labels=inferred_labels,
+        reason=reason,
     )
+    if status == "assigned_by_specific_asjc_compatibility":
+        selection = apply_publication_span_quality_control(selection, clusters)
+        if selection.status == "manual_selection_required" and winner is not None:
+            selection_scores.at[winner.name, _FALLBACK_REJECTION] = "publication_span_over_70_years"
+    return selection, selection_scores
 
 
 def _pick_eligible_cluster(
@@ -570,6 +593,81 @@ def _pick_eligible_cluster(
         if len(remaining) == 1:
             return remaining.iloc[0], status, reason
     return None, "manual_selection_required", "plausible clusters remain tied after ranking"
+
+
+def _specific_fallback(
+    authors: pd.DataFrame,
+    scores: pd.DataFrame,
+    staff_codes: list[int],
+    context: Any,
+) -> tuple[pd.Series | None, str]:
+    """Evaluate the specific fallback without ranking or mixing identity evidence across IDs.
+
+    :param authors: Prepared candidate profiles for one staff record.
+    :param scores: Per-cluster diagnostics to annotate in place.
+    :param staff_codes: Actual inferred staff codes.
+    :param context: Optional publication context.
+    :return: Unique supported cluster and an optional manual-review reason.
+    """
+    index: PublicationEvidenceIndex | None = getattr(context, "publication_index", None)
+    people = authors.drop_duplicates(subset=[AUTHOR_SCOPUS_ID_COLUMN])
+    profiles = [author_from_row(row) for row in people.to_dict("records")]
+    profile_codes = {
+        p.author_id: {code for area in p.subject_areas if (code := area.code) is not None}
+        for p in profiles
+    }
+    compatible = []
+    staff = set(staff_codes)
+    for row_id, row in scores.iterrows():
+        ids = row[AUTHOR_IDS]
+        codes = set().union(*(profile_codes.get(a, set()) for a in ids))
+        if index is not None:
+            for author_id in ids:
+                for publication_codes in index.author_publication_asjc_codes.get(
+                    author_id, {}
+                ).values():
+                    codes.update(publication_codes)
+        pairs = specific_compatibility_pairs(staff, codes)
+        if not pairs:
+            continue
+        scores.at[row_id, _COMPATIBILITY_LAYER] = "specific_compatibility"
+        scores.at[row_id, _COMPATIBILITY_PAIRS] = pairs
+        if row[GENDER_COMPATIBLE]:
+            compatible.append(row_id)
+        else:
+            scores.at[row_id, _FALLBACK_REJECTION] = "gender_conflict"
+    if not compatible:
+        return None, ""
+
+    staff_names = people.get(RESEARCHER_NAME, pd.Series(dtype=str)).dropna().astype(str).unique()
+    name_ids = matching_first_names(staff_names[0], profiles) if len(staff_names) == 1 else set()
+    affiliations = current_affiliation_ids_by_author(authors)
+    accepted = []
+    for row_id in compatible:
+        row = scores.loc[row_id]
+        ids = set(row[AUTHOR_IDS])
+        target = set(row[UNIVERSITY_AFFILIATION_IDS])
+        current_ids = {a for a in ids if target & affiliations.get(a, set())}
+        same_id = current_ids & name_ids
+        if not current_ids:
+            reason = "no_current_target_affiliation"
+        elif not ids & name_ids:
+            reason = "no_matching_first_given_name"
+        elif not same_id:
+            reason = "name_and_affiliation_on_different_ids"
+        elif not any(has_own_target_publication(index, a, target) for a in same_id):
+            reason = "no_target_publication_at_own_position"
+        else:
+            scores.at[row_id, _FALLBACK_EVIDENCE_PASSED] = True
+            accepted.append(row_id)
+            continue
+        scores.at[row_id, _FALLBACK_REJECTION] = reason
+    if len(accepted) == 1:
+        return scores.loc[accepted[0]], ""
+    if accepted:
+        scores.loc[accepted, _FALLBACK_REJECTION] = "multiple_eligible_fallback_clusters"
+        return None, "multiple clusters passed specific ASJC fallback checks"
+    return None, "no cluster with specific ASJC compatibility passed identity checks"
 
 
 def _matched_publications(
@@ -778,6 +876,14 @@ def build_final_selection_scores(
                 CLUSTER_GENDER_SOURCE: cluster_gender.source_name,
                 GENDER_COMPATIBLE: gender_compatible,
                 SELECTION_PLAUSIBILITY: plausibility,
+                _COMPATIBILITY_LAYER: (
+                    "not_applicable"
+                    if not has_staff_asjc
+                    else "regular" if plausibility == _ELIGIBLE else "no_match"
+                ),
+                _COMPATIBILITY_PAIRS: [],
+                _FALLBACK_EVIDENCE_PASSED: False,
+                _FALLBACK_REJECTION: "",
                 SPECIFIC_PUBLICATION_MATCH_COUNT: exact_hits,
                 BROAD_PUBLICATION_MATCH_COUNT: broad_hits,
             }
@@ -940,7 +1046,7 @@ def scopus_affiliation_ids_for_university(university_name: str) -> list[str]:
 
 
 def current_affiliation_ids_by_author(authors: pd.DataFrame) -> dict[str, set[str]]:
-    """Collect normalized current-affiliation IDs for each author profile.
+    """Collect direct and explicit parent IDs for each profile's current affiliations.
 
     :param authors: Candidate author rows with current-affiliation fields.
     :return: Affiliation ID sets keyed by Scopus author ID.
@@ -948,6 +1054,7 @@ def current_affiliation_ids_by_author(authors: pd.DataFrame) -> dict[str, set[st
     if (
         AFFILIATION_IDS_CURRENT not in authors.columns
         and AFFILIATION_ID_CURRENT not in authors.columns
+        and AFFILIATION_IDS_CURRENT_PARENT not in authors.columns
     ):
         return {}
 
@@ -957,6 +1064,12 @@ def current_affiliation_ids_by_author(authors: pd.DataFrame) -> dict[str, set[st
         raw_values = parse_collection_field(getattr(row, AFFILIATION_IDS_CURRENT, None))
         if not raw_values:
             raw_values = parse_collection_field(getattr(row, AFFILIATION_ID_CURRENT, None))
+        raw_values = [
+            *raw_values,
+            *parse_current_affiliation_id_values(
+                getattr(row, AFFILIATION_IDS_CURRENT_PARENT, None)
+            ),
+        ]
         affiliation_ids = {
             normalized_id
             for value in raw_values

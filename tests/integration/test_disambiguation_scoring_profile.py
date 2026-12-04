@@ -367,7 +367,7 @@ def test_cli_uses_current_parent_match_from_optional_matching_column(
     parents_present: bool,
     expected_label: str,
 ) -> None:
-    """Keep the original score for old exports and use a shared parent in new exports."""
+    """Keep the legacy score and include explicit parents in new picker evidence."""
     config = load_name_disambiguation_config(configured_pairs)
     resolved = pd.read_csv(config.matching_output)
     resolved["affiliation_ids_current"] = (
@@ -390,7 +390,7 @@ def test_cli_uses_current_parent_match_from_optional_matching_column(
     assert clusters["cluster_size"].tolist() == [2 if parents_present else 1] * 10
     scores = pd.read_csv(config.outputs.final_author_selection_scores)
     expected_current: set[tuple[str, ...]] = (
-        {("901", "902")} if parents_present else {("901",), ("902",)}
+        {("901", "902", "950")} if parents_present else {("901",), ("902",)}
     )
     assert set(scores["cluster_current_affiliation_ids"].map(literal_eval).map(tuple)) == (
         expected_current

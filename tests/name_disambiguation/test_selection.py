@@ -92,6 +92,137 @@ def publication_context(records: list[tuple[str, str, tuple[int, ...]]]) -> Scor
     )
 
 
+@pytest.mark.parametrize(
+    ("staff_code", "publication_code", "given", "slot", "parent", "expected"),
+    [
+        (1105, 2303, "eva", "60011394;", "[60011394]", ["11"]),
+        (2303, 1105, "eva", "60011394;", "[60011394]", ["11"]),
+        (1105, 2303, "eva", ";60011394", "[60011394]", []),
+        (1105, 2303, "mia eva", "60011394;", "[60011394]", []),
+        (1105, 2303, "e.", "60011394;", "[60011394]", []),
+        (1105, 2303, "eva", "60011394;", "[]", []),
+        (1105, 2300, "eva", "60011394;", "[60011394]", []),
+    ],
+)
+def test_specific_fallback_requires_evidence_on_own_slot(
+    staff_code: int,
+    publication_code: int,
+    given: str,
+    slot: str,
+    parent: str,
+    expected: list[str],
+) -> None:
+    """Use actual specific codes and require the target on the focal author's slot."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                given=given,
+                given_name=given,
+                codes=f"[{staff_code}]",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[999991]",
+                affiliation_ids_current_parent=parent,
+            )
+        ]
+    )
+    context = build_scoring_context(
+        pd.DataFrame(
+            [
+                {
+                    "eid": "fictional-paper",
+                    "author_ids": "11;22",
+                    "author_afids": slot,
+                    "subject_areas": [{"code": publication_code}],
+                }
+            ]
+        )
+    )
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context=context)
+
+    assert result.selected_author_ids == expected
+    assert scores.iloc[0]["asjc_fallback_evidence_passed"] == bool(expected)
+    if expected:
+        assert result.status == "assigned_by_specific_asjc_compatibility"
+        assert scores.iloc[0]["asjc_compatibility_pairs"] == [(staff_code, publication_code)]
+
+
+def test_picker_deduplicates_current_parent_hit_without_staff_asjc() -> None:
+    """Treat a parent as current target evidence without counting the same ID twice."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394, 999991]",
+                affiliation_ids_current_parent="[60011394]",
+            ),
+            candidate(
+                "22",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current_parent="[999992]",
+            ),
+        ]
+    )
+    result, scores = select_final_author(authors, clusters, "fictional-staff")
+
+    assert result.selected_author_ids == ["11"]
+    assert scores["current_affiliation_overlap_count"].tolist() == [1, 0]
+    authors.loc[0, "affiliation_ids_current"] = "[999991]"
+    result, _ = select_final_author(authors, clusters, "fictional-staff")
+    assert result.selected_author_ids == ["11"]
+
+
+@pytest.mark.parametrize(
+    ("second_code", "same_cluster", "years", "expected"),
+    [
+        (1105, False, 70, ["22"]),
+        (2303, False, 70, []),
+        (2303, True, 70, ["11", "22"]),
+        (2303, True, 71, []),
+    ],
+)
+def test_specific_fallback_keeps_regular_priority_uniqueness_and_span(
+    second_code: int, same_cluster: bool, years: int, expected: list[str]
+) -> None:
+    """Keep regular precedence and reject ambiguous or overly long fallback choices."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                author,
+                given_name="eva",
+                codes="[1105]",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current="[60011394]",
+            )
+            for author in ("11", "22")
+        ]
+    )
+    if same_cluster:
+        clusters["cluster_id"] = 1
+        clusters["cluster_size"] = 2
+        clusters["disambiguated_cluster_id"] = "11"
+    clusters["publication_start"] = 1950
+    clusters["publication_end"] = 1950 + years
+    context = build_scoring_context(
+        pd.DataFrame(
+            [
+                {
+                    "eid": f"fictional-paper-{author}",
+                    "author_ids": author,
+                    "author_afids": "60011394",
+                    "subject_areas": [{"code": code}],
+                }
+                for author, code in (("11", 2303), ("22", second_code))
+            ]
+        )
+    )
+
+    result, _ = select_final_author(authors, clusters, "fictional-staff", context=context)
+
+    assert result.selected_author_ids == expected
+
+
 def test_political_science_organization_supplies_specific_codes_for_selection() -> None:
     """Derive the parent and distinguish specific evidence within Social Sciences."""
     authors, clusters = selection_inputs(
