@@ -22,6 +22,7 @@ from acib.constants import (
     AFFILIATION_ID_PARENT_CHATGPT,
     AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
     AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
     AFFILIATION_NAME,
     AUTHOR_ID,
     EID,
@@ -106,6 +107,7 @@ _SOURCE_OUTPUT_COLUMN_ORDER = (
     "affiliation_id_parent_chatgpt",
     "affiliation_id_parent_splink_chatgpt",
     "affiliation_ids_current",
+    AFFILIATION_IDS_CURRENT_PARENT,
     "author_name",
 )
 
@@ -155,7 +157,12 @@ def split_researchers_with_existing_scopus_ids(
 
 
 def prepare_scopus_author_affiliations(authors: pd.DataFrame) -> pd.DataFrame:
-    """Prefer mapped parent affiliation IDs and compute current-affiliation fields."""
+    """Resolve preferred parents and collect current affiliations with and without fallback.
+
+    :param authors: Scopus profiles with one row per affiliation.
+    :return: Prepared rows with the existing mapped IDs and explicit-current-parent lists.
+    :raises KeyError: If the direct affiliation column is missing.
+    """
     result = authors.copy()
     if AFFILIATION_ID not in result:
         raise KeyError("Author input must contain an 'affiliation_id' column")
@@ -175,27 +182,41 @@ def prepare_scopus_author_affiliations(authors: pd.DataFrame) -> pd.DataFrame:
     result[AFFILIATION_ID] = np.where(parent_ids.notna(), parent_ids, result[AFFILIATION_ID])
     result[AFFILIATION_ID] = result[AFFILIATION_ID].astype("int64")
     if CURRENT_AFFILIATION in result:
-        current = result[CURRENT_AFFILIATION].fillna(False).astype(str).str.strip().str.lower()
-        current_mask = current.isin({"true", "1", "yes", "y"})
+        current_flags = (
+            result[CURRENT_AFFILIATION].fillna(False).astype(str).str.strip().str.lower()
+        )
+        current_mask = current_flags.isin({"true", "1", "yes", "y"})
     else:
         current_mask = pd.Series(False, index=result.index)
     if AUTHOR_ID in result:
-        current_affiliations = result.loc[
-            current_mask, [AUTHOR_ID, AFFILIATION_ID]
-        ].drop_duplicates()
-        current_affiliations = current_affiliations.sort_values(
-            [AUTHOR_ID, AFFILIATION_ID], kind="mergesort"
+        current = result.loc[current_mask]
+        result[AFFILIATION_IDS_CURRENT] = _current_affiliation_lists(
+            result[AUTHOR_ID], current, AFFILIATION_ID
         )
-        grouped = current_affiliations.groupby(AUTHOR_ID)[AFFILIATION_ID].agg(list)
-        result[AFFILIATION_IDS_CURRENT] = (
-            result[AUTHOR_ID]
-            .map(grouped)
-            .map(lambda value: value if isinstance(value, list) else [])
+        result[AFFILIATION_IDS_CURRENT_PARENT] = _current_affiliation_lists(
+            result[AUTHOR_ID], current, AFFILIATION_ID_PARENT
         )
         result[AFFILIATION_ID_CURRENT] = result[AFFILIATION_IDS_CURRENT].map(
             lambda values: values[0] if values else -9999
         )
     return result
+
+
+def _current_affiliation_lists(
+    author_ids: pd.Series, current: pd.DataFrame, column: str
+) -> pd.Series:
+    """Collect sorted, unique nonmissing IDs from current rows for each profile.
+
+    :param author_ids: Author IDs for the rows receiving the lists.
+    :param current: Affiliation rows marked current.
+    :param column: Resolved affiliation or explicit-parent column.
+    :return: One list per author row, empty when no ID is available.
+    """
+    affiliations = current.loc[:, [AUTHOR_ID, column]].dropna(subset=[column]).drop_duplicates()
+    affiliations[column] = affiliations[column].astype("int64")
+    affiliations = affiliations.sort_values([AUTHOR_ID, column], kind="mergesort")
+    grouped = affiliations.groupby(AUTHOR_ID)[column].agg(list)
+    return author_ids.map(grouped).map(lambda value: value if isinstance(value, list) else [])
 
 
 def sort_resolved_matches(matches: pd.DataFrame) -> pd.DataFrame:
@@ -417,6 +438,14 @@ def compute_name_matching(
                 output[column] = pd.Series(pd.NA, index=output.index, dtype="object")
     # Coerce passthrough author IDs before looking up the original profile name.
     output = MatchingOutputSchema.validate(output, lazy=True)
+    current_parents = authors.drop_duplicates(subset=[AUTHOR_ID]).set_index(AUTHOR_ID)[
+        AFFILIATION_IDS_CURRENT_PARENT
+    ]
+    output[AFFILIATION_IDS_CURRENT_PARENT] = (
+        output[AUTHOR_ID]
+        .map(current_parents)
+        .map(lambda value: value if isinstance(value, list) else [])
+    )
     ordered_columns = [column for column in _SOURCE_OUTPUT_COLUMN_ORDER if column in output]
     ordered_columns.extend(column for column in output.columns if column not in ordered_columns)
     output = output.loc[:, ordered_columns].assign(

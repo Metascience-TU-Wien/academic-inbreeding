@@ -16,6 +16,7 @@ from acib.constants import (
     AFFILIATION_ID_PARENT_CHATGPT,
     AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
     AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
     AFFILIATION_NAME,
     AFFILIATION_PARENT_SOURCE,
     AFFILIATION_UMBRELLA_ID,
@@ -96,6 +97,9 @@ class MatchingOutputSchema(pa.DataFrameModel):
     affiliation_name: Series[str] | None = pa.Field(alias=AFFILIATION_NAME, nullable=True)
     affiliation_ids_current: Series[Any] | None = pa.Field(
         alias=AFFILIATION_IDS_CURRENT, nullable=True
+    )
+    affiliation_ids_current_parent: Series[Any] | None = pa.Field(
+        alias=AFFILIATION_IDS_CURRENT_PARENT, nullable=True
     )
     person_name: Series[str] | None = pa.Field(alias=RESEARCHER_GIVEN_NAME, nullable=True)
     person_surname: Series[str] | None = pa.Field(alias=RESEARCHER_SURNAME, nullable=True)

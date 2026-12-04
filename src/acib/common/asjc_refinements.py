@@ -628,6 +628,31 @@ _MATH_ANALYSIS_UNIT = re.compile(r"^(?:research unit of analysis|institut fur an
 
 # Verified by the named institutions' unit profiles, not transferable to namesakes.
 _INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
+    ("karl franzens uni graz", "institut fur bewegungswissenschaften sport und gesundheit"): (
+        1300,
+        1314,
+        2700,
+        2732,
+        2739,
+        3300,
+        3304,
+    ),
+    ("meduni wien", "universitatsklinikum tulln"): (2700,),
+    ("meduni wien", "medizindidaktik"): (2700, 3300, 3304),
+    ("vienna university of economics and business", "institute for organization design"): (
+        1400,
+        1407,
+        1408,
+    ),
+    ("vienna university of economics and business", "institute for social policy"): (
+        2000,
+        2002,
+        2700,
+        2719,
+        3300,
+        3306,
+        3312,
+    ),
     ("university of vienna", "department fur ernahrungswissenschaften"): (2916,),
     ("university of vienna", "max perutz labs 750"): (1307, 1312),
     ("university of vienna", "max perutz labs 746"): (1307, 1312),
@@ -684,6 +709,8 @@ _INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
     ("university of vienna", "institut fur wissenschafts und technikforschung"): (3312,),
     ("university of vienna", "institut fur byzantinistik und neograzistik"): (1202, 1203, 1208),
     ("meduni wien", "max perutz labs"): (1307, 1312),
+    ("meduni wien", "max perutz labs 1"): (1300, 1303, 1307, 1312),
+    ("meduni wien", "max perutz labs 2"): (1300, 1303, 1307, 1312),
     ("meduni wien", "institut fur wissenschaft komplexer systeme"): (1700, 2600, 3100),
     ("fh oberosterreich", "research center linz"): (2204, 3300),
     ("fh oberosterreich", "research center steyr"): (1400,),

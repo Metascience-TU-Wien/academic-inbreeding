@@ -306,6 +306,14 @@ Disambiguation uses `surname_preferred` for primary surname evidence and
 profiles provide it. Otherwise the existing comparison for that field
 applies. These optional fields do not cause a producer rerun.
 
+The Scopus Name Matching artifact may include `affiliation_ids_current_parent`,
+an explicit-parent list for current affiliation rows, without a direct-ID
+fallback. Disambiguation pair scoring checks for a shared explicit parent
+when the existing current-ID comparison finds no match, awarding the same
+configured bonus at most once. `affiliation_ids_current` retains its existing
+semantics and remains the picker input. Existing Matching artifacts without
+the additional column remain valid.
+
 Disambiguation tabular field names are centralized in
 `acib.name_disambiguation.constants`; researcher, author, publication, and
 affiliation fields confirmed to have cross-stage meaning come from

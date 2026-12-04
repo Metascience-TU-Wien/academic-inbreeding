@@ -7,7 +7,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from acib.constants import AFFILIATION_ID, AFFILIATION_ID_PARENT, AUTHOR_ID
+from acib.constants import (
+    AFFILIATION_ID,
+    AFFILIATION_ID_PARENT,
+    AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
+    AUTHOR_ID,
+)
 from acib.name_matching.config import (
     PROJECT_ROOT,
     load_name_matching_config,
@@ -91,6 +97,40 @@ def test_prepare_scopus_author_affiliations_prefers_parent_and_tracks_current_id
 def test_prepare_scopus_author_affiliations_requires_affiliation_id() -> None:
     with pytest.raises(KeyError, match="affiliation_id"):
         prepare_scopus_author_affiliations(pd.DataFrame({AUTHOR_ID: [1]}))
+
+
+def test_current_parent_ids_preserve_precedence_without_direct_id_fallback() -> None:
+    """Include explicit parents on current rows only, in sorted unique order."""
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: [10] * 8 + [20],
+            AFFILIATION_ID: list(range(401, 410)),
+            "current_affiliation": [True] * 7 + [False, True],
+            "affiliation_id_parent_chatgpt": [905, None, None, None, None, 905, None, 901, None],
+            AFFILIATION_ID_PARENT: [990, 904, None, None, None, None, None, None, None],
+            "parent": [991, 991, 903, None, None, None, None, None, None],
+            "affiliation_id_parent_splink_chatgpt": [
+                992,
+                992,
+                992,
+                902,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            "umbrella_id": [993, 993, 993, 993, 901, None, None, None, None],
+        }
+    ).convert_dtypes()
+    authors.loc[7, "affiliation_id_parent_chatgpt"] = 900
+
+    result = prepare_scopus_author_affiliations(authors)
+
+    assert result.loc[0, AFFILIATION_IDS_CURRENT_PARENT] == [901, 902, 903, 904, 905]
+    assert result.loc[0, AFFILIATION_IDS_CURRENT] == [407, 901, 902, 903, 904, 905]
+    assert result.loc[8, AFFILIATION_IDS_CURRENT_PARENT] == []
+    assert result.loc[8, AFFILIATION_IDS_CURRENT] == [409]
 
 
 def test_scopus_mapping_contains_expected_university_ids() -> None:

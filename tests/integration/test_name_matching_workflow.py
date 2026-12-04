@@ -12,7 +12,13 @@ import pandas as pd
 import pandera.pandas as pa
 import pytest
 
-from acib.constants import AUTHOR_ID, GIVEN_NAME_PREFERRED, RESEARCHER_ID
+from acib.constants import (
+    AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
+    AUTHOR_ID,
+    GIVEN_NAME_PREFERRED,
+    RESEARCHER_ID,
+)
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
 from acib.name_matching.constants import SURNAME_PREFERRED
 from acib.name_matching.input import prepare_name_matching_inputs
@@ -334,6 +340,8 @@ def test_preferred_surname_on_passthrough_rows(
             "name_variants": "[]",
             "subject_areas": "[]",
             "affiliation_id": list(affiliations),
+            "affiliation_id_parent": 81,
+            "current_affiliation": True,
         }
     )
     if source_values is not None:
@@ -352,6 +360,7 @@ def test_preferred_surname_on_passthrough_rows(
         name="Abberley, Marit",
         indexed_name="Abberley M.",
         initials="M.",
+        affiliation_id_parent=82,
     )
     if source_values is not None:
         regular_candidate["surname"] = "Abberley"
@@ -371,8 +380,15 @@ def test_preferred_surname_on_passthrough_rows(
     result = compute_name_matching(prepare_name_matching_inputs(researchers, authors), config)
     save_name_matching_results(result, config)
     output = pd.read_csv(config.outputs.resolved_researchers)
-    MatchingOutputSchema.validate(output)
+    validated = MatchingOutputSchema.validate(output)
     assert output[[AUTHOR_ID, "priority"]].values.tolist() == [[101, 0], [999, 0], [102, 1]]
+    assert output[AFFILIATION_IDS_CURRENT_PARENT].tolist() == ["[81]", "[]", "[82]"]
+    assert output[AFFILIATION_IDS_CURRENT].tolist()[2] == "[82]"
+    old_contract = output.drop(columns=AFFILIATION_IDS_CURRENT_PARENT)
+    pd.testing.assert_frame_equal(
+        MatchingOutputSchema.validate(old_contract),
+        validated.drop(columns=AFFILIATION_IDS_CURRENT_PARENT),
+    )
     assert output.loc[:1, "surname"].isna().all()
     assert pd.isna(output.loc[1, SURNAME_PREFERRED])
     assert pd.isna(output.loc[1, GIVEN_NAME_PREFERRED])

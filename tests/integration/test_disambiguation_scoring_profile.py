@@ -358,6 +358,47 @@ def test_cli_applies_configured_publication_gap_to_dated_and_undated_merges(
 
 
 @pytest.mark.parametrize(
+    ("parents_present", "expected_label"),
+    [(False, "possible_same_author"), (True, "same_author")],
+)
+def test_cli_uses_current_parent_match_from_optional_matching_column(
+    configured_pairs: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    parents_present: bool,
+    expected_label: str,
+) -> None:
+    """Keep the original score for old exports and use a shared parent in new exports."""
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    resolved["affiliation_ids_current"] = (
+        resolved["author_id"].mod(100).map({1: "[901]", 2: "[902]"})
+    )
+    if parents_present:
+        resolved["affiliation_ids_current_parent"] = "[950]"
+    resolved.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions)
+    assert decisions["raw_score"].tolist() == [7.0 if parents_present else 3.0] * 5
+    assert decisions["label"].tolist() == [expected_label] * 5
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_size"].tolist() == [2 if parents_present else 1] * 10
+    scores = pd.read_csv(config.outputs.final_author_selection_scores)
+    expected_current: set[tuple[str, ...]] = (
+        {("901", "902")} if parents_present else {("901",), ("902",)}
+    )
+    assert set(scores["cluster_current_affiliation_ids"].map(literal_eval).map(tuple)) == (
+        expected_current
+    )
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
     ("profile_text", "inline", "exception", "message"),
     [
         (None, "", FileNotFoundError, "scoring.toml"),

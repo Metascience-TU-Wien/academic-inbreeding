@@ -1195,6 +1195,47 @@ def test_full_given_name_initial_compatibility_and_exact_threshold() -> None:
     assert lowered.label == "possible_same_author"
 
 
+@pytest.mark.parametrize(
+    ("left_current", "right_current", "left_parent", "right_parent", "reason"),
+    [
+        ("[901]", "[902]", "[950.0]", "['950']", "matching current parent affiliation ID: 950"),
+        ("[901]", "[901]", "[950]", "[950]", "matching current affiliation ID: 901"),
+        ("[901]", "[901]", None, None, "matching current affiliation ID: 901"),
+        ("[901]", "[902]", None, "[950]", None),
+        ("[901]", "[902]", "[-9999]", "[-9999]", None),
+        ("[901]", "[902]", "[902]", "[901]", None),
+    ],
+)
+def test_current_affiliation_pair_bonus_uses_parent_fallback_without_stacking(
+    left_current: str,
+    right_current: str,
+    left_parent: str | None,
+    right_parent: str | None,
+    reason: str | None,
+) -> None:
+    """Keep the original bonus and match explicit parents only against each other."""
+    profiles = [
+        author_from_row(
+            {
+                **make_author(author_id, "Tavian", "T").raw,
+                "affiliation_ids_current": current,
+                **({"affiliation_ids_current_parent": parent} if parent is not None else {}),
+            }
+        )
+        for author_id, current, parent in (
+            ("71", left_current, left_parent),
+            ("72", right_current, right_parent),
+        )
+    ]
+    context = build_scoring_context(
+        scoring_weights=PairScoringWeights(current_affiliation_id_match=3)
+    )
+    for left, right in (profiles, profiles[::-1]):
+        decision = score_pair(left, right, context=context)
+        matches = [c for c in decision.components if c.label == "current_affiliation_id_match"]
+        assert [(c.weight, c.reason) for c in matches] == ([(3, reason)] if reason else [])
+
+
 def test_affiliation_match_normalization_and_missing_sentinels() -> None:
     decision = score_pair(
         make_author("1", "Gerald", "G", affiliation="101928095.0"),

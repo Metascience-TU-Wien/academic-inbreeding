@@ -10,7 +10,11 @@ import re
 from typing import Any
 
 from acib.common.geography import CityCountry
-from acib.constants import AFFILIATION_ID_CURRENT, AFFILIATION_IDS_CURRENT
+from acib.constants import (
+    AFFILIATION_ID_CURRENT,
+    AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
+)
 
 from .asjc import (
     asjc_entry,
@@ -112,23 +116,31 @@ def score_current_affiliation_id(
     *,
     weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
 ) -> list[ScoreComponent]:
-    """Score matching current affiliation IDs, ignoring missing sentinels.
+    """Score one current-affiliation match, preferring the existing ID comparison.
 
     :param left: First author profile.
     :param right: Second author profile.
     :param weights: Numeric weights for pair evidence.
     :return: Current-affiliation evidence, or an empty list.
     """
-    shared_affiliation_ids = sorted(
-        extract_current_affiliation_ids(left) & extract_current_affiliation_ids(right)
-    )
+    shared_affiliation_ids = extract_current_affiliation_ids(
+        left
+    ) & extract_current_affiliation_ids(right)
+    evidence = "current affiliation ID"
+    if not shared_affiliation_ids:
+        shared_affiliation_ids = _normalized_affiliation_ids(
+            parse_current_affiliation_id_values(left.raw.get(AFFILIATION_IDS_CURRENT_PARENT))
+        ) & _normalized_affiliation_ids(
+            parse_current_affiliation_id_values(right.raw.get(AFFILIATION_IDS_CURRENT_PARENT))
+        )
+        evidence = "current parent affiliation ID"
     if not shared_affiliation_ids:
         return []
     return [
         ScoreComponent(
             "current_affiliation_id_match",
             weights.current_affiliation_id_match,
-            f"matching current affiliation ID: {preview_values(shared_affiliation_ids)}",
+            f"matching {evidence}: {preview_values(sorted(shared_affiliation_ids))}",
         )
     ]
 
@@ -596,6 +608,10 @@ def extract_current_affiliation_ids(author: AuthorRecord) -> set[str]:
     values = parse_current_affiliation_id_values(author.raw.get(AFFILIATION_IDS_CURRENT))
     if not values:
         values = parse_current_affiliation_id_values(author.raw.get(AFFILIATION_ID_CURRENT))
+    return _normalized_affiliation_ids(values)
+
+
+def _normalized_affiliation_ids(values: list[Any]) -> set[str]:
     return {
         normalized for value in values if (normalized := normalize_current_affiliation_id(value))
     }
