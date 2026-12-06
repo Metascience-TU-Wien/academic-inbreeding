@@ -28,6 +28,7 @@ class NameDisambiguationInputs:
     :param candidate_orcids: Unambiguous candidate ORCIDs keyed by Scopus ID.
     :param author_aliases: Resolved history from the candidate CSV, or ``None`` for in-memory input.
     :param active_profiles: Original profile evidence for history-only replacements.
+    :param picker_profile_asjc: Unambiguous same-ID profile codes for empty picker records.
     """
 
     matched_researchers: pd.DataFrame
@@ -39,6 +40,7 @@ class NameDisambiguationInputs:
     candidate_orcids: dict[int, str] = field(default_factory=dict)
     author_aliases: dict[str, str] | None = None
     active_profiles: pd.DataFrame | None = None
+    picker_profile_asjc: dict[str, frozenset[int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

@@ -138,6 +138,31 @@ def test_cli_configures_exact_single_initial_bonus(
     assert config.matching_output.read_bytes() == upstream
 
 
+def test_cli_waives_leading_von_penalty_without_rewriting_names(
+    configured_pairs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Merge a corroborated particle-only pair and preserve the matching artifact."""
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair[SURNAME_PREFERRED] = ["Kelvane", "von Kelvane"]
+    pair[GIVEN_NAME_PREFERRED] = "Tarina"
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert weights["shortened_primary_surname"] == 0.0
+    assert decision["label"] == "same_author"
+    assert pd.read_csv(config.outputs.clusters)["cluster_size"].tolist() == [2, 2]
+    assert config.matching_output.read_bytes() == upstream
+
+
 def test_cli_preferred_given_name_variant_does_not_restore_exact_name_weight(
     configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -572,7 +597,9 @@ def test_cli_preserves_swapped_candidate_with_preferred_initial(
     left_preferred: str,
 ) -> None:
     """Keep both candidate IDs after a supported swap with abbreviated given names."""
-    _configure(configured_pairs, "same_author_score_threshold = 4.0")
+    _configure(
+        configured_pairs, "same_author_score_threshold = 4.0\npicker.require_staff_asjc = false"
+    )
     config = load_name_disambiguation_config(configured_pairs)
     resolved = pd.read_csv(config.matching_output)
     pair = resolved.loc[resolved["sc_id"] == 1].copy()
@@ -616,6 +643,7 @@ def test_cli_corroborates_displaced_surname_before_selecting_cluster(
     use_staff_fields: bool,
 ) -> None:
     """Use staff fields or a same-batch witness without modifying the input artifact."""
+    _configure(configured_pairs, "picker.require_staff_asjc = false")
     config = load_name_disambiguation_config(configured_pairs)
     resolved = pd.read_csv(config.matching_output)
     profiles = resolved.loc[resolved["sc_id"] == 1].copy()
@@ -668,6 +696,7 @@ def test_cli_uses_publication_dates_for_cluster_merges(
     cover_date: str | None,
 ) -> None:
     """Keep gap diagnostics while dated authorship determines the final cluster."""
+    _configure(configured_pairs, "picker.require_staff_asjc = false")
     config = load_name_disambiguation_config(configured_pairs)
     candidates = pd.read_csv(config.matching_output)
     candidates = candidates.loc[candidates["sc_id"] == 1].copy()
@@ -728,7 +757,10 @@ def test_cli_merges_listed_variants_only_with_unambiguous_source_names(
         "[weights]\ncurrent_affiliation_id_match = 2.0\njournal_match = 5.0\n",
         encoding="utf-8",
     )
-    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    _configure(
+        configured_pairs,
+        f'scoring_file = "{profile.as_posix()}"\npicker.require_staff_asjc = false',
+    )
     config = load_name_disambiguation_config(configured_pairs)
     resolved = pd.read_csv(config.matching_output)
     resolved = resolved.loc[resolved["sc_id"] == 1].copy()
@@ -777,18 +809,20 @@ def test_cli_merges_listed_variants_only_with_unambiguous_source_names(
 
 
 @pytest.mark.parametrize(
-    ("organization", "affiliation", "subjects", "plausibility", "selected"),
+    ("require_asjc", "organization", "affiliation", "subjects", "plausibility", "selected"),
     [
-        ("", 60018163, "[]", "eligible", True),
-        ("", 901, '[{"code":1700}]', "eligible", False),
-        ("Wirtschaft", 60018163, "[]", "scopus_asjc_unavailable", False),
-        ("Wirtschaft", 60018163, '[{"code":1700}]', "no_broad_asjc_overlap", False),
+        (True, "", 60018163, "[]", "staff_asjc_required", False),
+        (False, "", 60018163, "[]", "eligible", True),
+        (True, "", 901, '[{"code":1700}]', "staff_asjc_required", False),
+        (True, "Wirtschaft", 60018163, "[]", "scopus_asjc_unavailable", False),
+        (True, "Wirtschaft", 60018163, '[{"code":1700}]', "no_broad_asjc_overlap", False),
     ],
-    ids=["current-affiliation", "no-staff-support", "asjc-unavailable", "asjc-mismatch"],
+    ids=["strict", "legacy", "no-staff-support", "asjc-unavailable", "asjc-mismatch"],
 )
 def test_cli_applies_plausibility_to_a_single_candidate(
     configured_pairs: Path,
     monkeypatch: pytest.MonkeyPatch,
+    require_asjc: bool,
     organization: str,
     affiliation: int,
     subjects: str,
@@ -796,6 +830,7 @@ def test_cli_applies_plausibility_to_a_single_candidate(
     selected: bool,
 ) -> None:
     """Keep a singleton in cluster and score outputs even when selection is manual."""
+    _configure(configured_pairs, f"picker.require_staff_asjc = {str(require_asjc).lower()}")
     config = load_name_disambiguation_config(configured_pairs)
     resolved = pd.read_csv(config.matching_output)
     resolved.loc[resolved["author_id"].eq(101)].assign(
@@ -857,8 +892,43 @@ def test_cli_runs_missing_producer_only_after_loading_profile(
         main()
         assert calls == [config.matching_output]
         assert pd.read_csv(config.outputs.pair_decisions)["raw_score"].tolist() == [5.0] * 5
+        assert (
+            pd.read_csv(config.outputs.final_author_selection)["status"].tolist()
+            == ["manual_selection_required"] * 5
+        )
     else:
         with pytest.raises(FileNotFoundError, match="scoring.toml"):
             main()
         assert not calls
         assert not config.outputs.final_author_selection.exists()
+
+
+@pytest.mark.parametrize("require_asjc", [True, False])
+def test_picker_policy_reaches_cli_workers(
+    configured_pairs: Path, monkeypatch: pytest.MonkeyPatch, require_asjc: bool
+) -> None:
+    """Apply the configured rule inside workers, not just for singleton batches."""
+    _configure(
+        configured_pairs,
+        f"max_workers = 2\npicker.require_staff_asjc = {str(require_asjc).lower()}",
+    )
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    resolved.assign(university_name="TU Wien", affiliation_ids_current="[60018163]").to_csv(
+        config.matching_output, index=False
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    selection = pd.read_csv(config.outputs.final_author_selection)
+    assert (
+        selection["status"].tolist()
+        == ["manual_selection_required" if require_asjc else "assigned_single_cluster"] * 5
+    )
+    assert (
+        selection["selected_author_ids"].map(literal_eval).map(len).tolist()
+        == [0 if require_asjc else 2] * 5
+    )

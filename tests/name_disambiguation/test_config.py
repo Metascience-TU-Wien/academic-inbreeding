@@ -79,6 +79,23 @@ def test_disambiguation_config_preserves_defaults(tmp_path: Path) -> None:
     assert config.weighted_asjc_min_publications == 8
     assert config.weighted_asjc_merge_threshold == 8.0
     assert config.max_workers == 1
+    assert config.require_staff_asjc is True
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"), [("true", True), ("false", False), ('"false"', None), ("0", None)]
+)
+def test_picker_policy_requires_a_toml_boolean(
+    tmp_path: Path, setting: str, expected: bool | None
+) -> None:
+    """Load only Boolean overrides for the stage-owned picker rule."""
+    config_path = tmp_path / "pipeline.toml"
+    write_pipeline_config(config_path, section_options=[f"picker.require_staff_asjc = {setting}"])
+    if expected is None:
+        with pytest.raises(TypeError, match="require_staff_asjc"):
+            load_name_disambiguation_config(config_path)
+    else:
+        assert load_name_disambiguation_config(config_path).require_staff_asjc is expected
 
 
 @pytest.mark.parametrize(

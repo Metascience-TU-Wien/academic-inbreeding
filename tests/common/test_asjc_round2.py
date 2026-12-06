@@ -458,7 +458,6 @@ def test_radio_frequency_engineering_is_not_institution_specific(
 @pytest.mark.parametrize(
     ("university", "unit", "expected", "general_codes"),
     [
-        ("TU Graz", "Institute of Visual Computing", [1704, 1707], []),
         ("TU Graz", "Institute of Neural Engineering", [2204, 2800], []),
         ("FH Oberösterreich", "HEAL", [1803, 2606], []),
         ("FH Oberösterreich", "AIST", [1702], []),
@@ -489,6 +488,16 @@ def test_round2_institution_rules_require_the_named_university_and_observed_unit
     assert inherited == general_codes
 
 
+def test_visual_computing_is_shared_but_does_not_leak_into_a_descendant() -> None:
+    """Apply the approved general phrase only where it directly names the unit."""
+    unit = "Institute of Visual Computing"
+    assert map_organization_to_asjc_codes(unit, university_name="TU Graz") == [1704, 1707]
+    assert map_organization_to_asjc_codes(f"{unit} Annex") == [1704, 1707]
+    assert (
+        map_organization_to_asjc_codes({"type": "ordered", "value": [unit, "Research Group"]}) == []
+    )
+
+
 def test_wels_computed_tomography_is_not_medical_radiology() -> None:
     path = {"type": "ordered", "value": ["Research Center Wels", "Computed Tomography"]}
     codes = map_organization_to_asjc_codes(path, university_name="FH Oberösterreich")
@@ -514,7 +523,7 @@ def test_institution_codes_do_not_leak_into_sibling_branches() -> None:
 @pytest.mark.parametrize(
     ("university_name", "unit", "expected"),
     [
-        ("Uni Innsbruck", "Institut für Sportwissenschaft", [3200]),
+        ("Uni Innsbruck", "Institut für Sportwissenschaft", [2732, 3200]),
         ("Other University", "Institut für Sportwissenschaft", []),
         (None, "Institut für Sportwissenschaft", []),
         ("Uni Innsbruck", "Institut für Sport- und Bewegungswissenschaften", []),

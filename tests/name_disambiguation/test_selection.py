@@ -164,13 +164,20 @@ def test_picker_deduplicates_current_parent_hit_without_staff_asjc() -> None:
             ),
         ]
     )
-    result, scores = select_final_author(authors, clusters, "fictional-staff")
+    result, scores = select_final_author(
+        authors, clusters, "fictional-staff", require_staff_asjc=False
+    )
 
     assert result.selected_author_ids == ["11"]
     assert scores["current_affiliation_overlap_count"].tolist() == [1, 0]
     authors.loc[0, "affiliation_ids_current"] = "[999991]"
-    result, _ = select_final_author(authors, clusters, "fictional-staff")
+    result, _ = select_final_author(authors, clusters, "fictional-staff", require_staff_asjc=False)
     assert result.selected_author_ids == ["11"]
+    strict, scores = select_final_author(authors, clusters, "fictional-staff")
+    assert strict.status == "manual_selection_required"
+    assert strict.selected_author_ids == []
+    assert scores["current_affiliation_overlap_count"].tolist() == [1, 0]
+    assert scores["selection_plausibility"].tolist() == ["staff_asjc_required"] * 2
 
 
 @pytest.mark.parametrize(
@@ -591,8 +598,10 @@ def test_staff_asjc_requires_broad_match_before_name_or_current_affiliation(
 
 
 @pytest.mark.parametrize("candidate_ids", [("11",), ("11", "22")], ids=["singleton", "multiple"])
+@pytest.mark.parametrize("require_asjc", [True, False])
 def test_no_staff_asjc_or_target_affiliation_requires_manual_selection(
     candidate_ids: tuple[str, ...],
+    require_asjc: bool,
 ) -> None:
     """Require staff-side corroboration even when the name strongly favors one candidate."""
     authors, clusters = selection_inputs(
@@ -609,13 +618,19 @@ def test_no_staff_asjc_or_target_affiliation_requires_manual_selection(
     )
     context = publication_context([("fictional-11", "11", (2705,))])
 
-    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+    result, scores = select_final_author(
+        authors, clusters, "fictional-staff", context, require_staff_asjc=require_asjc
+    )
 
     assert result.status == "manual_selection_required"
     assert result.selected_author_ids == []
     assert result.possible_clusters == [[author_id] for author_id in candidate_ids]
-    assert "no staff ASJC or current target-university affiliation" in result.reason
-    assert scores["selection_plausibility"].tolist() == ["eligible"] * len(candidate_ids)
+    expected_reason = (
+        "staff ASJC is required" if require_asjc else "no staff ASJC or current target-university"
+    )
+    assert expected_reason in result.reason
+    expected_plausibility = "staff_asjc_required" if require_asjc else "eligible"
+    assert scores["selection_plausibility"].tolist() == [expected_plausibility] * len(candidate_ids)
 
 
 @pytest.mark.parametrize(
@@ -934,11 +949,11 @@ def test_reliable_researcher_gender_filters_incompatible_asjc_candidate() -> Non
     ("codes", "status", "selected_ids"),
     [
         ("2208", "assigned_by_current_affiliation", ["a1"]),
-        ("", "assigned_by_current_affiliation", ["a1"]),
+        ("", "manual_selection_required", []),
         ("1406", "manual_selection_required", []),
     ],
 )
-def test_current_affiliation_breaks_tie_with_compatible_or_unavailable_staff_asjc(
+def test_current_affiliation_breaks_tie_only_with_compatible_staff_asjc(
     codes: str, status: str, selected_ids: list[str]
 ) -> None:
     """Use university overlap unless available staff ASJC conflicts with Scopus evidence."""

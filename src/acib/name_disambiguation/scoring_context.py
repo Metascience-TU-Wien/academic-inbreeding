@@ -43,7 +43,11 @@ from acib.name_disambiguation.constants import (
 
 from .asjc import asjc_entry, is_level_two_asjc_code, level_two_asjc_code
 from .models import AuthorRecord, StructuredProfileName
-from .parsing import author_from_row, parse_subject_areas
+from .parsing import (
+    author_from_row,
+    parse_subject_area_triplet_codes,
+    parse_subject_areas,
+)
 from .scoring_common import (
     canonical_first_name,
     extract_publication_field_values,
@@ -77,6 +81,8 @@ class PublicationEvidenceIndex:
     :param author_publication_asjc_codes: Subject codes keyed by active author and publication.
     :param author_aliases: Historical IDs used to interpret position-aligned owners.
     :param author_publication_years: Observed cover-date years keyed by active author ID.
+    :param author_publication_triplet_codes: Alternate-format codes keyed by active
+        author and publication, available only to final selection.
     """
 
     author_articles: dict[str, set[str]]
@@ -94,6 +100,7 @@ class PublicationEvidenceIndex:
     author_publication_asjc_codes: dict[str, dict[str, set[int]]] = field(default_factory=dict)
     author_aliases: dict[str, str] = field(default_factory=dict)
     author_publication_years: dict[str, frozenset[int]] = field(default_factory=dict)
+    author_publication_triplet_codes: dict[str, dict[str, set[int]]] = field(default_factory=dict)
 
     @property
     def author_specific_asjc_eids(self) -> dict[str, set[str]]:
@@ -136,6 +143,7 @@ class ScoringContext:
     :param scoring_weights: Numeric weights for pair evidence.
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
+    :param picker_profile_asjc: Supplemental profile codes used only by regular final selection.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
@@ -148,6 +156,7 @@ class ScoringContext:
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
     max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
+    picker_profile_asjc: dict[str, frozenset[int]] = field(default_factory=dict)
 
     def uses_weighted_asjc(self, left_id: str, right_id: str) -> bool:
         """Check whether both profiles meet the distinct publication minimum.
@@ -341,6 +350,7 @@ def build_publication_evidence_index(
     author_article_subject_labels: dict[str, dict[int, str]] = defaultdict(dict)
     author_article_raw_subject_codes: dict[str, set[int]] = defaultdict(set)
     publication_codes: dict[str, dict[str, set[int]]] = defaultdict(dict)
+    triplet_codes: dict[str, dict[str, set[int]]] = defaultdict(dict)
 
     author_id_column = next(
         (
@@ -446,6 +456,14 @@ def build_publication_evidence_index(
                         source_eid,
                         article_subject_area_codes(subjects),
                     )
+            if SUBJECT_AREA_COLUMN in article_rows:
+                # Keep picker-format normalization separate from the legacy pair inputs.
+                for row_author_ids, subjects in zip(
+                    article_rows[author_id_column], article_rows[SUBJECT_AREA_COLUMN], strict=True
+                ):
+                    if supplemental := parse_subject_area_triplet_codes(subjects):
+                        owners = _publication_owner_ids(row_author_ids, aliases) & target_author_ids
+                        _index_publication_codes(triplet_codes, owners, source_eid, supplemental)
 
         for author_id in target_author_ids:
             if source_eid:
@@ -502,6 +520,7 @@ def build_publication_evidence_index(
         author_publication_asjc_codes=dict(publication_codes),
         author_aliases=aliases,
         author_publication_years=publication_years,
+        author_publication_triplet_codes=dict(triplet_codes),
     )
 
 

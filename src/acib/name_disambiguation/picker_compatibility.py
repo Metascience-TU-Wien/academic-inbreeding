@@ -13,6 +13,7 @@ from acib.name_matching.matching import (
     _structured_variant_match,
 )
 
+from .asjc import level_two_asjc_code
 from .models import AuthorRecord
 from .name_alignment import align_shifted_preferred_surname
 from .normalization import strip_parenthesized_given_name_text
@@ -21,6 +22,25 @@ from .scoring_context import PublicationEvidenceIndex
 ASJC_SPECIFIC_COMPATIBILITY = frozenset(
     {(1105, 2303), (1203, 3310), (2404, 2726), (1909, 2205), (2741, 3614)}
 )
+_HISTORY = 1202
+_SOCIAL_SCIENCES = 3300
+_SOCIOLOGY_AND_POLITICAL_SCIENCE = 3312
+_REPORTED_SPECIFIC_COMPATIBILITY = frozenset(
+    {
+        (1106, 2916),
+        (1110, 2303),
+        (1111, 2404),
+        (_HISTORY, 3317),
+        (1303, 3003),
+        (2216, 3305),
+        (2712, 2916),
+        (2724, 2916),
+        (3204, 3304),
+    }
+)
+REPORTED_COMPATIBILITY_STAFF_CODES = frozenset(
+    code for pair in _REPORTED_SPECIFIC_COMPATIBILITY for code in pair
+) | {_HISTORY, _SOCIOLOGY_AND_POLITICAL_SCIENCE}
 
 
 def specific_compatibility_pairs(staff: set[int], scopus: set[int]) -> list[tuple[int, int]]:
@@ -30,11 +50,49 @@ def specific_compatibility_pairs(staff: set[int], scopus: set[int]) -> list[tupl
     :param scopus: Actual publication and profile ASJC codes.
     :return: Sorted matching pairs without inferred or transitive links.
     """
+    return _matching_explicit_pairs(staff, scopus, ASJC_SPECIFIC_COMPATIBILITY)
+
+
+def _matching_explicit_pairs(
+    staff: set[int], scopus: set[int], links: frozenset[tuple[int, int]]
+) -> list[tuple[int, int]]:
     return sorted(
         (left, right)
-        for a, b in ASJC_SPECIFIC_COMPATIBILITY
+        for a, b in links
         for left, right in ((a, b), (b, a))
         if left in staff and right in scopus
+    )
+
+
+def history_compatibility_pairs(staff: set[int], scopus: set[int]) -> list[tuple[int, int]]:
+    """Match the two explicit History links without inferring other links.
+
+    :param staff: Actual Staff codes.
+    :param scopus: All reported profile and publication codes for one cluster.
+    :return: Applicable links oriented from Staff to Scopus.
+    """
+    pairs = []
+    if _HISTORY in staff:
+        if _SOCIOLOGY_AND_POLITICAL_SCIENCE in scopus:
+            pairs.append((_HISTORY, _SOCIOLOGY_AND_POLITICAL_SCIENCE))
+        branch = {code for code in scopus if level_two_asjc_code(code) == _SOCIAL_SCIENCES}
+        if branch == {_SOCIAL_SCIENCES}:
+            pairs.append((_HISTORY, _SOCIAL_SCIENCES))
+    if _SOCIOLOGY_AND_POLITICAL_SCIENCE in staff and _HISTORY in scopus:
+        pairs.append((_SOCIOLOGY_AND_POLITICAL_SCIENCE, _HISTORY))
+    return pairs
+
+
+def reported_compatibility_pairs(staff: set[int], scopus: set[int]) -> list[tuple[int, int]]:
+    """Match the History rules and the pairs approved for raw Scopus evidence.
+
+    :param staff: Explicit Staff ASJC codes.
+    :param scopus: All reported profile and publication ASJC codes for the cluster.
+    :return: Matching pairs oriented from Staff to Scopus.
+    """
+    return sorted(
+        history_compatibility_pairs(staff, scopus)
+        + _matching_explicit_pairs(staff, scopus, _REPORTED_SPECIFIC_COMPATIBILITY)
     )
 
 

@@ -732,6 +732,7 @@ def test_compute_from_memory_does_not_persist_until_explicit_save(tmp_path: Path
         article_reference_file_path=tmp_path / "reference-file-not-required.csv",
         outputs=outputs,
         enable_reporting=False,
+        require_staff_asjc=False,
     )
 
     result = compute_name_disambiguation(inputs, config)

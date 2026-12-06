@@ -55,8 +55,9 @@ def prepare_scoring_author_frame(
     matcher only carried researcher email on pre-resolved rows, omitted ORCID,
     and inferred missing ASJC codes from organization fields before matching.
     Discard any supplied inferred ASJC evidence and derive it from
-    organization data only. Keep the email semantics. Never use the researcher's ORCID as a
-    candidate ORCID or replace the canonical matcher artifact's metadata.
+    staff metadata using the shared mapper. Keep the email semantics. Never use
+    the researcher's ORCID as a candidate ORCID or replace the canonical matcher
+    artifact's metadata.
 
     :param matching: Validated matcher-output rows, including preserved metadata.
     :param candidate_orcids: Optional candidate ORCIDs keyed by Scopus author ID.
@@ -110,6 +111,7 @@ def compute_name_disambiguation(
         affiliation_addresses=inputs.affiliation_addresses,
         structured_profile_names=inputs.structured_profile_names,
         author_aliases=aliases,
+        picker_profile_asjc=inputs.picker_profile_asjc,
         name_frequency_df=name_frequency,
         same_author_score_threshold=config.same_author_score_threshold,
         possible_author_score_threshold=config.possible_author_score_threshold,
@@ -118,6 +120,7 @@ def compute_name_disambiguation(
         scoring_weights=config.scoring_weights,
         require_initial_only_anchor=config.require_initial_only_anchor,
         max_publication_gap_years=config.max_publication_gap_years,
+        require_staff_asjc=config.require_staff_asjc,
         max_workers=config.max_workers,
     )
     return collect_name_disambiguation_result(batch_results)

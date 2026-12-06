@@ -533,6 +533,34 @@ def test_shortened_primary_surname_penalty_is_symmetric(
     assert [c.weight for c in forward] == ([-3.0] if penalized else [])
 
 
+@pytest.mark.parametrize(
+    ("longer", "right_given", "expected"),
+    [
+        ("VoN Pfüren-Nelvark", "Távian", 0.0),
+        ("von Pfüren-Nelvark", "T.", -3.0),
+        ("von Pfüren-Nelvark", "", -3.0),
+        ("von Pfüren-Nelvark", "Tavian Elric", -3.0),
+        ("von Nelvark Pfüren", "Tavian", -3.0),
+        ("von Pfüren-Nelvark Vasken", "Tavian", -3.0),
+        ("van Pfüren-Nelvark", "Tavian", -3.0),
+    ],
+)
+def test_leading_von_only_waives_penalty_for_matching_full_names(
+    longer: str, right_given: str, expected: float
+) -> None:
+    """Keep ordered surname and full given-name evidence in the narrow exception."""
+    left = author_from_row({"author_id": "11", "surname": "Pfüren-Nelvark", "given_name": "Tavian"})
+    right = author_from_row({"author_id": "22", "surname": longer, "given_name": right_given})
+
+    for a, b in ((left, right), (right, left)):
+        penalty = [
+            c for c in score_pair(a, b).components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL
+        ]
+        assert [c.weight for c in penalty] == [expected]
+        if expected == 0:
+            assert "only a leading 'von' differs" in penalty[0].reason
+
+
 def test_shortened_primary_surname_is_soft_even_with_a_shared_alias() -> None:
     """Keep the penalty with a shared alias, but allow strong identity evidence."""
     left_row = {

@@ -607,10 +607,141 @@ _DISCIPLINES: tuple[tuple[tuple[int, ...], str], ...] = (
     ((2708, 2723), r"translational immunodermatology"),
     ((3500,), r"zahnersatzkunde"),
 )
+# Staff organization audit: match fields within a single normalized unit.
+_AUDITED_DISCIPLINES = (
+    ((1700, 2718), r"medizinische informatik|medical informatics"),
+    ((1700,), r"biomedical informatics"),
+    (
+        (1105,),
+        (
+            r"^(?:(?:institut|fachbereich|department|institute) (?:fur|of) )?(?:okologie|ecology)$"
+            r"|funktionelle und evolutionare okologie|functional and evolutionary ecology"
+            r"|wildtierkunde und okologie|wildlife biology and ecology"
+        ),
+    ),
+    ((1202, 2216), r"architekturgeschichte|architectural history|history of architecture"),
+    ((1213,), r"(?:theatre|theater) film and media studies"),
+    (
+        (3316,),
+        (
+            r"^(?:(?:institut fur|(?:institute|department) (?:of|for)) )?"
+            r"(?:theater film und medienwissenschaft|(?:theatre|theater) film and media studies)$"
+        ),
+    ),
+    (
+        (1400, 1403),
+        (
+            r"europaische wirtschaft (?:und|and) unternehmensfuhrung"
+            r"|european economy and business management"
+        ),
+    ),
+    ((1408,), r"organisation (?:und|and) institutionenokonomik"),
+    ((1400,), r"wirtschaftspadagogik"),
+    ((1400, 3304), r"business education"),
+    (
+        (3313,),
+        r"transportwirtschaft (?:und|and) logistik|transport and logistics management",
+    ),
+    (
+        (2216, 3305),
+        (
+            r"^(?:(?:research unit|institute|department) of |(?:forschungsbereich|institut) fur )?"
+            r"(?:architektur (?:und|and) landschaft|architecture and landscape)$"
+            r"|urban design and landscape architecture|stadtebau (?:und|and) landschaftsarchitektur"
+        ),
+    ),
+    (
+        (2216, 3305, 3322),
+        (
+            r"^(?:(?:research unit|institute|department) of |(?:forschungsbereich|institut) fur )?"
+            r"urban design$"
+        ),
+    ),
+    ((1705,), r"vernetzte (?:und|and) eingebettete systeme|networked and embedded systems"),
+    ((1213,), r"industrial design|industriedesign|kunst (?:und|and) gestaltung"),
+    ((1213,), r"kunstlerische (?:praxis|gestaltung)|experimentelle gestaltung|artistic strategies"),
+    ((1213,), r"kunsttheorie(?:n)?|designtheorie|designforschung|design research"),
+    ((1213,), r"fotografie|textilkunst|textil kunst design|plastik (?:und|and) environment"),
+    ((1213,), r"kunst (?:und|and) wissenstransfer|kuratieren in den szenischen kunsten"),
+    ((1213,), r"center for future design|textil freie angewandte u experiment kunstl gestaltung"),
+    ((1213, 3315), r"informationsdesign|information design|visuelle kommunikation"),
+    ((1213, 3315), r"visual communication|bildmanagement|design (?:und|and) narrative medien"),
+    ((1213, 3304), r"kunst (?:und|and) kommunikative praxis"),
+    ((3315, 3316), r"medienkultur|medientheorien"),
+    ((1213, 1400), r"art and economy"),
+    ((2216,), r"baukultur"),
+    ((1213, 2216), r"raum (?:und|and) designstrategien|raumdesignstrategien"),
+    ((1213, 2207, 2209), r"creative robotics"),
+    ((2202,), r"luftfahrt|aviation"),
+    ((1408, 3313), r"luftverkehrsmanagement|air transport management"),
+    ((1400, 2209), r"industriewirtschaft|(?<!international )industrial management"),
+    ((1400,), r"wirtschaftsingenieurwesen"),
+    ((1403, 2209), r"international industrial management"),
+    ((1408, 2209), r"production management(?! (?:film|tv|streaming))"),
+    ((1408, 2209), r"produktionsmanagement(?! (?:film|tv|streaming))"),
+    ((1408, 2215), r"baumanagement"),
+    ((2205,), r"ingenieurbau"),
+    ((3313,), r"mobilitatsforschung|transport research"),
+    ((2200,), r"mikrotechnik|microengineering"),
+    ((2208,), r"mikroelektronik|microelectronics|electronic engineering|electrical engineering"),
+    ((1700,), r"faculty of informatics"),
+    ((1703, 2609), r"logic and computation|logik und berechnung"),
+    ((1704, 1707), r"visual computing"),
+    ((1706,), r"visual analytics"),
+    ((1706, 2209), r"industrial data (?:lab|analytics)"),
+    ((1508, 2611), r"process simulation|prozesssimulation"),
+    ((1508, 3003), r"pharmaceutical engineering|pharmazeutische verfahrenstechnik"),
+    ((1403,), r"internationales management|international management|international business"),
+    ((1408, 1803), r"supply (?:chain )?management|beschaffungsmanagement"),
+    ((1400,), r"real estate management|immobilienmanagement"),
+    ((2003,), r"versicherungsmanagement|finanzmanagement|bank versicherungs und finanzmanagement"),
+    ((1402, 3308), r"tax management|steuermanagement"),
+    ((1408, 2002), r"markets and strategy"),
+    ((1400,), r"executive mba|master of business administration"),
+    ((1400,), r"^department of management$|betriebswirtschaft"),
+    ((1408, 2719), r"gesundheitsmanagement|health care management|healthcare management"),
+    ((2002, 2719), r"gesundheitsokonomie|health economics"),
+    ((1408, 2002, 2719), r"management und okonomie im gesundheitswesen"),
+    ((1408, 2002, 2719), r"management and economics in health ?care"),
+    ((1409,), r"tourismusmanagement|tourism management"),
+    ((1409, 2719), r"gesundheits (?:und|and) tourismusmanagement"),
+    ((3308,), r"kanonisches recht|canon law|kirchenrecht"),
+    ((1400, 2003, 3308), r"familienunternehmen und vermogensplanung"),
+    ((1400, 2000, 3308), r"rechts und wirtschaftswissenschaft(?:en|liche fakultat)"),
+    ((2000, 3308), r"law and economics"),
+    ((2916,), r"ernahrungswissenschaften|nutrition sciences?|ernahrung und diatetik"),
+    (
+        (1106,),
+        r"lebensmittelwissenschaft(?:en)?|lebensmitteltechnologie|food science|food technology",
+    ),
+    ((1106,), r"lebensmittelmanagement"),
+    ((1106, 1508), r"lebensmittel produkt und prozessentwicklung"),
+    ((2308,), r"umweltmanagement|environmental management"),
+    ((1408, 2308), r"european green transformation"),
+    ((3300,), r"soziale arbeit|social work|kf soziales akad personal"),
+    ((3300, 3600), r"soziales (?:und|and) gesundheit"),
+    ((2900,), r"kf pflege akad personal"),
+    ((3300, 3312, 3317), r"migration (?:und|and) globali(?:sierung|[sz]ation)"),
+    ((3312, 3317), r"migrationsforschung"),
+    ((3300,), r"soziale innovation|social innovation"),
+    ((3300, 3315), r"digisocialisation"),
+    ((1400, 3309, 3315), r"wissens und kommunikationsmanagement"),
+    ((1400, 3309, 3315), r"knowledge and communication management"),
+    ((3304,), r"hochschulforschung|higher education research|hochschulentwicklung und innovation"),
+    ((1407, 3304), r"professionelle kompetenz und organisationsentwicklung"),
+    ((3202, 3300), r"supervision coaching und mediation"),
+    ((3311,), r"sicherheitsforschung|safety research"),
+    ((1207,), r"wissenschaftsgeschichte|history (?:and philosophy )?of science"),
+    ((1105,), r"angewandte ethologie|applied ethology"),
+    ((1105, 3205), r"kognitive ethologie|cognitive ethology|kognition und angewandte ethologie"),
+)
 _PATTERNS = tuple((codes, re.compile(rf"\b(?:{pattern})\b")) for codes, pattern in _DISCIPLINES)
+_AUDITED_PATTERNS = tuple(
+    (codes, re.compile(rf"\b(?:{pattern})\b")) for codes, pattern in _AUDITED_DISCIPLINES
+)
 _ADMINISTRATIVE_UNITS = re.compile(
     r"^(?:ag studienkommission|auswahlkommission|ethikkommission|prufungskommission|"
-    r"field of expertise|faculty office|dean s office|services of|"
+    r"fields? of expertise|faculty office|dean s office|services of|"
     r"buro|dekanat|rektorat|sekretariat|senat|"
     r"schiedskommission|studiendekan(?:in)?|studienkommission|universitatsrat|"
     r"veranstaltungsmanagement|vizerektor(?:in)?|service unit of computational sustainability|"
@@ -619,6 +750,81 @@ _ADMINISTRATIVE_UNITS = re.compile(
     r"|\b(?:sekretariat|secretariat|wahlkommission|studienmanagement|"
     r"administration office|lizenzverwaltung)\b"
 )
+_UNCODED_ADMINISTRATIVE_LABELS = frozenset(
+    {
+        "alumni career center",
+        "campus wels",
+        "core facilities",
+        "ethikkommision",
+        "executive education center",
+        "f and t beirat",
+        "forschungsassistenz",
+        "geschaftsfuhrung",
+        "geschaftsleitung",
+        "hochschule burgenland weiterbildung",
+        "kollegium",
+        "life long learning",
+        "max perutz labs support gmbh",
+        "programmmanagement fur den universitatslehrgang digital leadership",
+        "programmmanagement fur den universitatslehrgang digital transformation",
+        "programmmanagement fur den universitatslehrgang green and digital transition",
+        "programmmanagement fur den universitatslehrgang leadership in digital transformation",
+        "r and d headquarters",
+        "referat ethikkommission",
+        "service der universitatsleitung",
+        "service unit of co2 refinery",
+        "service unit of enrol dp",
+        "service unit of greenchem techhub",
+        "service unit of legal",
+        "service unit of rector s office",
+        "studium generale das nachberufliche studium an der universitat wien",
+        "universitatslehrgange",
+        "vizerektorat fur finanzen und infrastruktur",
+        "vizerektorat fur lehre und studierende",
+    }
+)
+_AUDITED_NON_ACADEMIC_LABELS = frozenset(
+    {
+        "archive und bibliothek",
+        "archiv und dokumentation",
+        "center for international education and mobility",
+        "coding lab",
+        "core facility labortierzucht und haltung",
+        "data arts forum",
+        "international office",
+        "international relations",
+        "johannes kepler universitat linz",
+        "karl franzens universitat graz",
+        "kompetenzzentrum fur klinische studien",
+        "kompetenzzentrum fur klinische studien kks",
+        "lehrinfrastruktur und studienangebote",
+        "linz institute for transformative change",
+        "linz institute for transformative change lift c",
+        "medical university of vienna international gmbh",
+        "medizinische verwaltungsgesellschaften",
+        "nawi graz koordinationsburo",
+        "recht und compliance",
+        "recht und personalrecht",
+        "ressourcen management",
+        "sprachen schlusselkompetenzen und interne weiterbildung",
+        "studium generale",
+        "technische universitat graz",
+        "tirol kliniken gmbh",
+        "uni for life weiterbildungs gmbh",
+        "unternehmensleitung",
+        "universitats sportinstitut",
+        "universitat mozarteum salzburg",
+        "universitatssport",
+        "universitatsbibliothek forschungs und publikationsservices",
+        "vetcore",
+        "videostudio",
+        "vinzenz gruppe wien",
+        "werkstatte siebdruck",
+    }
+)
+_AUDITED_ADMINISTRATIVE_PREFIX = re.compile(r"^(?:programmmanagement|rektoratsburo)\b")
+_AUDITED_SERVICE_PREFIX = re.compile(r"^(?:service unit|service abteilung)\b")
+_AUDITED_ADMINISTRATIVE_UNITS = frozenset({("meduni wien", "finanzmanagement")})
 _SPORT_DISCIPLINE = re.compile(
     r"\b(?:sportwissenschaft(?:en)?|sport und bewegungswissenschaft(?:en)?|"
     r"bewegungswissenschaften sport und gesundheit|sport and exercise science(?:s)?)\b"
@@ -626,8 +832,336 @@ _SPORT_DISCIPLINE = re.compile(
 _MATH_CONTEXT = re.compile(r"\b(?:mathematik|mathematics)\b")
 _MATH_ANALYSIS_UNIT = re.compile(r"^(?:research unit of analysis|institut fur analysis)$")
 
-# Verified by the named institutions' unit profiles, not transferable to namesakes.
+# Institution-specific evidence and reviewed exact units, not transferable to namesakes.
+_AUDITED_INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
+    # Fields documented by the named research units rather than by their labels alone.
+    (
+        "meduni graz",
+        "otto loewi forschungszentrum fur gefassbiologie immunologie und entzundung",
+    ): (1314,),
+    ("meduni wien", "institut fur pathophysiologie und allergieforschung"): (1306,),
+    ("tu wien", "institute of chemical technologies and analytics"): (1600, 2500),
+    ("uni innsbruck", "institut fur psychosoziale intervention und kommunikationsforschung"): (
+        3202,
+        3304,
+    ),
+    (
+        "university of vienna",
+        "forschungsgruppe education didactics and entertainment computing",
+    ): (1700, 1706),
+    # Additional fields supported by these units, not by the label alone.
+    ("fh imc krems", "institute sustainability and circular economy"): (1408,),
+    ("fh imc krems", "institute therapeutic and midwifery sciences"): (3609,),
+    ("fh oberosterreich", "center of excellence energy"): (2105,),
+    ("tu graz", "institute of human centred computing"): (3312,),
+    ("tu wien", "atomic and subatomic physics"): (3108,),
+    ("uni klagenfurt", "institut fur vernetzte und eingebettete systeme"): (2208,),
+    ("university of vienna", "department fur pharmazeutische wissenschaften"): (3004, 3005),
+    # Independently supported fields from the 23-case organization-gap review.
+    ("akb wien", "institut fur kunst und architektur"): (1213,),
+    ("boku wien", "produktionswirtschaft und logistik"): (3313,),
+    ("boku wien", "sicherheits und risikowissenschaften"): (2104, 2105),
+    ("fh oberosterreich", "research center wels"): (2500,),
+    ("fh sankt poelten", "department medien und digitale technologien"): (1213, 1700),
+    ("karl franzens uni graz", "institut fur geographie und raumforschung"): (1902, 1903),
+    ("kunstuni linz", "industrial design"): (1704,),
+    (
+        "meduni innsbruck",
+        "universitatsklinik fur mund kiefer und gesichtschirurgie",
+    ): (2730, 2746),
+    ("tu graz", "institute of biomedical imaging"): (2741,),
+    ("tu wien", "institute of fluid mechanics and heat transfer"): (2206, 2210),
+    ("tu wien", "institute of management science"): (3307,),
+    ("tu wien", "institute of transportation"): (2205,),
+    ("tu wien", "research unit of computational sustainability"): (1702, 1705, 1708),
+    ("uni ak wien", "sonderformen der architektur"): (3322,),
+    ("uni klagenfurt", "institut fur anglistik und amerikanistik"): (3304, 3316),
+    ("uni salzburg", "fb umwelt und biodiversitat"): (1105, 1907, 2303),
+    ("uni salzburg", "fb volkerrecht europarecht und grundlagen des rechts"): (1211,),
+    # Verified leaf classifications that supersede inherited subject codes.
+    ("donau uni krems", "research lab nachhaltiges baukulturelles erbe"): (1206, 2216),
+    ("fh imc krems", "institute global impact and transformation"): (1405,),
+    ("fh imc krems", "institute health management"): (2719,),
+    ("tu wien", "research unit of financial enterprise management"): (1402, 2003),
+    ("tu wien", "research unit of three dimensional design and model making"): (1213, 2216),
+    ("uni innsbruck", "institut fur banken und finanzen"): (2003,),
+    ("uni innsbruck", "institut fur gestaltung"): (2216,),
+    ("uni klagenfurt", "institut fur gesellschaft wissen und politik"): (3312,),
+    ("uni klagenfurt", "institut fur management"): (1400,),
+    (
+        "vienna university of economics and business",
+        "institute for transport and logistics management",
+    ): (1408, 1803),
+    # Additional fields documented by these exact institutes.
+    ("tu wien", "institute of chemical environmental and bioscience engineering"): (1305,),
+    ("uni innsbruck", "institut fur sportwissenschaft"): (2732,),
+    # Exact academic units reviewed in the professor no-overlap audit.
+    ("akb wien", "institut fur das kunstlerische lehramt"): (1213,),
+    ("akb wien", "institut fur kunst und kulturwissenschaften"): (1213,),
+    ("boku wien", "landschaftsarchitektur"): (1108,),
+    ("boku wien", "wald umwelt und ressourcenpolitik"): (2308, 3320),
+    ("donau uni krems", "zentrum fur geistiges eigentum medien und innovationsrecht"): (3308,),
+    (
+        "fh bfi vienna",
+        "studiengange logistik und transportmanagement logistik und strategisches management",
+    ): (1803, 3313),
+    ("fh campus wien", "verwaltung wirtschaft sicherheit politik"): (2213, 3320, 3321),
+    ("fh imc krems", "institute marketing and wine business"): (1108,),
+    ("fh oberosterreich", "global business management"): (1403,),
+    ("fh oberosterreich", "produktion und operations management"): (1803,),
+    ("fh sankt poelten", "department digital business und innovation"): (1406, 3315),
+    ("fh technikum wien", "wirtschaft recht and wissenschaftliches arbeiten"): (3308,),
+    ("fh technikum wien", "cell technologies and biomaterials"): (1307,),
+    ("johannes kepler uni linz", "department of data analysis and econometrics"): (1804, 2613),
+    ("karl franzens uni graz", "institut fur romanistik"): (3304,),
+    ("karl franzens uni graz", "institut fur erdwissenschaften"): (1906, 1907, 1911),
+    ("karl franzens uni graz", "institut fur ethik und gesellschaftslehre"): (1212,),
+    ("tu graz", "arbeitsgruppe navigation"): (1711, 3105),
+    ("tu wien", "institute of energy systems and thermodynamics"): (1507,),
+    ("uni innsbruck", "institut fur offentliches recht staats und verwaltungslehre"): (3321,),
+    ("uni klagenfurt", "institut fur informatikdidaktik"): (1700,),
+    ("university of vienna", "institut fur religionspadagogik"): (1212,),
+    (
+        "vienna university of economics and business",
+        "institute for strategy technology and organization",
+    ): (1405, 1408),
+    # Names whose scientific context is established by the institution.
+    ("uni ak wien", "mode"): (1213,),
+    ("uni ak wien", "energiedesign"): (2105, 2216),
+    ("uni ak wien", "applied foreign affairs"): (2216,),
+    ("uni ak wien", "cross disciplinary strategies"): (1200, 1213, 3300),
+    ("karl franzens uni graz", "zentrum fur soziale kompetenz"): (3207, 3304),
+    ("uni salzburg", "interuniversitare einrichtung wissenschaft und kunst"): (1200, 1213),
+    ("mozarteum salzburg", "interuniversitare einrichtung wissenschaft und kunst"): (1200, 1213),
+    ("uni salzburg", "kooperationsschwerpunkt wissenschaft and kunst"): (1200, 1213),
+    ("uni salzburg", "ulg gastrosophische wissenschaften ernahrung kultur gesellschaft"): (
+        1202,
+        3316,
+    ),
+    ("mozarteum salzburg", "kooperationsschwerpunkt wissenschaft and kunst"): (1200, 1213),
+    ("donau uni krems", "department fur sicherheitsforschung"): (1700, 3311),
+    ("fh technikum wien", "social skills and communication"): (3315,),
+    ("meduni wien", "krankenhaus der barmherzigen bruder wien"): (2700,),
+    ("meduni wien", "mein hanusch krankenhaus"): (2700,),
+    ("meduni wien", "st josef krankenhaus gmbh"): (2700,),
+}
 _INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
+    # Approved exact institution/unit keys from the missing-ASJC audit.
+    ("akb wien", "institut fur naturwissenschaften und technologie in der kunst"): (1206, 2500),
+    ("boku wien", "geomatik"): (1903,),
+    ("boku wien", "ingenieurbiologie und landschaftsbau"): (2216, 2305),
+    ("donau uni krems", "biomedizinische forschung"): (1300, 2700),
+    (
+        "fh burgenland",
+        "josef ressel zentrum fur vernetzte systembewertung einer nachhaltigen energieversorgung",
+    ): (2102, 2105),
+    ("fh gesundheit tirol", "qualitats und prozessmanagement mba im gesundheitswesen"): (
+        1408,
+        2719,
+    ),
+    ("fh imc krems", "institute digitalisation and informatics"): (1700,),
+    ("fh imc krems", "institute krems bioanalytics"): (1303, 1602),
+    ("fh karnten", "gesundheit and soziales"): (2700, 2900, 3300, 3600),
+    ("fh salzburg", "department design and green engineering"): (1107, 2215, 2216, 2500),
+    ("fh sankt poelten", "department gesundheit"): (2700, 2900, 3600),
+    ("fh technikum wien", "digital enterprise and user experience"): (1404, 1709),
+    ("fh wiener neustadt", "studienbereich training und sport"): (2732, 3612),
+    ("johannes kepler uni linz", "department intelligent transport systems"): (2200, 3313),
+    ("johannes kepler uni linz", "institute of innovation management"): (1405, 1408),
+    ("johannes kepler uni linz", "institute of leadership and change management"): (1407, 1408),
+    ("johannes kepler uni linz", "institute of management control and consulting"): (1402, 1408),
+    ("johannes kepler uni linz", "institute of measurement technology"): (2208, 3105),
+    ("johannes kepler uni linz", "institute of mechatronic design and production"): (2209, 2210),
+    ("johannes kepler uni linz", "institute of organization science"): (1407, 1408),
+    ("johannes kepler uni linz", "institute of public and nonprofit management"): (1408, 3321),
+    ("johannes kepler uni linz", "institute of structural lightweight design"): (2210, 2211, 2500),
+    ("johannes kepler uni linz", "institute of technical mechanics"): (2200, 2211),
+    ("johannes kepler uni linz", "lit robopsychology lab"): (1709, 3202),
+    ("karl franzens uni graz", "graz school of interdisciplinary transnational studies"): (
+        1200,
+        3300,
+    ),
+    (
+        "karl franzens uni graz",
+        "idea lab das interdisziplinare digitale labor der universitat graz",
+    ): (1702, 2613),
+    ("karl franzens uni graz", "institut fur volkerrecht und internationale beziehungen"): (
+        3308,
+        3320,
+    ),
+    ("karl franzens uni graz", "institut fur zivilverfahrensrecht und insolvenzrecht"): (3308,),
+    ("kunstuni graz", "zentrum fur kunstlerische forschung"): (1213,),
+    ("mci hochschule", "center for social and health innovation"): (2719, 3306, 3312),
+    ("mci hochschule", "management and recht"): (1400, 3308),
+    ("mci hochschule", "management communication and it"): (1400, 1700, 3315),
+    ("mci hochschule", "nonprofit sozial and gesundheitsmanagement"): (1408, 2719, 3306),
+    ("meduni innsbruck", "institut fur pathophysiologie"): (1314, 2737),
+    ("meduni wien", "institut fur medizinisches informationsmanagement"): (1710, 2718),
+    ("meduni wien", "institut fur outcomes research"): (2718, 2739),
+    ("meduni wien", "landesklinikum weinviertel korneuburg"): (2700,),
+    ("montanuni leoben", "lehrstuhl fur bergbaukunde bergtechnik und bergwirtschaft"): (1905, 2200),
+    ("montanuni leoben", "lehrstuhl fur reservoir engineering"): (1900, 2100, 2200),
+    ("montanuni leoben", "lehrstuhl fur subsurface engineering"): (1909, 2205),
+    ("montanuni leoben", "lehrstuhl fur wirtschafts und betriebswissenschaften"): (1400, 2000),
+    ("tu graz", "institut fur hochspannungstechnik und systemmanagement"): (2102, 2208),
+    ("tu graz", "institut fur innovation und industrie management"): (1405, 1408, 2209),
+    ("tu graz", "institute of information security"): (1700, 1703, 1708, 1712),
+    ("tu wien", "research group for computational fluid dynamics cfd"): (1507, 2206),
+    ("tu wien", "research unit of privacy enhancing technologies"): (1700, 1703),
+    ("tu wien", "research unit of security and privacy"): (1700, 1703),
+    ("uni ak wien", "art and science"): (1213,),
+    ("uni ak wien", "art x science school for transformation"): (1200, 1213),
+    ("uni ak wien", "design investigations"): (1213,),
+    ("uni ak wien", "experimental game cultures"): (1213, 3316),
+    ("uni ak wien", "holztechnologie"): (1107, 2500),
+    ("uni innsbruck", "institut fur angewandte rechts und kriminalsoziologie"): (3308, 3312),
+    ("uni innsbruck", "institut fur finanzwissenschaft"): (2002,),
+    ("uni innsbruck", "institut fur italienisches recht"): (3308,),
+    ("uni innsbruck", "institut fur romisches recht und rechtsgeschichte"): (1202, 3308),
+    ("uni innsbruck", "institut fur theorie und zukunft des rechts"): (3308,),
+    ("uni innsbruck", "institut fur zivilgerichtliches verfahren"): (3308,),
+    ("uni klagenfurt", "institut fur sportwissenschaft"): (2732, 3612),
+    ("university of vienna", "department fur umweltgeowissenschaften"): (1900, 2300),
+    ("university of vienna", "forschungsgruppe cooperative systems"): (1705, 1709),
+    ("university of vienna", "forschungsgruppe security and privacy"): (1700,),
+    ("university of vienna", "forschungsverbund data science"): (1700, 2600),
+    ("university of vienna", "gravitationsphysik"): (3100,),
+    ("university of vienna", "institut fur arbeits und sozialrecht"): (3308,),
+    ("university of vienna", "institut fur innovation und digitalisierung im recht"): (3308,),
+    ("university of vienna", "institut fur kirchenrecht und religionsrecht"): (3308,),
+    ("university of vienna", "institut fur rechts und verfassungsgeschichte"): (1202, 3308),
+    ("university of vienna", "institut fur rechtsphilosophie"): (1211, 3308),
+    ("university of vienna", "institut fur romisches recht und antike rechtsgeschichte"): (
+        1202,
+        3308,
+    ),
+    ("university of vienna", "institut fur zivilverfahrensrecht"): (3308,),
+    ("university of vienna", "isotopenphysik"): (3106,),
+    ("vet meduni wien", "fischgesundheit"): (1104, 3400),
+    (
+        "vet meduni wien",
+        "klinisches zentrum fur populationsmedizin bei fisch schwein und geflugel",
+    ): (3400, 3403),
+    ("vet meduni wien", "konrad lorenz institut fur vergleichende verhaltensforschung"): (
+        1103,
+        1105,
+    ),
+    ("vet meduni wien", "offentliches veterinarwesen"): (2739, 3400),
+    ("vet meduni wien", "veterinar metabolomik"): (1303, 1602, 1607, 3400),
+    ("vet meduni wien", "zentrum fur biologische wissenschaften"): (1100, 1300),
+    ("vienna university of economics and business", "department of socioeconomics"): (2000, 3300),
+    ("vienna university of economics and business", "department of strategy and innovation"): (
+        1405,
+        1408,
+    ),
+    ("vienna university of economics and business", "institute for cognition and behavior"): (
+        2002,
+        3205,
+    ),
+    (
+        "vienna university of economics and business",
+        "institute for gender and diversity in organizations",
+    ): (1407, 3318),
+    (
+        "vienna university of economics and business",
+        "institute for higher education management",
+    ): (1408, 3304),
+    (
+        "vienna university of economics and business",
+        "institute for leadership and strategic change",
+    ): (
+        1407,
+        1408,
+    ),
+    (
+        "vienna university of economics and business",
+        "institute for nonprofit management and governance",
+    ): (1408, 3321),
+    ("vienna university of economics and business", "institute for organization studies"): (
+        1407,
+        1408,
+    ),
+    (
+        "vienna university of economics and business",
+        "institute for spatial and social ecological transformations essletzbichler",
+    ): (2002, 3305),
+    (
+        "vienna university of economics and business",
+        "institute for spatial and social ecological transformations novy",
+    ): (2002, 2308, 3305),
+    (
+        "vienna university of economics and business",
+        "interdisciplinary institute for management and organizational behavior",
+    ): (1407, 1408),
+    (
+        "vienna university of economics and business",
+        "research institute for international taxation",
+    ): (2002, 2003, 3308),
+    ("karl franzens uni graz", "institut fur finanzrecht"): (3308,),
+    ("university of vienna", "institut fur finanzrecht"): (3308,),
+    ("vet meduni wien", "bildgebende diagnostik"): (2741, 3404),
+    ("vienna university of economics and business", "management"): (1400,),
+    # Assign mixed-audit recommendations only to the responsible academic unit.
+    ("tu graz", "institut fur elektrizitatswirtschaft und energieinnovation"): (
+        2002,
+        2102,
+        2105,
+        2208,
+    ),
+    ("tu graz", "institut fur mechanik"): (2206, 2210, 2611),
+    ("vienna university of economics and business", "institute for corporate governance"): (1408,),
+    (
+        "vienna university of economics and business",
+        "research institute for migration and forced displacement management",
+    ): (3300,),
+    ("fh sankt poelten", "ilse arlt institut fur soziale inklusionsforschung"): (3300, 3306, 3312),
+    ("fh sankt poelten", "department soziales"): (3300,),
+    ("fh sankt poelten", "center for digital health and social innovation"): (1706, 2718, 3306),
+    ("fh sankt poelten", "center for sustainable mobility"): (1803, 3313),
+    ("tu wien", "research group for bioprocess technology"): (1305, 1502),
+    ("tu wien", "research group for integrated bioprocess development"): (1305, 1502),
+    ("tu graz", "institut fur ingenieurgeodasie und messsysteme"): (1903, 3105),
+    ("boku wien", "agrarwissenschaften"): (1100,),
+    ("boku wien", "tierwohl haltung"): (1103,),
+    ("boku wien", "europaische umweltpolitik"): (2308, 3320),
+    ("university of vienna", "forschungsgruppe neuroinformatics"): (1700, 2800),
+    ("karl franzens uni graz", "rechtswissenschaftliche fakultat"): (3308,),
+    ("meduni wien", "klinik landstrasse"): (2700,),
+    ("university of vienna", "projekt familienforschung in osterreich"): (3312,),
+    ("boku wien", "molekulare modellierung und simulation"): (1304, 1606, 2611),
+    ("mci hochschule", "soziale arbeit"): (3300,),
+    ("campus02", "department innovationsmanagement"): (1405, 1408),
+    ("campus02", "zentrum fur hochschuldidaktik"): (3304,),
+    ("fh technikum wien", "life science engineering"): (1305, 1502, 2204, 2305, 2502, 2718, 3005),
+    ("meduni wien", "research unit fur curriculumentwicklung"): (3304,),
+    ("meduni wien", "teaching center"): (3304,),
+    ("university of vienna", "fakultatszentrum fur nanostrukturforschung"): (3104,),
+    ("vet meduni wien", "vetfarm"): (1103, 3403),
+    # Individually sourced recommendations from the manual-review queue.
+    ("uni salzburg", "fb sport und bewegungswissenschaft"): (
+        1314,
+        2732,
+        2739,
+        3202,
+        3304,
+        3312,
+        3612,
+    ),
+    ("uni innsbruck", "institut fur amerikastudien"): (1208, 3316),
+    ("meduni wien", "abteilung fur pathobiologie des nervensystems"): (2734, 2804),
+    ("fh campus wien", "bauen und gestalten"): (2205, 2215, 2216),
+    ("montanuni leoben", "lehrstuhl fur gesteinshuttenkunde"): (2503, 2505),
+    ("fh kufstein", "e learning center"): (3304,),
+    ("donau uni krems", "zentrum zur erforschung psychischer gesundheit"): (2738, 3203),
+    ("johannes kepler uni linz", "sustainable transformation management lab"): (1408,),
+    ("uni klagenfurt", "humanwissenschaft des digitalen"): (3314, 3316),
+    (
+        "fh bfi vienna",
+        "projektmanagement und organisation projektmanagement and data analytics",
+    ): (1408, 1802),
+    ("fh bfi vienna", "quantitative asset and risk management"): (2002, 2003, 2613),
+    ("uni ak wien", "social design"): (1213, 3322),
+    ("boku wien", "versuchswirtschaft gross enzersdorf"): (1102, 1111),
     ("karl franzens uni graz", "institut fur bewegungswissenschaften sport und gesundheit"): (
         1300,
         1314,
@@ -654,6 +1188,16 @@ _INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
         3312,
     ),
     ("university of vienna", "department fur ernahrungswissenschaften"): (2916,),
+    # Verified nutrition research units; do not broaden the parent department.
+    ("university of vienna", "ernahrung und lebensmittelqualitat"): (1106, 2916),
+    ("university of vienna", "ernahrung and lebensmittelqualitat"): (1106, 2916),
+    ("university of vienna", "molekulare ernahrungswissenschaft"): (1303, 2916),
+    ("university of vienna", "neurowissenschaft der ernahrung und entscheidung"): (2805, 2916),
+    ("university of vienna", "neurowissenschaft entscheidung and ernahrung"): (2805, 2916),
+    ("university of vienna", "neurowissenschaft entscheidung und ernahrung"): (2805, 2916),
+    ("university of vienna", "public health nutrition"): (2739, 2916),
+    ("university of vienna", "fachdidaktik haushaltsokonomie und ernahrung"): (2916, 3304),
+    ("university of vienna", "fachdidaktik haushaltsokonomie and ernahrung"): (2916, 3304),
     ("university of vienna", "max perutz labs 750"): (1307, 1312),
     ("university of vienna", "max perutz labs 746"): (1307, 1312),
     ("university of vienna", "max perutz labs 743"): (1312, 1315),
@@ -722,7 +1266,7 @@ _INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
     ("meduni wien", "klinisches institut fur labormedizin"): (1308,),
     ("johannes kepler uni linz", "institute of computational perception"): (1702, 1711),
     ("karl franzens uni graz", "institut fur biologie"): (1103, 1110),
-    ("uni salzburg", "fb biowissenschaften und medizinische biologie"): (1302, 1306, 2403),
+    ("uni salzburg", "fb biowissenschaften und medizinische biologie"): (1302, 1306, 1312, 2403),
     ("fh oberosterreich", "center of excellence automotive mobility"): (2203,),
     ("fh oberosterreich", "digital media lab"): (1709,),
     ("fh oberosterreich", "playful interactive environments"): (1709,),
@@ -836,13 +1380,27 @@ _INSTITUTION_ALIASES = {
 }
 
 
-def is_administrative_unit(label: str) -> bool:
+def is_administrative_unit(label: str, *, university: str = "", include_audit: bool = True) -> bool:
     """Identify administrative labels that should not inherit a research subject.
 
     :param label: A normalized unit label.
+    :param university: The normalized institution identity.
+    :param include_audit: Apply the additional audit exclusions.
     :return: Whether the label refers to an administrative unit.
     """
-    return bool(_ADMINISTRATIVE_UNITS.search(label))
+    return (
+        label in _UNCODED_ADMINISTRATIVE_LABELS
+        or bool(_ADMINISTRATIVE_UNITS.search(label))
+        or (
+            include_audit
+            and (
+                label in _AUDITED_NON_ACADEMIC_LABELS
+                or bool(_AUDITED_ADMINISTRATIVE_PREFIX.search(label))
+                or (_INSTITUTION_ALIASES.get(university, university), label)
+                in _AUDITED_ADMINISTRATIVE_UNITS
+            )
+        )
+    )
 
 
 def lacks_general_asjc_equivalent(label: str) -> bool:
@@ -861,6 +1419,7 @@ def match_organization_asjc(
     *,
     ancestors: tuple[str, ...] = (),
     allow_institution_rule: bool = True,
+    include_audit: bool = True,
 ) -> frozenset[int]:
     """Match reviewed institutional evidence and independent discipline terms in one label.
 
@@ -868,12 +1427,21 @@ def match_organization_asjc(
     :param university: The normalized institution identity.
     :param ancestors: Hierarchy context for otherwise ambiguous discipline terms.
     :param allow_institution_rule: Whether the label is the observed unit, not an ancestor.
+    :param include_audit: Apply the additional audit rules to the observed unit.
     :return: Exact discipline matches, including independently supported general codes.
     """
     university = _INSTITUTION_ALIASES.get(university, university)
     codes = {code for codes, pattern in _PATTERNS if pattern.search(label) for code in codes}
     if allow_institution_rule:
         codes.update(_INSTITUTION_UNITS.get((university, label), ()))
+        if include_audit and not _AUDITED_SERVICE_PREFIX.search(label):
+            codes.update(
+                code
+                for match_codes, pattern in _AUDITED_PATTERNS
+                if pattern.search(label)
+                for code in match_codes
+            )
+            codes.update(_AUDITED_INSTITUTION_UNITS.get((university, label), ()))
     if _MATH_ANALYSIS_UNIT.fullmatch(label) and any(map(_MATH_CONTEXT.search, ancestors)):
         codes.add(2603)
     return frozenset(codes)

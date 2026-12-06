@@ -12,7 +12,7 @@ import structlog
 
 from acib.common.subjects import (
     ASJC_PARENT_LABELS,
-    map_organization_to_asjc_codes,
+    map_staff_to_asjc_codes,
     parent_code,
 )
 from acib.constants import (
@@ -40,6 +40,7 @@ from acib.name_matching.constants import (
     MATCH_PRIORITY,
     MATCHING_OUTPUT_COLUMNS,
     NAME,
+    ORGANIZATION_NAME,
     PARENT_AFFILIATION_COLUMNS,
     PERSON_FULLNAME,
     RESEARCHER_GIVEN_NAME,
@@ -113,9 +114,10 @@ _SOURCE_OUTPUT_COLUMN_ORDER = (
 
 INFERRED_ASJC_CODES_COLUMN = "inferred_asjc_codes"
 INFERRED_ASJC_LABELS_COLUMN = "inferred_asjc_labels"
-ORGANIZATION_ASJC_SOURCE_COLUMNS = ("organization", "institute_name", "faculty", "faculty_name")
+ORGANIZATION_ASJC_SOURCE_COLUMNS = (ORGANIZATION_NAME, "institute_name", "faculty", "faculty_name")
 _INFERRED_ASJC_PREFIX = "inferred_asjc_"
 _INFERRED_ASJC_FLAG = "has_inferred_asjc"
+_PERSON_ROLE_COLUMN = "person_role"
 
 
 def normalize_existing_scopus_author_id(value: object) -> object:
@@ -252,7 +254,7 @@ def _without_inferred_asjc(researchers: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_inferred_asjc_columns(researchers: pd.DataFrame) -> pd.DataFrame:
-    """Replace inferred ASJC input with codes and labels computed from organizations.
+    """Recompute Staff ASJC from organization and eligible explicit role evidence.
 
     :param researchers: Researcher metadata rows.
     :return: A copy with newly inferred evidence, or empty evidence without source labels.
@@ -261,12 +263,13 @@ def add_inferred_asjc_columns(researchers: pd.DataFrame) -> pd.DataFrame:
     result[INFERRED_ASJC_CODES_COLUMN] = ""
     result[INFERRED_ASJC_LABELS_COLUMN] = ""
     source_columns = [column for column in ORGANIZATION_ASJC_SOURCE_COLUMNS if column in result]
-    if not source_columns:
+    if not source_columns and _PERSON_ROLE_COLUMN not in result:
         return result
     for index, row in result.iterrows():
         university = row.get(UNIVERSITY_NAME)
-        codes = map_organization_to_asjc_codes(
+        codes = map_staff_to_asjc_codes(
             [row[column] for column in source_columns],
+            person_role=row.get(_PERSON_ROLE_COLUMN),
             university_name=university if isinstance(university, str) else None,
         )
         if not codes:

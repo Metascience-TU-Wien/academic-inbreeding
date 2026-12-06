@@ -138,6 +138,14 @@ configuration error, not a trigger for producer execution. Without a
 profile, existing inline thresholds, default weights, and the default
 initial-only safeguard continue to work.
 
+Final selection has its own stage setting in `[name_disambiguation.picker]`.
+The Boolean `require_staff_asjc` defaults to `true`, also when the table is
+absent. Without staff subject codes or parent codes, the picker then requires
+manual review, even for one candidate with a current target affiliation.
+Set it to `false` explicitly to replay the prior policy, which still requires
+a current target affiliation when staff ASJC is absent. This setting does
+not belong in the pair-scoring profile and changes no paths or dependencies.
+
 External inputs and generated artifacts have different location rules. Dataset
 paths are user-configured under `[data]`; they may be relative or absolute and
 may point to any accessible directory, including the legacy repository. The

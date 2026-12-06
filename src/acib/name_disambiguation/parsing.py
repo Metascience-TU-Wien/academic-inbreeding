@@ -250,6 +250,24 @@ def parse_subject_areas(value: Any) -> list[SubjectArea]:
     ]
 
 
+def parse_subject_area_triplet_codes(value: object) -> set[int]:
+    """Read codes from Scopus ``[label, abbreviation, code]`` entries.
+
+    :param value: Serialized or structured Scopus subject areas.
+    :return: Additional codes for final selection, not for legacy pair scoring.
+    """
+    payload = parse_embedded_json(value)
+    if not isinstance(payload, (list, tuple)):
+        return set()
+    return {
+        code
+        for item in payload
+        if isinstance(item, (list, tuple))
+        and len(item) == 3
+        and (code := parse_subject_area_code(item[2])) is not None
+    }
+
+
 def parse_subject_area_code(value: Any) -> int | None:
     """Parse a finite integral subject-area code, excluding zero.
 

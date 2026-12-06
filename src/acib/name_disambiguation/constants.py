@@ -181,6 +181,7 @@ TRANSPOSED_NAME_FIELDS_LABEL = "transposed_name_fields"
 EXACT_TRANSPOSED_NAME_MATCH_LABEL = "exact_transposed_name_match"
 SHORTENED_PRIMARY_SURNAME_LABEL = "shortened_primary_surname"
 TEMPORAL_HARD_SPAN_YEARS = 70
+DEFAULT_REQUIRE_STAFF_ASJC = True
 TEMPORAL_HARD_GAP_YEARS = 25
 TEMPORAL_SPAN_CONFLICT_LABEL = "publication_range_span_conflict"
 TEMPORAL_GAP_CONFLICT_LABEL = "publication_range_gap_conflict"

@@ -24,6 +24,10 @@ max_workers = 1
 [name_disambiguation.outputs]
 directory = "data/output/synthetic/name_disambiguation"
 
+[name_disambiguation.picker]
+# Preserve the synthetic downstream fixtures that exercise affiliation-only selection.
+require_staff_asjc = false
+
 # The synthetic mobility fixtures include their own fictional GeoPackage map.
 [mobility]
 enable_university_affiliation_inbreeding_detection = true

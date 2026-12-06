@@ -10,6 +10,7 @@ from pathlib import Path
 
 from acib.name_disambiguation.constants import (
     CLUSTERS_FILENAME,
+    DEFAULT_REQUIRE_STAFF_ASJC,
     DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     FINAL_AUTHOR_SELECTION_FILENAME,
@@ -94,6 +95,7 @@ class NameDisambiguationConfig:
     :param scoring_weights: Numeric weights for pair evidence.
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
+    :param require_staff_asjc: Require staff subject evidence for automatic final selection.
     :param max_workers: Maximum batch worker processes.
     :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
@@ -116,12 +118,16 @@ class NameDisambiguationConfig:
     scoring_weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
     max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
+    require_staff_asjc: bool = DEFAULT_REQUIRE_STAFF_ASJC
 
     def __post_init__(self) -> None:
         """Enforce scoring and worker constraints.
 
         :raises ValueError: If thresholds or worker count are invalid.
+        :raises TypeError: If the staff ASJC requirement is not a Boolean.
         """
+        if not isinstance(self.require_staff_asjc, bool):
+            raise TypeError("name_disambiguation.picker.require_staff_asjc must be a Boolean")
         validate_max_publication_gap_years(self.max_publication_gap_years)
         if self.same_author_score_threshold < 0:
             raise ValueError("same_author_score_threshold must be nonnegative")

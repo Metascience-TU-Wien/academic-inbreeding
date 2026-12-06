@@ -18,7 +18,7 @@ from acib.name_disambiguation.service import disambiguate_batches
             "",
             "manual_selection_required",
             [],
-            "no staff ASJC or current target-university affiliation supports selection",
+            "staff ASJC is required for automatic selection",
         ),
     ],
     ids=["staff-asjc-match", "profile-asjc-only"],

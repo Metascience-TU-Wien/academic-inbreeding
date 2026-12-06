@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from itertools import combinations
 from typing import Any
@@ -24,6 +25,7 @@ from acib.constants import (
     GIVEN_NAME_PREFERRED,
     INFERRED_ASJC_CODES,
     RESEARCHER_ID as RESEARCHER_ID_COLUMN_NAME,
+    SUBJECT_AREAS,
     UNIVERSITY_NAME as UNIVERSITY_NAME_COLUMN,
 )
 from acib.name_disambiguation.constants import (
@@ -45,6 +47,7 @@ from acib.name_disambiguation.constants import (
     CLUSTER_SUBJECT_COUNT,
     CURRENT_AFFILIATION_OVERLAP_COUNT,
     CURRENT_AFFILIATION_OVERLAP_IDS,
+    DEFAULT_REQUIRE_STAFF_ASJC,
     DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     DISAMBIGUATED_CLUSTER_ID,
@@ -105,10 +108,17 @@ from .models import (
 )
 from .name_alignment import align_shifted_preferred_surname
 from .normalization import strip_parenthesized_given_name_text
-from .parsing import author_from_row
+from .parsing import (
+    author_from_row,
+    parse_embedded_json,
+    parse_subject_area_triplet_codes,
+    parse_subject_areas,
+)
 from .picker_compatibility import (
+    REPORTED_COMPATIBILITY_STAFF_CODES,
     has_own_target_publication,
     matching_first_names,
+    reported_compatibility_pairs,
     specific_compatibility_pairs,
 )
 from .scoring import score_all_pairs
@@ -140,20 +150,23 @@ def initialize_disambiguation_worker(context: Any) -> None:
 
 
 def disambiguate_batch_worker(
-    payload: tuple[str, pd.DataFrame, float, float],
+    payload: tuple[str, pd.DataFrame, float, float, bool],
 ) -> BatchDisambiguationResult:
     """Run one process-pool payload using the initialized scoring context.
 
-    :param payload: Researcher ID, author rows, and pair-score thresholds.
+    :param payload: Researcher ID, author rows, pair-score thresholds, and picker policy.
     :return: Results for the supplied researcher batch.
     """
-    sc_id, authors, same_author_score_threshold, possible_author_score_threshold = payload
+    sc_id, authors, same_author_score_threshold, possible_author_score_threshold, require_asjc = (
+        payload
+    )
     return disambiguate_batch(
         sc_id=sc_id,
         authors=authors,
         context=_WORKER_CONTEXT,
         same_author_score_threshold=same_author_score_threshold,
         possible_author_score_threshold=possible_author_score_threshold,
+        require_staff_asjc=require_asjc,
     )
 
 
@@ -167,6 +180,7 @@ def disambiguate_batches(
     structured_profile_names: dict[str, StructuredProfileName] | None = None,
     name_frequency_df: pd.DataFrame | None = None,
     author_aliases: dict[str, str] | None = None,
+    picker_profile_asjc: dict[str, frozenset[int]] | None = None,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
@@ -175,6 +189,7 @@ def disambiguate_batches(
     max_workers: int = 1,
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
     max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
+    require_staff_asjc: bool = DEFAULT_REQUIRE_STAFF_ASJC,
 ) -> list[BatchDisambiguationResult]:
     """Run pair scoring, clustering, and selection for each researcher batch.
 
@@ -186,8 +201,10 @@ def disambiguate_batches(
     :param structured_profile_names: Optional original normalized profile names by Scopus ID.
     :param name_frequency_df: Optional broad author corpus.
     :param author_aliases: Resolved historical publication-owner IDs.
+    :param picker_profile_asjc: Same-ID profile evidence for the regular final selector.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
+    :param require_staff_asjc: Require staff subject evidence for automatic final selection.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
     :param scoring_weights: Numeric weights for pair evidence.
@@ -224,6 +241,7 @@ def disambiguate_batches(
         require_initial_only_anchor=require_initial_only_anchor,
         max_publication_gap_years=max_publication_gap_years,
     )
+    shared_context.picker_profile_asjc = picker_profile_asjc or {}
     _logger.info("Built disambiguation scoring context")
 
     if RESEARCHER_ID_COLUMN_NAME not in author_df.columns:
@@ -231,7 +249,14 @@ def disambiguate_batches(
             "Disambiguating one author batch without researcher ID grouping",
             author_rows=len(author_df),
         )
-        return [disambiguate_batch(sc_id="", authors=author_df, context=shared_context)]
+        return [
+            disambiguate_batch(
+                sc_id="",
+                authors=author_df,
+                context=shared_context,
+                require_staff_asjc=require_staff_asjc,
+            )
+        ]
 
     results: list[BatchDisambiguationResult] = []
     group_sizes = author_df.groupby(RESEARCHER_ID_COLUMN_NAME)[EID_COLUMN].transform("size")
@@ -260,6 +285,7 @@ def disambiguate_batches(
                     context=shared_context,
                     same_author_score_threshold=same_author_score_threshold,
                     possible_author_score_threshold=possible_author_score_threshold,
+                    require_staff_asjc=require_staff_asjc,
                 )
             )
     else:
@@ -269,11 +295,18 @@ def disambiguate_batches(
                 batch.reset_index(drop=True),
                 same_author_score_threshold,
                 possible_author_score_threshold,
+                require_staff_asjc,
             )
             for sc_id, batch in ambiguous_authors.groupby(RESEARCHER_ID_COLUMN_NAME, sort=True)
         ]
         if len(ambiguous_payloads) <= 1:
-            for sc_id, batch, same_threshold, possible_threshold in ambiguous_payloads:
+            for (
+                sc_id,
+                batch,
+                same_threshold,
+                possible_threshold,
+                require_asjc,
+            ) in ambiguous_payloads:
                 results.append(
                     disambiguate_batch(
                         sc_id=sc_id,
@@ -281,6 +314,7 @@ def disambiguate_batches(
                         context=shared_context,
                         same_author_score_threshold=same_threshold,
                         possible_author_score_threshold=possible_threshold,
+                        require_staff_asjc=require_asjc,
                     )
                 )
             ambiguous_payloads = []
@@ -299,7 +333,10 @@ def disambiguate_batches(
     for sc_id, batch in singleton_authors.groupby(RESEARCHER_ID_COLUMN_NAME, sort=True):
         results.append(
             single_candidate_batch(
-                sc_id=str(sc_id), authors=batch.reset_index(drop=True), context=shared_context
+                sc_id=str(sc_id),
+                authors=batch.reset_index(drop=True),
+                context=shared_context,
+                require_staff_asjc=require_staff_asjc,
             )
         )
     _logger.info("Finished disambiguation batches", batch_count=len(results))
@@ -307,13 +344,18 @@ def disambiguate_batches(
 
 
 def single_candidate_batch(
-    sc_id: str, authors: pd.DataFrame, *, context: Any = None
+    sc_id: str,
+    authors: pd.DataFrame,
+    *,
+    context: Any = None,
+    require_staff_asjc: bool = DEFAULT_REQUIRE_STAFF_ASJC,
 ) -> BatchDisambiguationResult:
     """Create a final selection for a researcher with one candidate author.
 
     :param sc_id: Researcher identifier.
     :param authors: Prepared candidate frame containing exactly one row.
     :param context: Shared publication evidence, if available.
+    :param require_staff_asjc: Require staff subject evidence for automatic final selection.
     :return: Single-candidate selection and cluster result.
     """
     clusters = cluster_authors(authors=authors, decisions=pd.DataFrame())
@@ -322,7 +364,11 @@ def single_candidate_batch(
         clusters[RESEARCHER_ID_COLUMN_NAME] = sc_id
 
     final_selection, selection_scores = select_final_author(
-        authors=authors, clusters=clusters, sc_id=sc_id, context=context
+        authors=authors,
+        clusters=clusters,
+        sc_id=sc_id,
+        context=context,
+        require_staff_asjc=require_staff_asjc,
     )
     final_selection = apply_publication_span_quality_control(final_selection, clusters)
     return BatchDisambiguationResult(
@@ -342,6 +388,7 @@ def disambiguate_batch(
     *,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
+    require_staff_asjc: bool = DEFAULT_REQUIRE_STAFF_ASJC,
 ) -> BatchDisambiguationResult:
     """Disambiguate one candidate batch and select a linked author when possible.
 
@@ -350,6 +397,7 @@ def disambiguate_batch(
     :param context: Shared publication and name-frequency evidence.
     :param same_author_score_threshold: Minimum score for merging a pair.
     :param possible_author_score_threshold: Minimum score for a possible match.
+    :param require_staff_asjc: Require staff subject evidence for automatic final selection.
     :return: Pair decisions, clusters, and final-selection evidence.
     """
     decisions = score_all_pairs(
@@ -376,6 +424,7 @@ def disambiguate_batch(
         clusters=clusters,
         sc_id=sc_id,
         context=context,
+        require_staff_asjc=require_staff_asjc,
     )
     final_selection = apply_publication_span_quality_control(final_selection, clusters)
     return BatchDisambiguationResult(
@@ -450,6 +499,8 @@ def select_final_author(
     clusters: pd.DataFrame,
     sc_id: str,
     context: Any = None,
+    *,
+    require_staff_asjc: bool = DEFAULT_REQUIRE_STAFF_ASJC,
 ) -> tuple[FinalAuthorSelection, pd.DataFrame]:
     """Choose a final cluster using evidence, or request manual selection.
 
@@ -457,6 +508,7 @@ def select_final_author(
     :param clusters: Cluster memberships for those authors.
     :param sc_id: Researcher identifier.
     :param context: Optional shared scoring context.
+    :param require_staff_asjc: Require staff subject evidence for automatic final selection.
     :return: Final selection and the per-cluster score table.
     """
     inferred_codes = sorted(extract_inferred_asjc_codes(authors=authors))
@@ -487,9 +539,16 @@ def select_final_author(
         researcher_gender=researcher_gender,
         context=context,
     )
+    has_staff_asjc = bool(inferred_codes or extract_inferred_parent_asjc_codes(authors))
+    missing_required_asjc = require_staff_asjc and not has_staff_asjc
+    if missing_required_asjc:
+        eligible = selection_scores[SELECTION_PLAUSIBILITY].eq(_ELIGIBLE)
+        selection_scores.loc[eligible, SELECTION_PLAUSIBILITY] = "staff_asjc_required"
     remaining = selection_scores.loc[selection_scores[SELECTION_PLAUSIBILITY].eq(_ELIGIBLE)]
     winner, status, reason = _pick_eligible_cluster(remaining)
-    if remaining.empty and inferred_codes:
+    if missing_required_asjc:
+        reason = "staff ASJC is required for automatic selection"
+    elif remaining.empty and inferred_codes:
         fallback, rejection = _specific_fallback(authors, selection_scores, inferred_codes, context)
         if fallback is not None:
             winner = fallback
@@ -499,8 +558,7 @@ def select_final_author(
             reason = rejection
     if (
         not remaining.empty
-        and not inferred_codes
-        and not extract_inferred_parent_asjc_codes(authors)
+        and not has_staff_asjc
         and not remaining[CURRENT_AFFILIATION_OVERLAP_COUNT].any()
     ):
         winner = None
@@ -618,6 +676,9 @@ def _specific_fallback(
     }
     compatible = []
     staff = set(staff_codes)
+    reported_profile_codes = (
+        _reported_profile_codes(authors) if staff & REPORTED_COMPATIBILITY_STAFF_CODES else None
+    )
     for row_id, row in scores.iterrows():
         ids = row[AUTHOR_IDS]
         codes = set().union(*(profile_codes.get(a, set()) for a in ids))
@@ -628,6 +689,15 @@ def _specific_fallback(
                 ).values():
                     codes.update(publication_codes)
         pairs = specific_compatibility_pairs(staff, codes)
+        if reported_profile_codes is not None:
+            reported_codes = codes.union(*(reported_profile_codes.get(a, set()) for a in ids))
+            if index is not None:
+                for author_id in ids:
+                    for triplet_codes in index.author_publication_triplet_codes.get(
+                        author_id, {}
+                    ).values():
+                        reported_codes.update(triplet_codes)
+            pairs = sorted(set(pairs + reported_compatibility_pairs(staff, reported_codes)))
         if not pairs:
             continue
         scores.at[row_id, _COMPATIBILITY_LAYER] = "specific_compatibility"
@@ -670,13 +740,31 @@ def _specific_fallback(
     return None, "no cluster with specific ASJC compatibility passed identity checks"
 
 
+def _reported_profile_codes(authors: pd.DataFrame) -> dict[str, set[int]]:
+    """Collect raw profile evidence for the fallback links that allow it.
+
+    :param authors: Candidate rows, including repeated profile metadata.
+    :return: Explicit dictionary and triplet codes keyed by active author ID.
+    """
+    result: dict[str, set[int]] = defaultdict(set)
+    if SUBJECT_AREAS in authors:
+        for author_id, subjects in authors[[AUTHOR_SCOPUS_ID_COLUMN, SUBJECT_AREAS]].itertuples(
+            index=False, name=None
+        ):
+            result[str(author_id)].update(
+                area.code for area in parse_subject_areas(subjects) if area.code is not None
+            )
+            result[str(author_id)].update(parse_subject_area_triplet_codes(subjects))
+    return result
+
+
 def _matched_publications(
     index: PublicationEvidenceIndex | None,
     member_ids: list[str],
     specific: set[int],
     parents: set[int],
 ) -> tuple[int, int, set[int]]:
-    """Count distinct matched publications and collect their represented parent codes.
+    """Count distinct matched publications across both stored code formats.
 
     :param index: Shared publication evidence, if available.
     :param member_ids: Active author IDs assigned to the cluster.
@@ -689,15 +777,36 @@ def _matched_publications(
     exact_hits: set[str] = set()
     broad_hits: set[str] = set()
     observed_parents: set[int] = set()
-    for author_id in member_ids:
-        for eid, codes in index.author_publication_asjc_codes.get(author_id, {}).items():
-            if not specific.isdisjoint(codes):
-                exact_hits.add(eid)
-            publication_parents = level_two_asjc_codes(codes)
-            if not parents.isdisjoint(publication_parents):
-                broad_hits.add(eid)
-            observed_parents.update(publication_parents)
+    for by_author in (
+        index.author_publication_asjc_codes,
+        index.author_publication_triplet_codes,
+    ):
+        for author_id in member_ids:
+            for eid, codes in by_author.get(author_id, {}).items():
+                if not specific.isdisjoint(codes):
+                    exact_hits.add(eid)
+                publication_parents = level_two_asjc_codes(codes)
+                if not parents.isdisjoint(publication_parents):
+                    broad_hits.add(eid)
+                observed_parents.update(publication_parents)
     return len(exact_hits), len(broad_hits), observed_parents
+
+
+def _picker_profile_codes(raw: object, supplemental: frozenset[int]) -> frozenset[int]:
+    """Supply export codes only when the matching metadata is structurally empty.
+
+    :param raw: Original candidate subject metadata.
+    :param supplemental: Unambiguous recognized codes for this active ID.
+    :return: Additional codes, leaving nonempty or malformed values untouched.
+    """
+    if not supplemental:
+        return frozenset()
+    if raw is None or raw is pd.NA or (isinstance(raw, str) and not raw.strip()):
+        return supplemental
+    decoded = parse_embedded_json(raw)
+    if isinstance(decoded, (dict, list, tuple)) and not decoded:
+        return supplemental
+    return frozenset()
 
 
 def build_final_selection_scores(
@@ -727,6 +836,7 @@ def build_final_selection_scores(
         inferred_parent_code_set = level_two_asjc_codes(codes=inferred_codes)
     has_staff_asjc = bool(inferred_codes or inferred_parent_code_set)
     publication_index: PublicationEvidenceIndex | None = getattr(context, "publication_index", None)
+    picker_profile_asjc: dict[str, frozenset[int]] = getattr(context, "picker_profile_asjc", {})
     researcher_gender = researcher_gender or infer_researcher_gender(authors=authors)
     university_name = extract_researcher_university_name(authors=authors)
     university_affiliation_ids = scopus_affiliation_ids_for_university(university_name)
@@ -734,8 +844,12 @@ def build_final_selection_scores(
     authors = authors.copy()
     if CANONICAL_GIVEN_NAME not in authors.columns:
         authors[CANONICAL_GIVEN_NAME] = ""
+    if SUBJECT_AREAS not in authors.columns:
+        authors[SUBJECT_AREAS] = None
     author_subjects = (
-        authors[[AUTHOR_SCOPUS_ID_COLUMN, SUBJECT_AREAS_PARSED, CANONICAL_GIVEN_NAME]]
+        authors[
+            [AUTHOR_SCOPUS_ID_COLUMN, SUBJECT_AREAS, SUBJECT_AREAS_PARSED, CANONICAL_GIVEN_NAME]
+        ]
         .assign(
             **{AUTHOR_SCOPUS_ID_COLUMN: lambda frame: frame[AUTHOR_SCOPUS_ID_COLUMN].astype(str)}
         )
@@ -783,10 +897,17 @@ def build_final_selection_scores(
             else 0.0
         )
         profile_subject_codes: set[int] = set()
-        for areas in matched_subjects[SUBJECT_AREAS_PARSED].tolist():
+        for author_id, raw, areas in matched_subjects[
+            [AUTHOR_SCOPUS_ID_COLUMN, SUBJECT_AREAS, SUBJECT_AREAS_PARSED]
+        ].itertuples(index=False, name=None):
             profile_subject_codes.update(
                 int(area.code) for area in areas if getattr(area, "code", None) not in {None, 0}
             )
+            profile_subject_codes.update(parse_subject_area_triplet_codes(raw))
+            if not areas and author_id in picker_profile_asjc:
+                profile_subject_codes.update(
+                    _picker_profile_codes(raw, picker_profile_asjc[author_id])
+                )
         profile_parent_subject_codes = level_two_asjc_codes(codes=profile_subject_codes)
         combined_parent_subject_codes = article_parent_subject_codes | profile_parent_subject_codes
 

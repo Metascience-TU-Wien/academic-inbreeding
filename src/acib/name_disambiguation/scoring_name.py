@@ -466,6 +466,8 @@ def score_shortened_primary_surname(
 
     Prefer the producer's preferred surname only when both profiles have one.
     Otherwise keep the search-surname rule and its external-data exception.
+    An otherwise identical surname with a leading ``von`` does not count
+    as shortened when the spelled-out given names agree exactly.
 
     :param left: First author profile.
     :param right: Second author profile.
@@ -501,6 +503,28 @@ def score_shortened_primary_surname(
         ]
 
     shorter, longer = shortened
+    left_given, right_given = (
+        (left.canonical_preferred_given_name, right.canonical_preferred_given_name)
+        if left.canonical_preferred_given_name and right.canonical_preferred_given_name
+        else (left.canonical_given_name, right.canonical_given_name)
+    )
+    given_tokens_left = _ordered_given_tokens(left_given)
+    if (
+        longer == f"von {shorter}"
+        and not shorter.startswith("von ")
+        and core_surname_tokens_from_values((shorter,))
+        and given_tokens_left
+        and given_tokens_left == _ordered_given_tokens(right_given)
+        and all(len(token) > 1 and token.isalpha() for token in given_tokens_left)
+    ):
+        return [
+            ScoreComponent(
+                SHORTENED_PRIMARY_SURNAME_LABEL,
+                0.0,
+                "no shortened surname penalty: only a leading 'von' differs "
+                "and spelled-out given names match",
+            )
+        ]
     source = "preferred Scopus surnames" if use_preferred else "matcher-derived names"
     return [
         ScoreComponent(

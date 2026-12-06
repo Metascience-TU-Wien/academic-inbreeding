@@ -74,7 +74,7 @@ def test_ordered_hierarchy_uses_the_discipline_of_the_institute(
                 "Sozial- und Wirtschaftswissenschaftliche Fakultät",
                 "Institut für Wirtschaftspädagogik",
             ],
-            [3300, 3304],
+            [1400, 3300, 3304],  # Business is now supported by the leaf itself.
         ),
     ],
 )

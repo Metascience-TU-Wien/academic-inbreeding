@@ -4,13 +4,15 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
 
 from acib.common.geography import CityCountry
 from acib.common.names import normalize_person_name
-from acib.constants import AFFILIATION_ID, AUTHOR_ID, GIVEN_NAME, SURNAME
+from acib.constants import AFFILIATION_ID, AUTHOR_ID, GIVEN_NAME, SUBJECT_AREAS, SURNAME
+from acib.name_disambiguation.asjc import asjc_entry
 from acib.name_disambiguation.author_addresses import build_address_indices
 from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
@@ -21,6 +23,10 @@ from acib.name_disambiguation.constants import (
 from acib.name_disambiguation.history import scopus_aliases_from_profiles
 from acib.name_disambiguation.models import StructuredProfileName
 from acib.name_disambiguation.normalization import strip_parenthesized_given_name_text
+from acib.name_disambiguation.parsing import (
+    parse_subject_area_triplet_codes,
+    parse_subject_areas,
+)
 from acib.name_disambiguation.results import NameDisambiguationInputs
 from acib.name_matching.constants import (
     CURRENT_AFFILIATION,
@@ -110,6 +116,7 @@ def load_name_disambiguation_inputs(
     candidate_orcids: dict[int, str] = {}
     aliases: dict[str, str] | None = None
     active_profiles: pd.DataFrame | None = None
+    picker_profile_asjc: dict[str, frozenset[int]] = {}
     if config.candidate_authors_file is not None:
         candidates, aliases = _read_matched_candidates(
             config.candidate_authors_file,
@@ -119,6 +126,7 @@ def load_name_disambiguation_inputs(
         )
         structured_profile_names = _index_structured_profile_names(candidates)
         candidate_orcids = _index_candidate_orcids(candidates)
+        picker_profile_asjc = _index_picker_profile_asjc(candidates)
         if config.author_affiliations_file_path is not None:
             author_addresses, affiliation_addresses = build_address_indices(
                 config.author_affiliations_file_path, candidates
@@ -147,7 +155,26 @@ def load_name_disambiguation_inputs(
         candidate_orcids=candidate_orcids,
         author_aliases=aliases,
         active_profiles=active_profiles,
+        picker_profile_asjc=picker_profile_asjc,
     )
+
+
+def _index_picker_profile_asjc(profiles: pd.DataFrame) -> dict[str, frozenset[int]]:
+    """Keep only profiles with a single distinct nonempty set of recognized codes.
+
+    :param profiles: Candidate export rows, including repeated active IDs.
+    :return: Recognized codes in either input format, indexed by the exact source ID.
+    """
+    if SUBJECT_AREAS not in profiles:
+        return {}
+    by_id: dict[str, set[frozenset[int]]] = defaultdict(set)
+    for author_id, raw in profiles[[AUTHOR_ID, SUBJECT_AREAS]].itertuples(index=False, name=None):
+        codes = {area.code for area in parse_subject_areas(raw) if area.code is not None}
+        codes.update(parse_subject_area_triplet_codes(raw))
+        recognized = frozenset(code for code in codes if asjc_entry(code) is not None)
+        if recognized:
+            by_id[str(author_id)].add(recognized)
+    return {author_id: next(iter(codes)) for author_id, codes in by_id.items() if len(codes) == 1}
 
 
 def _read_matched_candidates(

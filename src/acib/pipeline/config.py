@@ -18,6 +18,7 @@ from acib.name_disambiguation.config import (
     NameDisambiguationOutputs,
 )
 from acib.name_disambiguation.constants import (
+    DEFAULT_REQUIRE_STAFF_ASJC,
     DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
 )
@@ -250,6 +251,11 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
     if not isinstance(reporting, bool):
         raise TypeError("name_disambiguation.enable_reporting must be a TOML boolean")
     thresholds, weights, rules = _load_disambiguation_scoring(section)
+    if "require_staff_asjc" in section:
+        raise ValueError("require_staff_asjc belongs in [name_disambiguation.picker]")
+    picker = _table(section, "picker", required=False)
+    if unknown := picker.keys() - {"require_staff_asjc"}:
+        raise ValueError(f"Unknown disambiguation picker settings: {', '.join(sorted(unknown))}")
     return NameDisambiguationConfig(
         matching_output=matching.outputs.resolved_researchers,
         article_author_file_path=article_author,
@@ -271,6 +277,7 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
         scoring_weights=weights,
         require_initial_only_anchor=rules.require_initial_only_anchor,
         max_publication_gap_years=rules.max_publication_gap_years,
+        require_staff_asjc=picker.get("require_staff_asjc", DEFAULT_REQUIRE_STAFF_ASJC),
         max_workers=_positive_integer(section, "max_workers", 1),
         candidate_authors_file=matching.candidate_authors_file,
         candidate_authors_encoding=matching.encoding,
