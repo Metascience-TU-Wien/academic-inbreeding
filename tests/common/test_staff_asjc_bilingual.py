@@ -23,7 +23,7 @@ from acib.common.subjects import map_staff_to_asjc_codes
         (
             "Universität Wien",
             ["Department für Pharmazeutische Wissenschaften"],
-            [3000, 3003, 3004, 3005],
+            [3000, 3002, 3003, 3004, 3005],
         ),
         ("Karl Franzens Uni Graz", ["Institut für Ethik und Gesellschaftslehre"], [1211, 1212]),
     ],
@@ -53,18 +53,19 @@ def test_organization_phrases_respect_leaf_and_institution(
         (None, "Lead for Business Law | Programme Director Occupational Therapy", [3308, 3609]),
         (None, "Professorin für Bioethik und Medizinethik", [1211]),
         (None, "Professor für Betriebsumweltmanagement", []),
-        ("Institut für Geschichte", "Studiengangsleitung Umweltmanagement", [1200, 1202]),
+        ("Institut für Geschichte", "Studiengangsleitung Umweltmanagement", [1200, 1202, 2308]),
+        # An audited organization code cannot override established role-only evidence.
         ("Urban Design", "Professor für Wirtschaftsrecht", [3308]),
     ],
 )
-def test_bounded_role_subjects_keep_existing_precedence(
+def test_bounded_role_subjects_combine_with_established_organization_evidence(
     organization: str | None, role: str, expected: list[int]
 ) -> None:
-    """Recognize bounded phrases without changing organization or role precedence.
+    """Combine explicit subjects with established organizations and retain the role safeguard.
 
     :param organization: Staff organization evidence, if available.
     :param role: Staff role label to classify.
-    :param expected: Codes supported by the preferred evidence.
+    :param expected: Codes supported by the applicable evidence.
     """
     assert map_staff_to_asjc_codes(organization, person_role=role) == expected
 

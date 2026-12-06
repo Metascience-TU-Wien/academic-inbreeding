@@ -119,7 +119,7 @@ def test_round3_administrative_branches_do_not_emit_or_inherit_codes(
 @pytest.mark.parametrize(
     ("university", "organization", "expected", "outside"),
     [
-        ("FH Oberösterreich", "ASiC", [2105], []),
+        ("FH Oberösterreich", "ASiC", [2102, 2105], []),
         ("FH Oberösterreich", "D-Farm", [1100, 1706], []),
         (
             "TU Graz",
@@ -127,7 +127,7 @@ def test_round3_administrative_branches_do_not_emit_or_inherit_codes(
             [2210, 2211],
             [2211],
         ),
-        ("University of Vienna", "Institut für Afrikawissenschaften", [1202, 1203, 1208], []),
+        ("University of Vienna", "Institut für Afrikawissenschaften", [1202, 1203, 1208, 3316], []),
         ("MEDUNI Wien", "Max Perutz Labs", [1307, 1312], []),
         ("MEDUNI Wien", "Max Perutz Labs 1", [1300, 1303, 1307, 1312], []),
         ("MEDUNI Wien", "Max Perutz Labs 2", [1300, 1303, 1307, 1312], []),

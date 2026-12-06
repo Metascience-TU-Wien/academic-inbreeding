@@ -222,8 +222,8 @@ def test_alternate_subjects_do_not_leak_between_duplicate_publication_rows() -> 
     assert result.selected_author_ids == [_FICTIONAL_AUTHOR]
 
 
-def test_alternate_subjects_do_not_change_pair_scoring_or_regular_picker() -> None:
-    """Keep new metadata out of pair scoring and regular ASJC selection."""
+def test_shared_alternate_subjects_leave_pair_scoring_and_manual_outcome_unchanged() -> None:
+    """Keep alternate formats out of pair scoring without favoring either author."""
     profiles = [_candidate(aid, 3308) for aid in (_FICTIONAL_AUTHOR, _OTHER_AUTHOR)]
     left, right = map(author_from_row, profiles)
     empty = [_paper("[]", owners=f"{_FICTIONAL_AUTHOR};{_OTHER_AUTHOR}", slots=f"{_TARGET};")]
@@ -297,11 +297,11 @@ def test_reported_pairs_select_in_both_directions(
         (1100, 2916),
         (1106, 2900),
         (1105, 2303),  # An older pair does not consume triplet-only evidence.
-        (3305, 3305),  # The regular selector still does not consume raw triplets.
+        (3305, 1900),  # Reading both formats does not create a geography-to-earth-science link.
     ],
 )
 def test_reported_pairs_do_not_expand_other_code_relations(staff: int, scopus: int) -> None:
-    """Keep excluded, transitive, parent, and regular-parser cases manual.
+    """Keep excluded links, transitive cases, and unrelated parent codes manual.
 
     :param staff: Staff ASJC code for the fictional researcher.
     :param scopus: Raw publication code with no approved fallback link.
@@ -315,6 +315,39 @@ def test_reported_pairs_do_not_expand_other_code_relations(staff: int, scopus: i
     assert result.status == "manual_selection_required"
     assert result.selected_author_ids == []
     assert scores.iloc[0]["asjc_compatibility_pairs"] == []
+
+
+@pytest.mark.parametrize(
+    "subjects",
+    [
+        pytest.param('[{"code": 3305}]', id="dictionary"),
+        pytest.param('[["Geography", "SOCI", 3305]]', id="triplet"),
+        pytest.param('[{"code": 3305}, ["Geography", "SOCI", 3305]]', id="both"),
+    ],
+)
+@pytest.mark.parametrize("source", ["profile", "publication"])
+def test_regular_asjc_match_accepts_both_formats_without_a_bridge(
+    subjects: str, source: str
+) -> None:
+    """Count the same code in either format, and count a publication at most once.
+
+    :param subjects: Serialized subject evidence in one or both formats.
+    :param source: Evidence source for the code.
+    """
+    profile_subjects = subjects if source == "profile" else "[]"
+    publication_subjects = subjects if source == "publication" else "[]"
+    authors = pd.DataFrame([_candidate(_FICTIONAL_AUTHOR, 3305, profile_subjects=profile_subjects)])
+    context = build_scoring_context(article_author_df=pd.DataFrame([_paper(publication_subjects)]))
+    result, scores = select_final_author(
+        authors, _clusters(_FICTIONAL_AUTHOR), "fictional-staff", context=context
+    )
+
+    assert result.status == "assigned_single_candidate"
+    assert result.selected_author_ids == [_FICTIONAL_AUTHOR]
+    score = scores.iloc[0]
+    assert score["asjc_compatibility_pairs"] == []
+    assert score["specific_publication_match_count"] == (1 if source == "publication" else 0)
+    assert score["exact_specific_overlap_codes"] == ([3305] if source == "profile" else [])
 
 
 def test_reported_pair_cannot_combine_identity_evidence_across_cluster_ids() -> None:

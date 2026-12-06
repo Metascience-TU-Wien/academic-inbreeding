@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Check role-based ASJC evidence and organization precedence."""
+"""Check explicit Staff roles, organization coverage, and the role safeguard."""
 
 import pytest
 
@@ -62,30 +62,32 @@ def test_staff_role_evidence_is_explicit(
 
 
 @pytest.mark.parametrize(
-    ("organization", "other_evidence", "expected"),
+    ("organization", "other_evidence", "role", "expected"),
     [
-        ("[]", None, [1700]),
-        ("[ ]", None, [1700]),
-        (None, None, [1700]),
-        ("", None, [1700]),
-        ("Unbenannte Einheit", None, [1700]),
-        ("Institut für Geschichte", None, [1200, 1202]),
-        ("[]", "Institut für Geschichte", [1200, 1202]),
+        ("[]", None, "Professor of Computer Science", [1700]),
+        ("[ ]", None, "Professor of Computer Science", [1700]),
+        (None, None, "Professor of Computer Science", [1700]),
+        ("", None, "Professor of Computer Science", [1700]),
+        ("Unbenannte Einheit", None, "Professor of Computer Science", [1700]),
+        ("Institut für Geschichte", None, "Professor of Computer Science", [1200, 1202, 1700]),
+        ("[]", "Institut für Geschichte", "Professor of Computer Science", [1200, 1202, 1700]),
+        ("Institut für Geschichte", None, "Universitätsprofessor", [1200, 1202]),
     ],
 )
-def test_role_never_replaces_organization_or_faculty_evidence(
-    organization: str | None, other_evidence: str | None, expected: list[int]
+def test_explicit_role_adds_to_established_organization_or_faculty_evidence(
+    organization: str | None, other_evidence: str | None, role: str, expected: list[int]
 ) -> None:
-    """Use a role if and only if there are no organization or faculty codes.
+    """Keep established organization codes and add only an explicit role subject.
 
     :param organization: Source Staff organization value.
     :param other_evidence: Existing optional institution or faculty input.
-    :param expected: Expected final subject codes without blending sources.
+    :param role: Academic title with or without a named discipline.
+    :param expected: Final subject codes supported by the applicable sources.
     """
     assert (
         map_staff_to_asjc_codes(
             [organization, other_evidence],
-            person_role="Professor of Computer Science",
+            person_role=role,
         )
         == expected
     )

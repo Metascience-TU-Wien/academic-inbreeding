@@ -18,11 +18,11 @@ def test_staff_role_codes_are_added_without_changing_original_staff_metadata() -
         }
     )
     result = prepare_scoring_author_frame(staff)
-    assert result["inferred_asjc_codes"].tolist() == ["1700", "1700", "1200,1202"]
+    assert result["inferred_asjc_codes"].tolist() == ["1700", "1700", "1200,1202,1700"]
     assert result["inferred_asjc_labels"].tolist() == [
         "Computer Science",
         "Computer Science",
-        "Arts and Humanities",
+        "Arts and Humanities;Computer Science",
     ]
     assert staff["inferred_asjc_codes"].tolist() == ["9999"] * 3
     pd.testing.assert_frame_equal(

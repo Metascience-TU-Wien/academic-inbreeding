@@ -51,21 +51,39 @@ _ACADEMIC_ROLE_PREFIX = re.compile(
     r"|hochschullehrer(?:in)?(?: fur)?|wissenschaftlich(?:e|er) mitarbeiter(?:in)?) "
 )
 _ROLE_SUBJECT_CODES: dict[str, tuple[int, ...]] = {
+    "architectural theory": (2216,),
+    "architekturtheorie": (2216,),
+    "bauphysik": (2215,),
+    "bodenforschung": (1111,),
+    "building physics": (2215,),
+    "bauwirtschaft and baumanagement": (2000, 2215),
+    "bauwirtschaft und baumanagement": (2000, 2215),
     "computer science": (1700,),
+    "conservation and restoration": (1206,),
+    "construction economics and management": (2000, 2215),
+    "corporate social responsibility": (1400,),
     "digital marketing": (1406,),
     "drone programming": (1712, 2202),
     "elektrotechnik": (2208,),
+    "ernahrungswissenschaften": (2916,),
     "erp technologien": (1404, 1710),
     "finanzierung rechnungswesen und wirtschaftsprufung": (1402, 2003),
+    "geodasie und geoinformation": (1903,),
+    "geodesy and geoinformation": (1903,),
     "geschichte": (1202,),
     "history": (1202,),
     "immobilienokonomie": (2000,),
     "informatik": (1700,),
     "informationssysteme fur energie and immobilienmanagement": (1710,),
+    "intelligent transport systems": (3313,),
+    "intelligent transportation systems": (3313,),
+    "intelligente verkehrssysteme": (3313,),
     "internationale wirtschaft": (2000,),
     "it law and standardisation": (3308,),
     "it law and standardization": (3308,),
     "kommunikationsmanagement": (3315,),
+    "konservierung and restaurierung": (1206,),
+    "konservierung und restaurierung": (1206,),
     "konstruktion additive fertigung laborleiter": (2209, 2210),
     "kulturmanagement and kulturwissenschaften": (1400, 3316),
     "marketing": (1406,),
@@ -78,8 +96,18 @@ _ROLE_SUBJECT_CODES: dict[str, tuple[int, ...]] = {
     "molekularbiologie": (1312,),
     "nachhaltigkeitsmanagement": (1400,),
     "neurologie": (2728,),
+    "nutrition science": (2916,),
+    "nutrition sciences": (2916,),
+    "signal processing": (1711,),
+    "signalverarbeitung": (1711,),
+    "soil science": (1111,),
     "strategische unternehmensfuhrung": (1408,),
     "strategisches management": (1408,),
+    "systematic theology and ethics": (1212,),
+    "systematische theologie und ethik": (1212,),
+    "unternehmerische gesellschaftsverantwortung": (1400,),
+    "visual communication": (1213, 3315),
+    "visuelle kommunikation": (1213, 3315),
     "wirtschaftsinformatik": (1404, 1710),
     "wirtschaftsrecht": (3308,),
     (
@@ -381,10 +409,35 @@ _EXPLICIT_ROLE_CODES: dict[str, tuple[int, ...]] = {
 _CONTEXTUAL_ROLE_CODES: dict[tuple[str, str], tuple[int, ...]] = {
     ("fh kufstein", "produktentwicklung"): (2210,),
     ("fh kufstein", "leiter institut fur grenzuberschreitende restrukturierung"): (1408,),
+    ("fh kufstein", "professor fh fur kommunikationsmanagement"): (1406, 3315),
     ("it u interdisciplinary transformation university austria", "security"): (1705, 2213),
 }
 _ROLE_SUBJECT_PHRASES = (
     ((3308,), re.compile(r"\b(?:wirtschaftsrecht|business law)\b")),
+    ((3306,), re.compile(r"\b(?:klinische soziale arbeit|clinical social work)\b")),
+    ((3304,), re.compile(r"\b(?:weiterbildungsforschung|continuing education research)\b")),
+    (
+        (1708, 2208),
+        re.compile(
+            r"\b(?:angewandte elektronik (?:und|and) technische informatik"
+            r"|applied electronics and technical informatics)\b"
+        ),
+    ),
+    ((2204,), re.compile(r"\bclinical engineering\b")),
+    (
+        (1408,),
+        re.compile(
+            r"\b(?:(?:studiengangsleiter(?:in)?|progra(?:m|mm) director) "
+            r"digital transformation management)\b"
+        ),
+    ),
+    (
+        (1403,),
+        re.compile(
+            r"\b(?:programmleiter(?:in)?|progra(?:m|mm) director) "
+            r"(?:intercultural management|interkulturelles management)\b"
+        ),
+    ),
     ((3320,), re.compile(r"\b(?:politikwissenschaft(?:en)?|political science)\b")),
     ((2308,), re.compile(r"\b(?:umweltmanagement|environmental management)\b")),
     ((3603,), re.compile(r"\b(?:musiktherapie|music therapy)\b")),
