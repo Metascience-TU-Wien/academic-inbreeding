@@ -8,6 +8,9 @@ from itertools import combinations
 import pandas as pd
 
 from acib.common.names import _p4_full_given_names_compatible, split_name
+from acib.common.subjects import normalize_organization_name, organization_names
+from acib.constants import UNIVERSITY_NAME
+from acib.name_matching.constants import ORGANIZATION_NAME
 from acib.name_matching.matching import (
     _first_full_given_name,
     _structured_variant_match,
@@ -23,8 +26,17 @@ ASJC_SPECIFIC_COMPATIBILITY = frozenset(
     {(1105, 2303), (1203, 3310), (2404, 2726), (1909, 2205), (2741, 3614)}
 )
 _HISTORY = 1202
+_ENVIRONMENTAL_MANAGEMENT_POLICY_AND_LAW = 2308
+_PSYCHOLOGY = 3200
 _SOCIAL_SCIENCES = 3300
 _SOCIOLOGY_AND_POLITICAL_SCIENCE = 3312
+_INSTITUTIONAL_STAFF_LINKS = {
+    ("fh burgenland", "dep energie and umwelt"): (
+        _ENVIRONMENTAL_MANAGEMENT_POLICY_AND_LAW,
+        _SOCIAL_SCIENCES,
+    ),
+    ("karl franzens uni graz", "institut fur psychologie"): (_PSYCHOLOGY, _SOCIAL_SCIENCES),
+}
 _REPORTED_SPECIFIC_COMPATIBILITY = frozenset(
     {
         (1106, 2916),
@@ -51,6 +63,40 @@ def specific_compatibility_pairs(staff: set[int], scopus: set[int]) -> list[tupl
     :return: Sorted matching pairs without inferred or transitive links.
     """
     return _matching_explicit_pairs(staff, scopus, ASJC_SPECIFIC_COMPATIBILITY)
+
+
+def institutional_compatibility_links(
+    authors: pd.DataFrame, staff_codes: set[int]
+) -> set[tuple[int, int]]:
+    """Find directional fallback links for an explicitly listed institution and unit.
+
+    :param authors: Candidate rows carrying one researcher's Staff metadata.
+    :param staff_codes: Actually inferred Staff ASJC codes.
+    :return: Applicable links from a Staff code to a Scopus parent code.
+    """
+    if not {UNIVERSITY_NAME, ORGANIZATION_NAME}.issubset(authors.columns):
+        return set()
+    universities = {
+        normalize_organization_name(value)
+        for value in authors[UNIVERSITY_NAME].dropna().unique()
+        if isinstance(value, str) and value.strip()
+    }
+    if len(universities) != 1:
+        return set()
+    university = next(iter(universities))
+    rules = {
+        unit: pair
+        for (institution, unit), pair in _INSTITUTIONAL_STAFF_LINKS.items()
+        if institution == university and pair[0] in staff_codes
+    }
+    if not rules:
+        return set()
+    return {
+        rules[unit]
+        for value in authors[ORGANIZATION_NAME]
+        for label in organization_names(value)
+        if (unit := normalize_organization_name(label)) in rules
+    }
 
 
 def _matching_explicit_pairs(
