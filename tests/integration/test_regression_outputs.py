@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import importlib.util
+from ast import literal_eval
 from dataclasses import replace
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pytest
+from pandera.errors import SchemaErrors
 from pytest import MonkeyPatch
 
+from acib.pipeline.config import (
+    PROJECT_ROOT,
+    load_mobility_config,
+    load_regression_config,
+)
 from acib.regression import cli as regression_cli
 from acib.regression.analysis_config import RegressionSuiteConfig
+from acib.regression.build_cli import main as build_regression_main
 from acib.regression.config import (
     RegressionConfig,
     RegressionModelConfig,
@@ -174,6 +184,103 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
 
     assert result.fit_statistics.loc[0, "n_obs"] == 6
     assert (config.outputs.latex_dir / "descriptive_statistics.tex").is_file()
+
+
+def test_explicit_regression_builder_consumes_mobility_history(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Build missing producers, then preserve historical and current EIDs exactly once."""
+    fixture_dir = PROJECT_ROOT / "data/test/synthetic"
+    config_path = tmp_path / "pipeline.toml"
+    candidate_path = tmp_path / "candidates.csv"
+    article_path = tmp_path / "articles.csv"
+    affiliation_path = tmp_path / "affiliations.gpkg"
+    contents = (PROJECT_ROOT / "config/pipeline_synthetic.toml").read_text(encoding="utf-8")
+    for stage in ("name_matching", "name_disambiguation", "mobility", "regression"):
+        contents = contents.replace(f"data/output/synthetic/{stage}", (tmp_path / stage).as_posix())
+    contents = contents.replace("data/test/synthetic/article_authors.csv", article_path.as_posix())
+    contents = contents.replace("data/test/synthetic/scopus_authors.csv", candidate_path.as_posix())
+    contents = contents.replace(
+        "data/test/synthetic/author_affiliations.gpkg", affiliation_path.as_posix()
+    )
+    contents = contents.replace("max_workers = 5", "max_workers = 1")
+    preamble, regression = contents.split("[regression.dependent_variables]\n", maxsplit=1)
+    metadata = regression.split("[regression.outcome_metadata.hazen_perc_med]", maxsplit=1)[1]
+    config_path.write_text(
+        preamble
+        + '[regression.dependent_variables]\nn_public = "nb"\n\n'
+        + "[regression.outcome_metadata.hazen_perc_med]"
+        + metadata,
+        encoding="utf-8",
+    )
+    provisional = pd.read_csv(fixture_dir / "scopus_authors.csv")
+    provisional["historical_identifier"] = provisional["author_id"].map(
+        {990000005: "[[990099905]]"}
+    )
+    provisional.loc[provisional["author_id"].eq(990000005), "affiliation_id_parent"] = 60018163
+    provisional.to_csv(candidate_path, index=False)
+    affiliation = provisional.loc[provisional["author_id"].eq(990000005), "affiliation_id"].iloc[0]
+    hierarchy = gpd.read_file(fixture_dir / "author_affiliations.gpkg")
+    # Keep the synthetic target link valid in the authoritative hierarchy too.
+    department = hierarchy["affiliation_id"].eq(affiliation)
+    hierarchy.loc[department, "affiliation_id_parent"] = 60018163
+    university = hierarchy.loc[department].assign(affiliation_id=60018163)
+    gpd.GeoDataFrame(pd.concat([hierarchy, university]), crs=hierarchy.crs).to_file(
+        affiliation_path, driver="GPKG", index=False
+    )
+    regression_config = load_regression_config(config_path)
+    mobility = load_mobility_config(config_path)
+    assert regression_config.mobility_author_proxy == mobility.outputs.author_inbreeding_proxy
+    assert regression_config.article_author_file_path == article_path
+    assert mobility.affiliations == affiliation_path
+    monkeypatch.chdir(tmp_path)
+    argv = ["--config", str(config_path), "--validate-paths"]
+
+    with pytest.raises(FileNotFoundError, match="article_author_file_path"):
+        build_regression_main(argv)
+    assert not regression_config.mobility_author_proxy.exists()
+    assert not regression_config.outputs.regression_input.exists()
+    articles = pd.read_csv(fixture_dir / "article_authors.csv").assign(subtype="ar")
+    affiliation = str(affiliation)
+    extra = pd.DataFrame(
+        [
+            ("fictional-historical", "990099905", affiliation, "2008-03-01"),
+            (
+                "fictional-shared",
+                "990099905;990000005",
+                f"{affiliation};{affiliation}",
+                "2009-03-01",
+            ),
+        ],
+        columns=["eid", "author_ids", "author_afids", "cover_date"],
+    ).assign(subtype="ar")
+    pd.concat([articles, extra], ignore_index=True).to_csv(article_path, index=False)
+
+    build_regression_main(argv)
+
+    proxy = regression_config.mobility_author_proxy
+    mobility_authors = pd.read_csv(proxy).set_index("sc_id")
+    assert literal_eval(mobility_authors.loc[990004, "selected_history"]) == {
+        "990000005": [990099905]
+    }
+    article_output = pd.read_parquet(regression_config.outputs.professor_article_input)
+    pair = article_output[article_output["eid"].isin(extra["eid"])]
+    assert pair["eid"].tolist() == extra["eid"].tolist()
+    assert pair["sc_id"].tolist() == [990004, 990004]
+    assert pair["author_ids"].tolist() == ["990000005", "990000005"]
+    result = pd.read_csv(regression_config.outputs.regression_input).set_index("sc_id")
+    assert result.loc[990004, "first_year"] == 2008
+    assert result.loc[990004, "n_public"] == mobility_authors.loc[990004, "n_unique"] == 6
+    assert not regression_config.outputs.latex_dir.exists()
+    proxy_timestamp = proxy.stat().st_mtime_ns
+
+    build_regression_main(argv)
+
+    assert proxy.stat().st_mtime_ns == proxy_timestamp
+    proxy.write_text("wrong_column\nvalue\n", encoding="utf-8")
+    with pytest.raises(SchemaErrors, match="RegressionMobilityAuthorInputSchema"):
+        build_regression_main(argv)
+    assert proxy.read_text(encoding="utf-8") == "wrong_column\nvalue\n"
 
 
 def test_configured_performance_latex_outputs_are_written_to_configured_directory(

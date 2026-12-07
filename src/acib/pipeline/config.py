@@ -8,6 +8,7 @@ import os
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Any, cast
 
@@ -15,6 +16,19 @@ from acib.mobility.config import MobilityConfig, MobilityOutputs
 from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
+)
+from acib.name_disambiguation.constants import (
+    DEFAULT_REQUIRE_STAFF_ASJC,
+    DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
+    DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
+)
+from acib.name_disambiguation.scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    SCORING_RULE_KEYS,
+    PairScoringRules,
+    PairScoringWeights,
+    parse_pair_scoring_rules,
+    parse_pair_scoring_weights,
 )
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
 from acib.regression.config import (
@@ -39,6 +53,14 @@ from acib.statistical_matching.constants import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_DISAMBIGUATION_THRESHOLD_KEYS = frozenset(
+    {
+        "same_author_score_threshold",
+        "possible_author_score_threshold",
+        "weighted_asjc_min_publications",
+        "weighted_asjc_merge_threshold",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +221,7 @@ def _load_name_matching_outputs(raw: Mapping[str, Any]) -> NameMatchingOutputs:
 
 
 def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfig:
-    """Load disambiguation, its matching dependency, and centralized article inputs.
+    """Load disambiguation, its matching dependency, and centralized evidence inputs.
 
     :param path: Pipeline TOML file.
     :return: Disambiguation configuration.
@@ -215,6 +237,8 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
             "author_file_path",
             "article_author_file_path",
             "article_reference_file_path",
+            "candidate_authors_file",
+            "author_affiliations_file_path",
             "disambiguated_author_path",
         ),
     )
@@ -226,6 +250,12 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
     reporting = section.get("enable_reporting", True)
     if not isinstance(reporting, bool):
         raise TypeError("name_disambiguation.enable_reporting must be a TOML boolean")
+    thresholds, weights, rules = _load_disambiguation_scoring(section)
+    if "require_staff_asjc" in section:
+        raise ValueError("require_staff_asjc belongs in [name_disambiguation.picker]")
+    picker = _table(section, "picker", required=False)
+    if unknown := picker.keys() - {"require_staff_asjc"}:
+        raise ValueError(f"Unknown disambiguation picker settings: {', '.join(sorted(unknown))}")
     return NameDisambiguationConfig(
         matching_output=matching.outputs.resolved_researchers,
         article_author_file_path=article_author,
@@ -233,12 +263,72 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
         outputs=_load_disambiguation_outputs(section),
         enable_reporting=reporting,
         same_author_score_threshold=_nonnegative_number(
-            section, "same_author_score_threshold", 6.0
+            thresholds, "same_author_score_threshold", 6.0
         ),
         possible_author_score_threshold=_nonnegative_number(
-            section, "possible_author_score_threshold", 3.0
+            thresholds, "possible_author_score_threshold", 3.0
         ),
+        weighted_asjc_min_publications=_positive_integer(
+            thresholds, "weighted_asjc_min_publications", DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS
+        ),
+        weighted_asjc_merge_threshold=_nonnegative_number(
+            thresholds, "weighted_asjc_merge_threshold", DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD
+        ),
+        scoring_weights=weights,
+        require_initial_only_anchor=rules.require_initial_only_anchor,
+        max_publication_gap_years=rules.max_publication_gap_years,
+        require_staff_asjc=picker.get("require_staff_asjc", DEFAULT_REQUIRE_STAFF_ASJC),
         max_workers=_positive_integer(section, "max_workers", 1),
+        candidate_authors_file=matching.candidate_authors_file,
+        candidate_authors_encoding=matching.encoding,
+        author_affiliations_file_path=_data_path(
+            data, "author_affiliations_file_path", required=False
+        ),
+    )
+
+
+def _load_disambiguation_scoring(
+    section: Mapping[str, Any],
+) -> tuple[Mapping[str, Any], PairScoringWeights, PairScoringRules]:
+    """Resolve the single owner of pair-scoring settings.
+
+    :param section: Pipeline's disambiguation table.
+    :return: Threshold values, resolved weights, and resolved merge safeguards.
+    :raises FileNotFoundError: If the configured scoring profile is absent.
+    :raises ValueError: If the profile is invalid or duplicates inline settings.
+    :raises TypeError: If the anchor rule is not a boolean.
+    """
+    path = section.get("scoring_file")
+    if "weights" in section or "thresholds" in section:
+        raise ValueError("Disambiguation [thresholds] and [weights] belong in the scoring file")
+    if "rules" in section or SCORING_RULE_KEYS.intersection(section):
+        raise ValueError("Each disambiguation rule belongs in the scoring file's [rules] table")
+    if path is None:
+        return (
+            section,
+            DEFAULT_PAIR_SCORING_WEIGHTS,
+            PairScoringRules(),
+        )
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("name_disambiguation.scoring_file must be a nonempty TOML path")
+    if duplicates := _DISAMBIGUATION_THRESHOLD_KEYS.intersection(section):
+        raise ValueError(
+            "Disambiguation scoring_file cannot be combined with inline settings: "
+            + ", ".join(sorted(duplicates))
+        )
+    profile = _read_config(path)
+    if unknown := profile.keys() - {"thresholds", "weights", "rules"}:
+        raise ValueError(f"Unknown disambiguation scoring tables: {', '.join(sorted(unknown))}")
+    thresholds = _table(profile, "thresholds", required=False)
+    if unknown := thresholds.keys() - _DISAMBIGUATION_THRESHOLD_KEYS:
+        raise ValueError(f"Unknown disambiguation thresholds: {', '.join(sorted(unknown))}")
+    for key in thresholds.keys() - {"weighted_asjc_min_publications"}:
+        if not isfinite(_nonnegative_number(thresholds, key, 0.0)):
+            raise ValueError(f"{key} must be finite")
+    return (
+        thresholds,
+        parse_pair_scoring_weights(_table(profile, "weights", required=False)),
+        parse_pair_scoring_rules(_table(profile, "rules", required=False)),
     )
 
 
@@ -342,6 +432,8 @@ def load_mobility_config(path: str | Path) -> MobilityConfig:
             "author_file_path",
             "article_author_file_path",
             "article_reference_file_path",
+            "candidate_authors_file",
+            "author_affiliations_file_path",
             "disambiguated_author_path",
         ),
     )

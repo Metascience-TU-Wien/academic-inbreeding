@@ -17,9 +17,11 @@ from acib.common.names import split_name
 from acib.constants import (
     AUTHOR_ID,
     GIVEN_NAME,
+    GIVEN_NAME_PREFERRED,
     HISTORICAL_IDENTIFIER,
     SUBJECT_AREAS,
     SURNAME,
+    SURNAME_PREFERRED,
 )
 from acib.name_disambiguation.constants import (
     CANONICAL_GIVEN_NAME,
@@ -43,6 +45,7 @@ from acib.name_disambiguation.models import (
 )
 from acib.name_disambiguation.normalization import (
     normalize_disambiguation_name as normalize_person_name,
+    strip_parenthesized_given_name_text,
 )
 from acib.name_matching.constants import (
     AUTHOR_INTERNAL_ID,
@@ -167,6 +170,14 @@ def author_from_row(row: Mapping[str, Any]) -> AuthorRecord:
         parent_id=values.get(_PARENT_ID_COLUMN, ""),
         historical_identifier=values.get(HISTORICAL_IDENTIFIER, ""),
         raw=values,
+        canonical_preferred_surname=" ".join(
+            normalize_person_name(values.get(SURNAME_PREFERRED, "")).split()
+        ),
+        canonical_preferred_given_name=" ".join(
+            normalize_person_name(
+                strip_parenthesized_given_name_text(values.get(GIVEN_NAME_PREFERRED, ""))
+            ).split()
+        ),
     )
 
 
@@ -237,6 +248,24 @@ def parse_subject_areas(value: Any) -> list[SubjectArea]:
         for item in payload
         if isinstance(item, dict)
     ]
+
+
+def parse_subject_area_triplet_codes(value: object) -> set[int]:
+    """Read codes from Scopus ``[label, abbreviation, code]`` entries.
+
+    :param value: Serialized or structured Scopus subject areas.
+    :return: Additional codes for final selection, not for legacy pair scoring.
+    """
+    payload = parse_embedded_json(value)
+    if not isinstance(payload, (list, tuple)):
+        return set()
+    return {
+        code
+        for item in payload
+        if isinstance(item, (list, tuple))
+        and len(item) == 3
+        and (code := parse_subject_area_code(item[2])) is not None
+    }
 
 
 def parse_subject_area_code(value: Any) -> int | None:
@@ -336,7 +365,7 @@ def canonical_name_parts(name: str, surname: str, given_name: str) -> tuple[str,
     :return: Canonical surname and given-name pair.
     """
     canonical_surname, canonical_given = normalize_person_name(surname), normalize_person_name(
-        given_name
+        strip_parenthesized_given_name_text(given_name)
     )
     parsed_surname, parsed_given = parse_name(name)
     return canonical_surname or parsed_surname, canonical_given or parsed_given
@@ -349,7 +378,9 @@ def parse_name(name: str) -> tuple[str, str]:
     :return: Canonical surname and given-name pair.
     """
     surname, given = split_name(name)
-    return normalize_person_name(surname or ""), normalize_person_name(given or "")
+    return normalize_person_name(surname or ""), normalize_person_name(
+        strip_parenthesized_given_name_text(given or "")
+    )
 
 
 def compose_canonical_full_name(surname: str, given_name: str) -> str:

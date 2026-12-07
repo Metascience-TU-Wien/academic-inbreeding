@@ -12,10 +12,12 @@ version = "0.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "cdindex" },
+    { name = "country-converter" },
     { name = "coverage" },
     { name = "duckdb" },
     { name = "fuzzywuzzy" },
     { name = "geoalchemy2" },
+    { name = "geonamescache" },
     { name = "geopandas" },
     { name = "google-genai" },
     { name = "inflection" },
@@ -30,6 +32,7 @@ dependencies = [
     { name = "psycopg2-binary" },
     { name = "pyarrow" },
     { name = "pybliometrics" },
+    { name = "pycountry" },
     { name = "pydantic" },
     { name = "pytest" },
     { name = "pytest-mock" },
@@ -50,10 +53,12 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cdindex", specifier = ">=1.0.20,<2.0.0" },
+    { name = "country-converter", specifier = ">=1.3.2" },
     { name = "coverage", specifier = ">=7.14.1,<8.0.0" },
     { name = "duckdb", specifier = ">=1.5.5,<2.0.0" },
     { name = "fuzzywuzzy", specifier = ">=0.18.0,<0.19.0" },
     { name = "geoalchemy2", specifier = ">=0.19.0,<0.20.0" },
+    { name = "geonamescache", specifier = ">=3.0.2" },
     { name = "geopandas", specifier = ">=1.1.3,<2.0.0" },
     { name = "google-genai", specifier = ">=1.57.0,<2.0.0" },
     { name = "inflection", specifier = ">=0.5.1,<0.6.0" },
@@ -68,6 +73,7 @@ requires-dist = [
     { name = "psycopg2-binary", specifier = ">=2.9.11,<3.0.0" },
     { name = "pyarrow", specifier = ">=22.0.0,<23.0.0" },
     { name = "pybliometrics", specifier = ">=4.4.1,<5.0.0" },
+    { name = "pycountry", specifier = ">=26.2.16" },
     { name = "pydantic", specifier = ">=2.12.5,<3.0.0" },
     { name = "pytest", specifier = ">=9.0.2,<10.0.0" },
     { name = "pytest-mock", specifier = ">=3.15.1,<4.0.0" },
@@ -458,6 +464,18 @@ wheels = [
 ]
 
 [[package]]
+name = "country-converter"
+version = "1.3.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pandas" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/95/d4/614089b36ee926f46f6ef9c7f664d038b2035b853e2e63d564d5b227df67/country_converter-1.3.2.tar.gz", hash = "sha256:60606938da156b0c611fcb5e33ee60f5a1d582e98a9e7911c7f0084feb7659f6", size = 64386, upload-time = "2025-10-22T15:27:29.091Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7a/d6/5668af825de7c9992e469cd88959dc45bb05377b7cc19850e32cb29ccc8f/country_converter-1.3.2-py3-none-any.whl", hash = "sha256:50ef52b71daaf14220d2ba9a4eef1c335146793a051376de58e8a581fa448120", size = 47535, upload-time = "2025-10-22T15:27:27.826Z" },
+]
+
+[[package]]
 name = "coverage"
 version = "7.14.1"
 source = { registry = "https://pypi.org/simple" }
@@ -780,6 +798,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/f1/3e/8b6b15cd6a68bb4472ad865e8ecc83b010f1673a22834a52fa479cabf639/geoalchemy2-0.19.0.tar.gz", hash = "sha256:c88be59cdb90af9d74278bdd33a5f58acb23859f0f1380726593eed0f343f4a8", size = 240220, upload-time = "2026-04-12T21:02:16.544Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/35/78/0d5918bea58179dc7a6b724c097b3d972f875328460503f74521c46283bc/geoalchemy2-0.19.0-py3-none-any.whl", hash = "sha256:878a5859e23ae632fe20ea35412cda40f50c94fa69c9242587574941e4d4ec32", size = 81145, upload-time = "2026-04-12T21:02:15.337Z" },
+]
+
+[[package]]
+name = "geonamescache"
+version = "3.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/56/f7/1ca0ac4ca0b7a0f21f6628094a0e4fbfb836508370e8e835294ca125536f/geonamescache-3.0.2.tar.gz", hash = "sha256:1cc7007a7a14637f665c7bd7934dc5a04a973daf4d962d789651047aa1a00cb1", size = 33569006, upload-time = "2026-07-28T11:58:32.578Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/48/c2/52f1b29de8839b4b55cd2641dfd722a6a94953d74fa82514e26084a92318/geonamescache-3.0.2-py3-none-any.whl", hash = "sha256:b830e8942f2d58c7e68782dcf4dff2ffe8c4104a35ee881ed1ad4023cefcdba4", size = 35000667, upload-time = "2026-07-28T11:53:11.865Z" },
 ]
 
 [[package]]
@@ -1838,6 +1868,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e7/96/1e50153e41184c2b60a05c505f06544a1dd602e4ccbaa48b97d0e27b5e01/pybliometrics-4.4.1.tar.gz", hash = "sha256:b7d1e1687aadbdba4a1075c2bfb5b3fc06842d2b5ca58a1c215116ad639bb17d", size = 1008536, upload-time = "2026-01-01T18:05:28.212Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/80/7f/0820ddf1c06614289afd4321c7dcf0d32a68ba5282f52542438d0351e517/pybliometrics-4.4.1-py3-none-any.whl", hash = "sha256:4639cb4c7e56719ae677608731170a8599b7dd9800d178cb7506f1ac34427b58", size = 126472, upload-time = "2026-01-01T18:05:01.181Z" },
+]
+
+[[package]]
+name = "pycountry"
+version = "26.2.16"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/1d/061b9e7a48b85cfd69f33c33d2ef784a531c359399ad764243399673c8f5/pycountry-26.2.16.tar.gz", hash = "sha256:5b6027d453fcd6060112b951dd010f01f168b51b4bf8a1f1fc8c95c8d94a0801", size = 7711342, upload-time = "2026-02-17T03:42:52.367Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9c/42/7703bd45b62fecd44cd7d3495423097e2f7d28bc2e99e7c1af68892ab157/pycountry-26.2.16-py3-none-any.whl", hash = "sha256:115c4baf7cceaa30f59a4694d79483c9167dbce7a9de4d3d571c5f3ea77c305a", size = 8044600, upload-time = "2026-02-17T03:42:49.777Z" },
 ]
 
 [[package]]

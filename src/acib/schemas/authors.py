@@ -24,6 +24,7 @@ from acib.name_disambiguation.constants import (
     ARTICLE_PARENT_SUBJECT_OVERLAP_COUNT,
     AUTHOR_HISTORY,
     AUTHOR_IDS,
+    BROAD_PUBLICATION_MATCH_COUNT,
     CANONICAL_GIVEN_NAME,
     CANONICAL_INDEXED_NAME,
     CANONICAL_INITIALS,
@@ -68,6 +69,8 @@ from acib.name_disambiguation.constants import (
     RIGHT_NAME,
     RIGHT_ROW_ID,
     ROW_ID,
+    SELECTION_PLAUSIBILITY,
+    SPECIFIC_PUBLICATION_MATCH_COUNT,
     SUBJECT_AREA_LABELS,
     SUBJECT_AREAS_PARSED,
 )
@@ -255,6 +258,15 @@ class AuthorClusterSelectionScoreSchema(pa.DataFrameModel):
         alias=INFERRED_COVERAGE, nullable=False, in_range=(0.0, 1.0)
     )
     gender_compatible: Series[bool] = pa.Field(alias=GENDER_COMPATIBLE, nullable=False)
+    specific_publication_match_count: Series[int] | None = pa.Field(
+        alias=SPECIFIC_PUBLICATION_MATCH_COUNT, nullable=False, ge=0
+    )
+    broad_publication_match_count: Series[int] | None = pa.Field(
+        alias=BROAD_PUBLICATION_MATCH_COUNT, nullable=False, ge=0
+    )
+    selection_plausibility: Series[str] | None = pa.Field(
+        alias=SELECTION_PLAUSIBILITY, nullable=False
+    )
     history: Series[Any] | None = pa.Field(alias=AUTHOR_HISTORY, nullable=True)
 
     class Config:

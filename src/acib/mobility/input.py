@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import math
+from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -16,12 +17,21 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import structlog
 
+from acib.common.affiliations import select_affiliation_parent_ids
+from acib.common.scopus_history import (
+    normalize_scopus_author_id,
+    parse_scopus_history,
+    resolve_scopus_aliases,
+    selected_scopus_history_claims,
+)
 from acib.constants import (
     AFFILIATION_ID,
     AFFILIATION_ID_PARENT,
     AFFILIATION_ID_PARENT_CHATGPT,
     AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
+    AFFILIATION_PARENT_COLUMNS,
     AFFILIATION_PARENT_SOURCE,
     AFFILIATION_UMBRELLA_ID,
     AUTHOR_ID,
@@ -66,13 +76,7 @@ _RESEARCHER_METADATA_STRING_DTYPES = {
     "person_location_link": "string",
     "orcid": "string",
 }
-_PARENT_AFFILIATION_PRECEDENCE = (
-    AFFILIATION_ID_PARENT_CHATGPT,
-    AFFILIATION_ID_PARENT,
-    AFFILIATION_PARENT_SOURCE,
-    AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
-    AFFILIATION_UMBRELLA_ID,
-)
+_logger = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +164,6 @@ _HISTORICAL_AUTHOR_ID = "historical_author_id"
 _CURRENT_AUTHOR_ID = "current_author_id"
 _SELECTED_AUTHOR_ID = "selected_author_id"
 _DISAMBIGUATED_AUTHOR_ID = "disambiguated_author_id"
-_HISTORY = "history"
 _PARALLEL_INDEX = "_parallel_gdf_index"
 _ARTICLE_ROW_ID = "article_id"
 _AUTHOR_SEPARATOR = r"[;,]"
@@ -470,18 +473,9 @@ def clean_affiliations(affiliations: pd.DataFrame) -> pd.DataFrame:
         AFFILIATION_UMBRELLA_ID,
     ):
         ensure_column(result, column, np.nan)
-    for column in _PARENT_AFFILIATION_PRECEDENCE:
+    for column in AFFILIATION_PARENT_COLUMNS:
         result[column] = pd.to_numeric(result[column], errors="coerce")
-    nonempty_parent_columns = [
-        result[column] for column in _PARENT_AFFILIATION_PRECEDENCE if result[column].notna().any()
-    ]
-    if nonempty_parent_columns:
-        parent_ids = nonempty_parent_columns[0]
-        for candidate_ids in nonempty_parent_columns[1:]:
-            parent_ids = parent_ids.combine_first(candidate_ids)
-    else:
-        parent_ids = result[_PARENT_AFFILIATION_PRECEDENCE[0]]
-    result[AFFILIATION_ID_PARENT] = parent_ids
+    result[AFFILIATION_ID_PARENT] = select_affiliation_parent_ids(result)
     if AFFILIATION_PREFERRED_NAME not in result:
         result[AFFILIATION_PREFERRED_NAME] = result.get(NAME)
     else:
@@ -588,17 +582,21 @@ def _get_parent_affiliation_id(value: str, affiliation_map: dict[Any, Any]) -> l
 def apply_historical_author_ids(
     article_authors: pd.DataFrame, resolved_authors: pd.DataFrame
 ) -> pd.DataFrame:
-    """Remap historical article IDs to their selected current IDs."""
+    """Replace only the owner ID of each exploded author-affiliation row.
+
+    :param article_authors: Article rows with author and affiliation slots already paired.
+    :param resolved_authors: Selected profiles and their historical author IDs.
+    :return: Rows in their original order, with safe historical IDs mapped to active IDs.
+    """
     history = selected_history_long(resolved_authors)
+    frame = coerce_int_column(article_authors, ARTICLE_AUTHOR_ID)
     if history.empty:
-        return coerce_int_column(article_authors, ARTICLE_AUTHOR_ID)
-    frame = coerce_int_column(article_authors, ARTICLE_AUTHOR_ID).merge(
-        history, left_on=ARTICLE_AUTHOR_ID, right_on=_HISTORICAL_AUTHOR_ID, how="left"
-    )
-    frame[ARTICLE_AUTHOR_ID] = np.where(
-        frame[_CURRENT_AUTHOR_ID].notna(), frame[_CURRENT_AUTHOR_ID], frame[ARTICLE_AUTHOR_ID]
-    )
-    return frame.drop(columns=[_CURRENT_AUTHOR_ID, _HISTORICAL_AUTHOR_ID])
+        return frame
+    active_ids = history.set_index(_HISTORICAL_AUTHOR_ID)[_CURRENT_AUTHOR_ID].astype("Int64")
+    targets = frame[ARTICLE_AUTHOR_ID].map(active_ids)
+    matched = targets.notna()
+    frame.loc[matched, ARTICLE_AUTHOR_ID] = targets.loc[matched].to_numpy(dtype="int64")
+    return frame
 
 
 def apply_disambiguated_author_ids(
@@ -639,54 +637,92 @@ def explode_affiliations(article_authors: pd.DataFrame) -> pd.DataFrame:
 
 
 def selected_history_long(resolved_authors: pd.DataFrame) -> pd.DataFrame:
-    """Combine disambiguation history maps and historical identifier lists."""
-    frames = []
+    """Resolve the authoritative history to one active Scopus ID per historical ID.
+
+    :param resolved_authors: Selected profiles with selection or legacy history.
+    :return: Integer active and historical ID pairs, excluding unresolved claims.
+    """
     if SELECTED_HISTORY in resolved_authors:
-        frames.append(selected_history_mapping_long(resolved_authors))
-    if HISTORICAL_IDENTIFIER in resolved_authors:
-        frames.append(historical_identifier_long(resolved_authors))
-    frames = [frame for frame in frames if not frame.empty]
-    if not frames:
+        claims = [
+            claim
+            for value in resolved_authors[SELECTED_HISTORY]
+            for claim in selected_scopus_history_claims(value)
+        ]
+    elif HISTORICAL_IDENTIFIER in resolved_authors:
+        claims = [
+            (previous, _legacy_history_owner(row))
+            for _, row in resolved_authors.iterrows()
+            for previous in sorted(parse_scopus_history(row[HISTORICAL_IDENTIFIER]), key=int)
+        ]
+    else:
         return empty_history_frame()
-    return (
-        pd.concat(frames, ignore_index=True)
-        .drop_duplicates()
-        .astype("int64")
-        .reset_index(drop=True)
-    )
-
-
-def selected_history_mapping_long(resolved_authors: pd.DataFrame) -> pd.DataFrame:
-    """Expand selected-history mapping values into current/previous ID pairs."""
-    if SELECTED_HISTORY not in resolved_authors:
+    if not claims:
         return empty_history_frame()
-    history = resolved_authors[[SELECTED_HISTORY]].copy()
-    history[_HISTORY] = history[SELECTED_HISTORY].map(parse_mapping)
-    history = history[history[_HISTORY].map(bool)]
-    if history.empty:
-        return empty_history_frame()
+    available_ids = {
+        identifier
+        for _, row in resolved_authors.iterrows()
+        for identifier in _selected_scopus_ids(row)
+    }
+    resolution = resolve_scopus_aliases(claims, available_ids=available_ids)
+    for previous, reason in sorted(resolution.unresolved.items()):
+        _logger.warning(
+            "Unresolved Mobility Scopus author history",
+            historical_author_id=previous,
+            reason=reason,
+        )
     rows = [
-        (current, previous)
-        for mapping in history[_HISTORY]
-        for current, previous_ids in mapping.items()
-        for previous in previous_ids
+        (int(resolution.aliases[previous]), int(previous))
+        for previous in dict.fromkeys(source for source, _ in claims)
+        if previous in resolution.aliases
     ]
-    return pd.DataFrame(rows, columns=[_CURRENT_AUTHOR_ID, _HISTORICAL_AUTHOR_ID]).astype("int64")
+    return pd.DataFrame(rows, columns=[_CURRENT_AUTHOR_ID, _HISTORICAL_AUTHOR_ID], dtype="int64")
 
 
-def historical_identifier_long(resolved_authors: pd.DataFrame) -> pd.DataFrame:
-    """Expand historical identifier arrays against each selected author ID."""
-    column = resolved_author_id_column(resolved_authors)
-    if column is None:
-        return empty_history_frame()
-    history = resolved_authors[[column, HISTORICAL_IDENTIFIER]].copy()
-    history[_HISTORICAL_AUTHOR_ID] = history[HISTORICAL_IDENTIFIER].map(parse_sequence)
-    history = history.explode(_HISTORICAL_AUTHOR_ID).dropna(subset=[_HISTORICAL_AUTHOR_ID])
-    if history.empty:
-        return empty_history_frame()
-    return history.rename(columns={column: _CURRENT_AUTHOR_ID})[
-        [_CURRENT_AUTHOR_ID, _HISTORICAL_AUTHOR_ID]
-    ].astype("int64")
+def with_resolved_scopus_history(resolved_authors: pd.DataFrame) -> pd.DataFrame:
+    """Export usable aliases only, linked to their active selected profiles.
+
+    :param resolved_authors: Selections before any professor filtering or merging.
+    :return: Selections with normalized history for Mobility and downstream consumers.
+    """
+    if not {SELECTED_HISTORY, HISTORICAL_IDENTIFIER}.intersection(resolved_authors.columns):
+        return resolved_authors
+    history = selected_history_long(resolved_authors)
+    by_owner: dict[str, list[int]] = defaultdict(list)
+    for current, previous in history.itertuples(index=False, name=None):
+        by_owner[str(current)].append(previous)
+    result = resolved_authors.copy()
+    result[SELECTED_HISTORY] = [
+        (
+            {
+                active: sorted(by_owner[active])
+                for active in sorted(_selected_scopus_ids(row) & by_owner.keys())
+            }
+            if by_owner
+            else {}
+        )
+        for _, row in resolved_authors.iterrows()
+    ]
+    return result
+
+
+def _selected_scopus_ids(row: pd.Series) -> set[str]:
+    """Use selected source IDs, or a scalar identifier for legacy selections."""
+    identifiers = parse_scopus_history(row.get(SELECTED_AUTHOR_IDS))
+    if identifiers:
+        return identifiers
+    for column in (SELECTED_DISAMBIGUATED_CLUSTER_ID, AUTHOR_ID, MOBILITY_AUTHOR_PROFILE_ID):
+        if identifier := normalize_scopus_author_id(row.get(column)):
+            return {identifier}
+    return set()
+
+
+def _legacy_history_owner(row: pd.Series) -> str | None:
+    """Find the Scopus ID to which a legacy history cell belongs."""
+    selected = _selected_scopus_ids(row)
+    for column in (AUTHOR_ID, SELECTED_DISAMBIGUATED_CLUSTER_ID):
+        if (identifier := normalize_scopus_author_id(row.get(column))) and identifier in selected:
+            return identifier
+    return next(iter(selected)) if len(selected) == 1 else None
 
 
 def selected_author_cluster_long(resolved_authors: pd.DataFrame) -> pd.DataFrame:

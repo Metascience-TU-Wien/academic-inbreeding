@@ -10,9 +10,13 @@ import numpy as np
 import pandas as pd
 import structlog
 
+from acib.common.affiliations import (
+    current_affiliation_mask,
+    select_affiliation_parent_ids,
+)
 from acib.common.subjects import (
     ASJC_PARENT_LABELS,
-    map_organization_to_asjc_codes,
+    map_staff_to_asjc_codes,
     parent_code,
 )
 from acib.constants import (
@@ -22,10 +26,15 @@ from acib.constants import (
     AFFILIATION_ID_PARENT_CHATGPT,
     AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
     AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
     AFFILIATION_NAME,
     AUTHOR_ID,
     EID,
+    GIVEN_NAME,
+    GIVEN_NAME_PREFERRED,
     RESEARCHER_ID,
+    SURNAME,
+    SURNAME_PREFERRED,
     UNIVERSITY_NAME,
 )
 from acib.name_matching.config import NameMatchingConfig
@@ -35,6 +44,7 @@ from acib.name_matching.constants import (
     MATCH_PRIORITY,
     MATCHING_OUTPUT_COLUMNS,
     NAME,
+    ORGANIZATION_NAME,
     PARENT_AFFILIATION_COLUMNS,
     PERSON_FULLNAME,
     RESEARCHER_GIVEN_NAME,
@@ -77,21 +87,8 @@ _SOURCE_OUTPUT_COLUMN_ORDER = (
     "researchgate",
     "organization_names",
     "organization_names_relevant",
-    "inferred_asjc_evidence",
-    "inferred_asjc_codes",
-    "inferred_asjc_parent_codes",
-    "inferred_asjc_labels",
-    "inferred_asjc_parent_labels",
-    "has_inferred_asjc",
-    "inferred_asjc_max_score",
-    "inferred_asjc_confidence",
     "organization_names_json",
     "organization_names_relevant_json",
-    "inferred_asjc_evidence_json",
-    "inferred_asjc_codes_json",
-    "inferred_asjc_parent_codes_json",
-    "inferred_asjc_labels_json",
-    "inferred_asjc_parent_labels_json",
     "cv_link",
     "is_alternative",
     "person_surname",
@@ -115,12 +112,16 @@ _SOURCE_OUTPUT_COLUMN_ORDER = (
     "affiliation_id_parent_chatgpt",
     "affiliation_id_parent_splink_chatgpt",
     "affiliation_ids_current",
+    AFFILIATION_IDS_CURRENT_PARENT,
     "author_name",
 )
 
 INFERRED_ASJC_CODES_COLUMN = "inferred_asjc_codes"
 INFERRED_ASJC_LABELS_COLUMN = "inferred_asjc_labels"
-ORGANIZATION_ASJC_SOURCE_COLUMNS = ("organization", "institute_name", "faculty", "faculty_name")
+ORGANIZATION_ASJC_SOURCE_COLUMNS = (ORGANIZATION_NAME, "institute_name", "faculty", "faculty_name")
+_INFERRED_ASJC_PREFIX = "inferred_asjc_"
+_INFERRED_ASJC_FLAG = "has_inferred_asjc"
+_PERSON_ROLE_COLUMN = "person_role"
 
 
 def normalize_existing_scopus_author_id(value: object) -> object:
@@ -162,7 +163,12 @@ def split_researchers_with_existing_scopus_ids(
 
 
 def prepare_scopus_author_affiliations(authors: pd.DataFrame) -> pd.DataFrame:
-    """Prefer mapped parent affiliation IDs and compute current-affiliation fields."""
+    """Resolve preferred parents and collect current affiliations with and without fallback.
+
+    :param authors: Scopus profiles with one row per affiliation.
+    :return: Prepared rows with the existing mapped IDs and explicit-current-parent lists.
+    :raises KeyError: If the direct affiliation column is missing.
+    """
     result = authors.copy()
     if AFFILIATION_ID not in result:
         raise KeyError("Author input must contain an 'affiliation_id' column")
@@ -171,38 +177,43 @@ def prepare_scopus_author_affiliations(authors: pd.DataFrame) -> pd.DataFrame:
     for column in PARENT_AFFILIATION_COLUMNS:
         if column not in result:
             result[column] = pd.NA
-    populated_parent_columns = [
-        column for column in PARENT_AFFILIATION_COLUMNS if result[column].notna().any()
-    ]
-    parent_columns = populated_parent_columns or [PARENT_AFFILIATION_COLUMNS[0]]
-    parent_ids = result[parent_columns[0]]
-    for column in parent_columns[1:]:
-        parent_ids = parent_ids.combine_first(result[column])
+    parent_ids = select_affiliation_parent_ids(result)
     result[AFFILIATION_ID_PARENT] = parent_ids
     result[AFFILIATION_ID] = np.where(parent_ids.notna(), parent_ids, result[AFFILIATION_ID])
     result[AFFILIATION_ID] = result[AFFILIATION_ID].astype("int64")
     if CURRENT_AFFILIATION in result:
-        current = result[CURRENT_AFFILIATION].fillna(False).astype(str).str.strip().str.lower()
-        current_mask = current.isin({"true", "1", "yes", "y"})
+        current_mask = current_affiliation_mask(result[CURRENT_AFFILIATION])
     else:
         current_mask = pd.Series(False, index=result.index)
     if AUTHOR_ID in result:
-        current_affiliations = result.loc[
-            current_mask, [AUTHOR_ID, AFFILIATION_ID]
-        ].drop_duplicates()
-        current_affiliations = current_affiliations.sort_values(
-            [AUTHOR_ID, AFFILIATION_ID], kind="mergesort"
+        current = result.loc[current_mask]
+        result[AFFILIATION_IDS_CURRENT] = _current_affiliation_lists(
+            result[AUTHOR_ID], current, AFFILIATION_ID
         )
-        grouped = current_affiliations.groupby(AUTHOR_ID)[AFFILIATION_ID].agg(list)
-        result[AFFILIATION_IDS_CURRENT] = (
-            result[AUTHOR_ID]
-            .map(grouped)
-            .map(lambda value: value if isinstance(value, list) else [])
+        result[AFFILIATION_IDS_CURRENT_PARENT] = _current_affiliation_lists(
+            result[AUTHOR_ID], current, AFFILIATION_ID_PARENT
         )
         result[AFFILIATION_ID_CURRENT] = result[AFFILIATION_IDS_CURRENT].map(
             lambda values: values[0] if values else -9999
         )
     return result
+
+
+def _current_affiliation_lists(
+    author_ids: pd.Series, current: pd.DataFrame, column: str
+) -> pd.Series:
+    """Collect sorted, unique nonmissing IDs from current rows for each profile.
+
+    :param author_ids: Author IDs for the rows receiving the lists.
+    :param current: Affiliation rows marked current.
+    :param column: Resolved affiliation or explicit-parent column.
+    :return: One list per author row, empty when no ID is available.
+    """
+    affiliations = current.loc[:, [AUTHOR_ID, column]].dropna(subset=[column]).drop_duplicates()
+    affiliations[column] = affiliations[column].astype("int64")
+    affiliations = affiliations.sort_values([AUTHOR_ID, column], kind="mergesort")
+    grouped = affiliations.groupby(AUTHOR_ID)[column].agg(list)
+    return author_ids.map(grouped).map(lambda value: value if isinstance(value, list) else [])
 
 
 def sort_resolved_matches(matches: pd.DataFrame) -> pd.DataFrame:
@@ -227,48 +238,67 @@ def sort_resolved_matches(matches: pd.DataFrame) -> pd.DataFrame:
     return matches.sort_values(columns, kind="mergesort", na_position="last").reset_index(drop=True)
 
 
-def add_inferred_asjc_columns(researchers: pd.DataFrame) -> pd.DataFrame:
-    """Infer ASJC codes and labels from available organization metadata.
+def _without_inferred_asjc(researchers: pd.DataFrame) -> pd.DataFrame:
+    """Drop previously derived ASJC fields without removing source subject data."""
+    columns = [
+        column
+        for column in researchers
+        if str(column).startswith(_INFERRED_ASJC_PREFIX) or column == _INFERRED_ASJC_FLAG
+    ]
+    return researchers.drop(columns=columns)
 
-    Existing nonblank code values are retained, matching the original workflow.
+
+def add_inferred_asjc_columns(researchers: pd.DataFrame) -> pd.DataFrame:
+    """Recompute Staff ASJC from organization and eligible explicit role evidence.
 
     :param researchers: Researcher metadata rows.
-    :return: A copy with inferred-code and label columns populated when possible.
+    :return: A copy with newly inferred evidence, or empty evidence without source labels.
     """
-    source_columns = [
-        column for column in ORGANIZATION_ASJC_SOURCE_COLUMNS if column in researchers
-    ]
-    if not source_columns:
-        return researchers.copy()
-    result = researchers.copy()
-    if INFERRED_ASJC_CODES_COLUMN not in result:
-        result[INFERRED_ASJC_CODES_COLUMN] = ""
-    if INFERRED_ASJC_LABELS_COLUMN not in result:
-        result[INFERRED_ASJC_LABELS_COLUMN] = ""
+    result = _without_inferred_asjc(researchers)
+    result[INFERRED_ASJC_CODES_COLUMN] = ""
+    result[INFERRED_ASJC_LABELS_COLUMN] = ""
+    source_columns = [column for column in ORGANIZATION_ASJC_SOURCE_COLUMNS if column in result]
+    if not source_columns and _PERSON_ROLE_COLUMN not in result:
+        return result
     for index, row in result.iterrows():
-        if not _is_blank_value(row[INFERRED_ASJC_CODES_COLUMN]):
-            continue
-        codes = map_organization_to_asjc_codes([row[column] for column in source_columns])
+        university = row.get(UNIVERSITY_NAME)
+        codes = map_staff_to_asjc_codes(
+            [row[column] for column in source_columns],
+            person_role=row.get(_PERSON_ROLE_COLUMN),
+            university_name=university if isinstance(university, str) else None,
+        )
         if not codes:
             continue
         result.at[index, INFERRED_ASJC_CODES_COLUMN] = ",".join(map(str, codes))
-        if _is_blank_value(row[INFERRED_ASJC_LABELS_COLUMN]):
-            labels = sorted(
-                {
-                    ASJC_PARENT_LABELS[parent_code(code)]
-                    for code in codes
-                    if parent_code(code) in ASJC_PARENT_LABELS
-                }
-            )
-            result.at[index, INFERRED_ASJC_LABELS_COLUMN] = ";".join(labels)
+        labels = sorted(
+            {
+                ASJC_PARENT_LABELS[parent_code(code)]
+                for code in codes
+                if parent_code(code) in ASJC_PARENT_LABELS
+            }
+        )
+        result.at[index, INFERRED_ASJC_LABELS_COLUMN] = ";".join(labels)
     return result
 
 
-def _is_blank_value(value: object) -> bool:
-    """Return whether an inferred-ASJC cell contains no meaningful value."""
-    if value is None or pd.isna(value):
-        return True
-    return str(value).strip().lower() in {"", "nan", "none", "null", "[]", "<na>"}
+def _preferred_names_by_author(authors: pd.DataFrame, column: str) -> pd.Series:
+    """Index an original name field without choosing between conflicting rows.
+
+    :param authors: Validated candidate rows before name preparation.
+    :param column: Original structured name field.
+    :return: Nonblank preferred names indexed by Scopus author ID.
+    """
+    if column not in authors:
+        return pd.Series(dtype="string")
+    names = authors[column].astype("string").str.strip()
+    unique_names = (
+        authors[[AUTHOR_ID]]
+        .assign(**{column: names})
+        .loc[names.notna() & names.ne("")]
+        .drop_duplicates()
+        .drop_duplicates(subset=AUTHOR_ID, keep=False)
+    )
+    return unique_names.set_index(AUTHOR_ID)[column]
 
 
 def compute_name_matching(
@@ -280,7 +310,8 @@ def compute_name_matching(
     :param inputs: Validated researcher and candidate-author DataFrames.
     :param config: Settings loaded from the ``[name_matching]`` TOML table.
     :return: Validated resolved researcher-to-author records.
-    :raises ValueError: If researcher metadata restoration changes the row count.
+    :raises ValueError: If researcher metadata uses a reserved preferred-name column.
+    :raises RuntimeError: If researcher metadata restoration changes the row count.
     """
     inputs = prepare_name_matching_inputs(
         inputs.researchers,
@@ -288,6 +319,13 @@ def compute_name_matching(
         researcher_output_metadata=inputs.researcher_output_metadata,
     )
     researcher_metadata = inputs.researchers
+    researcher_output_metadata = inputs.researcher_output_metadata
+    metadata = (
+        researcher_metadata if researcher_output_metadata is None else researcher_output_metadata
+    )
+    for column in (SURNAME_PREFERRED, GIVEN_NAME_PREFERRED):
+        if column in metadata:
+            raise ValueError(f"Researcher metadata uses the reserved column {column!r}")
     if config.enable_organisation_filter and UNIVERSITY_NAME not in researcher_metadata:
         raise ValueError(
             f"Researcher input requires {UNIVERSITY_NAME!r} when organization filtering is enabled"
@@ -365,11 +403,7 @@ def compute_name_matching(
     resolved = resolved.loc[
         :, [column for column in resolved.columns if column in matching_metadata_columns]
     ]
-    researcher_output_metadata = inputs.researcher_output_metadata
-    if researcher_output_metadata is None:
-        researcher_output_metadata = researcher_metadata.copy()
-    else:
-        researcher_output_metadata = researcher_output_metadata.copy()
+    researcher_output_metadata = _without_inferred_asjc(metadata)
     researcher_output_metadata[RESEARCHER_ID] = researcher_metadata[RESEARCHER_ID].array
     if config.existing_scopus_author_id_column is not None:
         researcher_output_metadata = researcher_output_metadata.drop(
@@ -400,10 +434,29 @@ def compute_name_matching(
                 output[column] = pd.Series(index=output.index, dtype="int64")
             else:
                 output[column] = pd.Series(pd.NA, index=output.index, dtype="object")
+    # Coerce passthrough author IDs before looking up the original profile name.
     output = MatchingOutputSchema.validate(output, lazy=True)
+    current_parents = authors.drop_duplicates(subset=[AUTHOR_ID]).set_index(AUTHOR_ID)[
+        AFFILIATION_IDS_CURRENT_PARENT
+    ]
+    output[AFFILIATION_IDS_CURRENT_PARENT] = (
+        output[AUTHOR_ID]
+        .map(current_parents)
+        .map(lambda value: value if isinstance(value, list) else [])
+    )
     ordered_columns = [column for column in _SOURCE_OUTPUT_COLUMN_ORDER if column in output]
     ordered_columns.extend(column for column in output.columns if column not in ordered_columns)
-    output = output.loc[:, ordered_columns]
+    output = output.loc[:, ordered_columns].assign(
+        **{
+            SURNAME_PREFERRED: output[AUTHOR_ID]
+            .map(_preferred_names_by_author(inputs.candidate_authors, SURNAME))
+            .astype("string"),
+            GIVEN_NAME_PREFERRED: output[AUTHOR_ID]
+            .map(_preferred_names_by_author(inputs.candidate_authors, GIVEN_NAME))
+            .astype("string"),
+        }
+    )
+    output = MatchingOutputSchema.validate(output, lazy=True)
     return NameMatchingResult(
         resolved_researchers=output,
         matching_details=matching_details,

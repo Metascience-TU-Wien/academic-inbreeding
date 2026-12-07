@@ -21,5 +21,9 @@ data/test/synthetic/output/
 # PyCharm
 .idea/
 
+# Local migration tooling and notes
+/.opencode/
+/docs/MIGRATION.md
+
 # Operating system
 .DS_Store

@@ -2,17 +2,29 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
 import pandera.pandas as pa
 import pytest
 
-from acib.constants import AUTHOR_ID, RESEARCHER_ID
+from acib.constants import (
+    AFFILIATION_IDS_CURRENT,
+    AFFILIATION_IDS_CURRENT_PARENT,
+    AUTHOR_ID,
+    GIVEN_NAME_PREFERRED,
+    RESEARCHER_ID,
+)
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
+from acib.name_matching.constants import SURNAME_PREFERRED
 from acib.name_matching.input import prepare_name_matching_inputs
 from acib.name_matching.output import save_name_matching_results
 from acib.name_matching.workflow import compute_name_matching, run_name_matching
+from acib.schemas import MatchingOutputSchema
 
 
 def test_run_name_matching_restores_metadata_and_preserves_matches(tmp_path: Path) -> None:
@@ -26,6 +38,10 @@ def test_run_name_matching_restores_metadata_and_preserves_matches(tmp_path: Pat
                 "university_name": "TU Wien",
                 "scopus_author_id": "",
                 "researcher_metadata": "preserve-me",
+                "organization": "Institut für Mathematik",
+                "inferred_asjc_codes": "2700",
+                "inferred_asjc_parent_codes_json": "[2700]",
+                "has_inferred_asjc": True,
             },
             {
                 "sc_id": 2,
@@ -115,6 +131,11 @@ def test_run_name_matching_restores_metadata_and_preserves_matches(tmp_path: Pat
     assert matched["person_surname"] == "Smith"
     assert matched["person_fullname"] == "Anna Smith"
     assert matched["researcher_metadata"] == "preserve-me"
+    assert matched["organization"] == "Institut für Mathematik"
+    saved_columns = pd.read_csv(output_path, nrows=0).columns
+    for column in ("inferred_asjc_codes", "inferred_asjc_parent_codes_json", "has_inferred_asjc"):
+        assert column not in output.columns
+        assert column not in saved_columns
     assert not any(column.endswith("_researcher_metadata") for column in output.columns)
     assert matched["affiliation_id_parent"] == 60018163
     passthrough = output.loc[output["priority"].eq(0)].iloc[0]
@@ -190,6 +211,193 @@ def test_compute_name_matching_is_in_memory_and_persistence_is_explicit(
     )
     with pytest.raises(FileExistsError, match="overwrite=True"):
         save_name_matching_results(result, config)
+
+
+def test_preferred_names_do_not_replace_search_names(tmp_path: Path) -> None:
+    """Keep the original candidate fields alongside the search names."""
+    researchers = pd.DataFrame(
+        [
+            {
+                RESEARCHER_ID: 1,
+                "person_fullname": "Nella Vossel",
+                "person_name": "Nella",
+                "person_surname": "Vossel",
+                "scopus_author_id": float("nan"),
+            }
+        ]
+    )
+    authors = pd.DataFrame(
+        [
+            {
+                AUTHOR_ID: 101,
+                "eid": "E-101",
+                "name": "Vossel, N.",
+                "surname": "Vossel-Darwen",
+                "given_name": "Nella",
+                "indexed_name": "Vossel-Darwen N.",
+                "initials": "N.",
+                "publication_range": "2021-2024",
+                "name_variants": "[]",
+                "subject_areas": "[]",
+                "affiliation_id": 91,
+            }
+        ]
+    )
+    staff_path, authors_path = tmp_path / "staff.csv", tmp_path / "authors.csv"
+    researchers.to_csv(staff_path, index=False)
+    authors.to_csv(authors_path, index=False)
+    outputs = NameMatchingOutputs(directory=tmp_path / "matching")
+    project_root = Path(__file__).resolve().parents[2]
+    config_path = tmp_path / "pipeline.toml"
+    config_path.write_text(
+        f"""[data]
+researcher_file_path = {json.dumps(os.path.relpath(staff_path, project_root))}
+candidate_authors_file = {json.dumps(str(authors_path))}
+[name_matching]
+enable_organisation_filter = false
+existing_scopus_author_id_column = "scopus_author_id"
+[name_matching.outputs]
+directory = {json.dumps(str(outputs.directory))}
+""",
+        encoding="utf-8",
+    )
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "acib.name_matching",
+            "--config",
+            str(config_path),
+            "--validate-paths",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+    output = pd.read_csv(outputs.resolved_researchers)
+    assert output.columns[-2:].tolist() == [SURNAME_PREFERRED, GIVEN_NAME_PREFERRED]
+    columns = [
+        RESEARCHER_ID,
+        AUTHOR_ID,
+        "priority",
+        "surname",
+        SURNAME_PREFERRED,
+        GIVEN_NAME_PREFERRED,
+    ]
+    assert output[columns].to_dict("records") == [
+        {
+            RESEARCHER_ID: 1,
+            AUTHOR_ID: 101,
+            "priority": 1,
+            "surname": "Vossel",
+            SURNAME_PREFERRED: "Vossel-Darwen",
+            GIVEN_NAME_PREFERRED: "Nella",
+        }
+    ]
+
+    pd.testing.assert_frame_equal(MatchingOutputSchema.validate(output), output, check_dtype=False)
+    legacy = output.drop(columns=[SURNAME_PREFERRED, GIVEN_NAME_PREFERRED])
+    pd.testing.assert_frame_equal(MatchingOutputSchema.validate(legacy), legacy, check_dtype=False)
+    with pytest.raises(pa.errors.SchemaError, match=SURNAME_PREFERRED):
+        MatchingOutputSchema.validate(output.assign(surname_preferred=123))
+    with pytest.raises(pa.errors.SchemaError, match=GIVEN_NAME_PREFERRED):
+        MatchingOutputSchema.validate(output.assign(given_name_preferred=123))
+
+
+@pytest.mark.parametrize(
+    ("source_values", "expected"),
+    [
+        (["Farnwick-Merrow", "  Farnwick-Merrow  ", None, " "], "Farnwick-Merrow"),
+        (["Farnwick-Merrow", "Merrow"], None),
+        ([" ", None], None),
+        (None, None),
+    ],
+    ids=["repeated-with-blanks", "conflict", "only-blanks", "no-source-column"],
+)
+def test_preferred_surname_on_passthrough_rows(
+    tmp_path: Path,
+    source_values: list[str | None] | None,
+    expected: str | None,
+) -> None:
+    researchers = pd.DataFrame(
+        {
+            RESEARCHER_ID: [1, 2, 3],
+            "person_fullname": ["Tavian Farnwick", "Brenna Harlowe", "Marit Abberley"],
+            "person_surname": ["Farnwick", "Harlowe", "Abberley"],
+            "person_name": ["Tavian", "Brenna", "Marit"],
+            "scopus_author_id": [101.0, 999.0, float("nan")],
+        }
+    )
+    affiliations = range(91, 91 + len(source_values or [None]))
+    authors = pd.DataFrame(
+        {
+            AUTHOR_ID: 101,
+            "eid": "E-101",
+            "name": "Farnwick, Tavian",
+            "indexed_name": "Farnwick T.",
+            "initials": "T.",
+            "publication_range": "2021-2024",
+            "name_variants": "[]",
+            "subject_areas": "[]",
+            "affiliation_id": list(affiliations),
+            "affiliation_id_parent": 81,
+            "current_affiliation": True,
+        }
+    )
+    if source_values is not None:
+        authors["surname"] = source_values
+        authors["given_name"] = [
+            (
+                {"Farnwick-Merrow": "Tavian Edrin", "Merrow": "Tavian", "": ""}[value.strip()]
+                if value is not None
+                else None
+            )
+            for value in source_values
+        ]
+    regular_candidate = authors.iloc[[0]].assign(
+        author_id=102,
+        eid="E-102",
+        name="Abberley, Marit",
+        indexed_name="Abberley M.",
+        initials="M.",
+        affiliation_id_parent=82,
+    )
+    if source_values is not None:
+        regular_candidate["surname"] = "Abberley"
+        regular_candidate["given_name"] = "Marit"
+    authors = pd.concat(
+        [authors, regular_candidate],
+        ignore_index=True,
+    )
+    config = NameMatchingConfig(
+        researcher_file_path=tmp_path / "unused-staff.csv",
+        candidate_authors_file=tmp_path / "unused-authors.csv",
+        outputs=NameMatchingOutputs(directory=tmp_path),
+        existing_scopus_author_id_column="scopus_author_id",
+        enable_organisation_filter=False,
+    )
+
+    result = compute_name_matching(prepare_name_matching_inputs(researchers, authors), config)
+    save_name_matching_results(result, config)
+    output = pd.read_csv(config.outputs.resolved_researchers)
+    validated = MatchingOutputSchema.validate(output)
+    assert output[[AUTHOR_ID, "priority"]].values.tolist() == [[101, 0], [999, 0], [102, 1]]
+    assert output[AFFILIATION_IDS_CURRENT_PARENT].tolist() == ["[81]", "[]", "[82]"]
+    assert output[AFFILIATION_IDS_CURRENT].tolist()[2] == "[82]"
+    old_contract = output.drop(columns=AFFILIATION_IDS_CURRENT_PARENT)
+    pd.testing.assert_frame_equal(
+        MatchingOutputSchema.validate(old_contract),
+        validated.drop(columns=AFFILIATION_IDS_CURRENT_PARENT),
+    )
+    assert output.loc[:1, "surname"].isna().all()
+    assert pd.isna(output.loc[1, SURNAME_PREFERRED])
+    assert pd.isna(output.loc[1, GIVEN_NAME_PREFERRED])
+    if expected is None:
+        assert pd.isna(output.loc[0, SURNAME_PREFERRED])
+        assert pd.isna(output.loc[0, GIVEN_NAME_PREFERRED])
+    else:
+        assert output.loc[0, SURNAME_PREFERRED] == expected
+        assert output.loc[0, GIVEN_NAME_PREFERRED] == "Tavian Edrin"
 
 
 @pytest.mark.parametrize(

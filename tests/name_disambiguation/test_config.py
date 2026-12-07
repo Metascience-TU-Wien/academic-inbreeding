@@ -46,6 +46,8 @@ def test_config_resolves_shared_inputs_and_six_output_paths(tmp_path: Path) -> N
             "enable_reporting = false",
             "same_author_score_threshold = 5.0",
             "possible_author_score_threshold = 2.5",
+            "weighted_asjc_min_publications = 21",
+            "weighted_asjc_merge_threshold = 9.5",
         ],
     )
     config = load_name_disambiguation_config(config_path)
@@ -55,6 +57,8 @@ def test_config_resolves_shared_inputs_and_six_output_paths(tmp_path: Path) -> N
     assert config.enable_reporting is False
     assert config.same_author_score_threshold == 5.0
     assert config.possible_author_score_threshold == 2.5
+    assert config.weighted_asjc_min_publications == 21
+    assert config.weighted_asjc_merge_threshold == 9.5
     assert [path.name for path in config.outputs.all_paths()] == [
         "pair_decisions.csv",
         "clusters.csv",
@@ -72,7 +76,45 @@ def test_disambiguation_config_preserves_defaults(tmp_path: Path) -> None:
     assert config.enable_reporting is True
     assert config.same_author_score_threshold == 6.0
     assert config.possible_author_score_threshold == 3.0
+    assert config.weighted_asjc_min_publications == 8
+    assert config.weighted_asjc_merge_threshold == 8.0
     assert config.max_workers == 1
+    assert config.require_staff_asjc is True
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"), [("true", True), ("false", False), ('"false"', None), ("0", None)]
+)
+def test_picker_policy_requires_a_toml_boolean(
+    tmp_path: Path, setting: str, expected: bool | None
+) -> None:
+    """Load only Boolean overrides for the stage-owned picker rule."""
+    config_path = tmp_path / "pipeline.toml"
+    write_pipeline_config(config_path, section_options=[f"picker.require_staff_asjc = {setting}"])
+    if expected is None:
+        with pytest.raises(TypeError, match="require_staff_asjc"):
+            load_name_disambiguation_config(config_path)
+    else:
+        assert load_name_disambiguation_config(config_path).require_staff_asjc is expected
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("weighted_asjc_min_publications", "0"),
+        ("weighted_asjc_min_publications", "true"),
+        ("weighted_asjc_min_publications", "14.5"),
+        ("weighted_asjc_merge_threshold", "nan"),
+        ("weighted_asjc_merge_threshold", "inf"),
+        ("weighted_asjc_merge_threshold", "2.5"),
+    ],
+)
+def test_config_rejects_invalid_weighted_asjc_limits(tmp_path: Path, key: str, value: str) -> None:
+    """Reject nonpositive counts and unusable merge thresholds."""
+    config_path = tmp_path / "pipeline.toml"
+    write_pipeline_config(config_path, section_options=[f"{key} = {value}"])
+    with pytest.raises(ValueError, match=key):
+        load_name_disambiguation_config(config_path)
 
 
 def test_disambiguation_config_rejects_duplicate_upstream_and_external_paths(

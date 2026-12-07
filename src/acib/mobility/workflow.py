@@ -19,6 +19,7 @@ from acib.mobility.input import (
     MobilityInputs,
     enrich_authors_with_researcher_metadata,
     load_mobility_inputs,
+    with_resolved_scopus_history,
 )
 from acib.mobility.professors import prepare_professor_author_profiles
 from acib.mobility.schemas import (
@@ -85,10 +86,11 @@ def compute_mobility(inputs: MobilityInputs, config: MobilityConfig) -> Inbreedi
         authors=inputs.authors,
         researcher_metadata=inputs.researcher_metadata,
     )
-    resolved_authors = authors
+    # Resolve across the full artifact before professor filtering can hide a competing claim.
+    resolved_authors = with_resolved_scopus_history(authors)
     if config.enable_coaffiliated_professor_merge:
         resolved_authors = prepare_professor_author_profiles(
-            authors,
+            resolved_authors,
             professor_title_pattern=config.professor_title_pattern,
         )
         _logger.info(

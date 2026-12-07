@@ -36,6 +36,14 @@ Implemented contracts:
   can be null. Numeric author IDs are converted to `int64` from integer values
   or numeric strings; nullable affiliation IDs use pandas `Int64`. Other
   researcher metadata is retained as allowed extra columns.
+  New matching outputs append `surname_preferred` and `given_name_preferred`,
+  nullable strings from the original Scopus candidate `surname` and
+  `given_name`, respectively, keyed by author ID. Blank source
+  values are ignored; conflicting nonblank spellings after trimming leave
+  the field empty. This also applies to pre-resolved IDs, which may have no
+  candidate profile. The existing name fields retain their meaning. The new
+  columns are optional when validating existing artifacts; matching owns
+  them and rejects conflicting researcher metadata columns.
 - `DisambiguationAuthorSchema` (`schemas/authors.py`) validates prepared
   author rows at the pair-scoring boundary. The same module defines contracts
   for the four tabular disambiguation artifacts and extends the Scopus input
@@ -114,6 +122,30 @@ output names, or speculative configuration fields for the same path. Treat
 compatibility declarations as transitional and resolve them deliberately
 during migration.
 
+Disambiguation can opt in to a stage-owned pair-scoring profile through
+`[name_disambiguation].scoring_file`. Relative profile paths resolve from the
+repository root; absolute paths are accepted. This is a settings file, not a
+dataset or generated artifact. It owns `[thresholds]`, `[weights]`, and
+`[rules]` for that run, and the loader rejects inline scoring thresholds
+when a profile is configured. The optional profile-only rule
+`[rules].require_strong_anchor_for_initial_only_given_name_match` is a
+Boolean that defaults to `true`. The profile-only
+`[rules].max_publication_gap_years` is a positive integer that defaults
+to `25` and sets the inclusive maximum for a newly introduced gap during
+clustering and the limit for the corresponding pair diagnostic and undated
+fallback. A missing or invalid profile is a
+configuration error, not a trigger for producer execution. Without a
+profile, existing inline thresholds, default weights, and the default
+initial-only safeguard continue to work.
+
+Final selection has its own stage setting in `[name_disambiguation.picker]`.
+The Boolean `require_staff_asjc` defaults to `true`, also when the table is
+absent. Without staff subject codes or parent codes, the picker then requires
+manual review, even for one candidate with a current target affiliation.
+Set it to `false` explicitly to replay the prior policy, which still requires
+a current target affiliation when staff ASJC is absent. This setting does
+not belong in the pair-scoring profile and changes no paths or dependencies.
+
 External inputs and generated artifacts have different location rules. Dataset
 paths are user-configured under `[data]`; they may be relative or absolute and
 may point to any accessible directory, including the legacy repository. The
@@ -149,15 +181,29 @@ article data; statistical matching consumes the regression input artifact.
 The currently established artifact dependencies are:
 
 - `name_disambiguation` consumes
-  `name_matching.outputs.resolved_researchers`.
+  `name_matching.outputs.resolved_researchers` and the external article-author
+  and citation-edge datasets. It reads original structured names and
+  candidate ORCIDs from `[data].candidate_authors_file` for pair scoring.
+  The same CSV supplies explicitly recorded Scopus history and active-profile
+  metadata when replacing a historical candidate. Publication evidence is
+  indexed by the active ID without changing source author or affiliation slots.
+  Resolved historical IDs are exported in the existing selection contract.
+  When `[data].author_affiliations_file_path` is configured, it also consumes
+  that GeoPackage for address rules and to resolve parents of current Scopus
+  affiliation IDs from the same candidate CSV.
 - `mobility` consumes
   `name_disambiguation.outputs.final_author_selection`,
   `name_matching.outputs.resolved_researchers`, and the external
-  article-author and author-affiliation datasets.
+  article-author and author-affiliation datasets. It uses `selected_history`
+  from the selection artifact to map historical IDs after pairing source
+  author and affiliation slots. The existing author proxy carries the
+  resolved history for its selected profiles.
 - `regression` consumes `mobility.outputs.author_inbreeding_proxy`, the external
   `data.article_author_file_path`, the external
-  `data.article_impact_file_path` dataset, and an optional
-  `data.disruption_indicator_file_path`. It does not consume any
+  `data.article_impact_file_path` dataset when configured, and an optional
+  `data.disruption_indicator_file_path`. During input construction it uses the
+  proxy's `selected_history` to resolve IDs in the raw publication authorship
+  lists. It does not consume the Mobility article export or any
   `mobility_impact` artifact.
 - `statistical_matching` consumes `regression.outputs.regression_input`.
 
@@ -201,6 +247,8 @@ directory = "data/slurm/output/name_matching"
 max_workers = 3
 same_author_score_threshold = 6.0
 possible_author_score_threshold = 3.0
+weighted_asjc_min_publications = 8
+weighted_asjc_merge_threshold = 8.0
 
 [name_disambiguation.outputs]
 directory = "data/slurm/output/name_disambiguation"
@@ -256,10 +304,29 @@ The explicit `run-acib-pipeline` command remains a convenience for the matching
 and disambiguation sequence, not a general DAG scheduler.
 
 The disambiguation workflow validates the matcher artifact, prepares canonical
-author fields, validates publication-evidence tables, executes researcher
+author fields, validates publication-evidence tables and the configured
+GeoPackage's affiliation ID, city, and country projection, executes researcher
 batches, validates tabular outputs, and persists results. No freshness or stale
 artifact detection is performed; an existing artifact is checked only for
 presence and schema validity before runner reuse.
+Disambiguation uses `surname_preferred` for primary surname evidence and
+`given_name_preferred` for given-name evidence, each only when both matched
+profiles provide it. Otherwise the existing comparison for that field
+applies. These optional fields do not cause a producer rerun.
+
+The Scopus Name Matching artifact may include `affiliation_ids_current_parent`,
+an explicit-parent list for current affiliation rows, without a direct-ID
+fallback. When original current links can be indexed from the Scopus candidate
+CSV, Disambiguation pair scoring and final selection share that evidence and
+its GeoPackage-resolved parents. Pair scoring compares like with like and
+awards the configured bonus at most once. Final selection treats an original
+direct or resolved parent match to a target-university ID as one positive
+affiliation criterion; it excludes historical links and publication addresses
+from current evidence. Legacy Matching fields are used only when the original
+links cannot be indexed, not when an author has no current links in an
+available index. The existing final-selection affiliation metadata export is
+unchanged. Existing Matching artifacts without the additional column remain
+valid.
 
 Disambiguation tabular field names are centralized in
 `acib.name_disambiguation.constants`; researcher, author, publication, and

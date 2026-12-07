@@ -9,6 +9,18 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 
+@dataclass(frozen=True, slots=True)
+class StructuredProfileName:
+    """Normalized name from the original candidate CSV, before name matching.
+
+    :param surname: Unambiguous structured surname.
+    :param given_name: Structured given name, or empty if unavailable or ambiguous.
+    """
+
+    surname: str
+    given_name: str
+
+
 @dataclass(slots=True)
 class NameVariant:
     """A source-provided author-name variant and its canonical form.
@@ -91,6 +103,8 @@ class AuthorRecord:
     :param parent_id: Source parent identifier.
     :param historical_identifier: Historical Scopus IDs.
     :param raw: String-valued original source fields.
+    :param canonical_preferred_surname: Normalized preferred surname from the matching artifact.
+    :param canonical_preferred_given_name: Preferred given name from the matching artifact.
     """
 
     row_id: str
@@ -117,6 +131,8 @@ class AuthorRecord:
     parent_id: str = ""
     historical_identifier: str = ""
     raw: dict[str, str] = field(default_factory=dict)
+    canonical_preferred_surname: str = ""
+    canonical_preferred_given_name: str = ""
 
 
 @dataclass(slots=True)

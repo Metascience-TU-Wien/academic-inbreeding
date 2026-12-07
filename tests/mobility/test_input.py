@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
+from structlog.testing import capture_logs
 
 from acib.mobility.config import MobilityOutputs
 from acib.mobility.constants import (
@@ -24,6 +26,7 @@ from acib.mobility.inbreeding import (
 )
 from acib.mobility.input import (
     add_mobility_author_profile_ids,
+    apply_historical_author_ids,
     clean_affiliations,
     enrich_authors_with_researcher_metadata,
     general_asjc_subject_area_dict,
@@ -34,11 +37,13 @@ from acib.mobility.input import (
 )
 
 
-def test_selected_history_long_combines_disambiguated_and_historical_ids() -> None:
+@pytest.mark.parametrize("empty_history", ["{}", "", None])
+def test_selected_history_long_uses_the_selected_history_column_only(empty_history: object) -> None:
+    """An empty selection history must not revive legacy aliases."""
     resolved_authors = pd.DataFrame(
         {
             "selected_disambiguated_cluster_id": [1001, 1002],
-            "selected_history": ["{1001: [9001, 9002]}", "{}"],
+            "selected_history": ["{1001: [9001, 9002]}", empty_history],
             "historical_identifier": ["[8001, 9001]", "[8002]"],
         }
     )
@@ -48,9 +53,66 @@ def test_selected_history_long_combines_disambiguated_and_historical_ids() -> No
     assert result.to_dict(orient="records") == [
         {"current_author_id": 1001, "historical_author_id": 9001},
         {"current_author_id": 1001, "historical_author_id": 9002},
-        {"current_author_id": 1001, "historical_author_id": 8001},
-        {"current_author_id": 1002, "historical_author_id": 8002},
     ]
+
+
+def test_legacy_history_is_used_only_without_a_selected_history_column() -> None:
+    """Resolve nested legacy cells to a source ID rather than a synthetic profile ID."""
+    resolved_authors = pd.DataFrame(
+        {
+            "selected_disambiguated_cluster_id": [4103],
+            "selected_author_ids": ["[4103, 4104]"],
+            "mobility_author_profile_id": [-301],
+            "historical_identifier": ["[[4101], [4102]]"],
+        }
+    )
+    expected = [
+        {"current_author_id": 4103, "historical_author_id": 4101},
+        {"current_author_id": 4103, "historical_author_id": 4102},
+    ]
+
+    assert selected_history_long(resolved_authors).to_dict(orient="records") == expected
+
+    resolved_authors["selected_history"] = "{}"
+    assert selected_history_long(resolved_authors).empty
+
+
+def test_history_remapping_keeps_original_rows_and_affiliation_slots() -> None:
+    """Apply unique chains, but leave missing, cyclic, or conflicting claims alone."""
+    selections = pd.DataFrame(
+        {
+            "selected_author_ids": ["[4103]", "[4104]"],
+            "selected_history": [
+                "{4102: [4101], 4103: [4102, 4110], 4121: [4120], 4120: [4121], 4199: [4130]}",
+                "{4104: [4110]}",
+            ],
+        }
+    )
+    articles = pd.DataFrame(
+        {
+            "eid": ["fictional-paper"] * 8,
+            "author_ids": [4101, 4102, 4103, 4110, 4120, 4121, 4130, 4190],
+            "author_afids": [[501], [502], [503], [504], [505], [506], [507], [508]],
+            "unmapped_id": ["501", "502", "503", "504", "505", "506", "507", "508"],
+        },
+        index=[9, 8, 7, 6, 5, 4, 3, 2],
+    )
+
+    with capture_logs() as logs:
+        result = apply_historical_author_ids(articles, selections)
+
+    expected = articles.assign(author_ids=[4103, 4103, 4103, 4110, 4120, 4121, 4130, 4190])
+    pd.testing.assert_frame_equal(result, expected)
+    assert articles["author_ids"].tolist() == [4101, 4102, 4103, 4110, 4120, 4121, 4130, 4190]
+    unresolved = {
+        item["historical_author_id"]: item["reason"]
+        for item in logs
+        if item["log_level"] == "warning"
+    }
+    assert unresolved.keys() == {"4110", "4120", "4121", "4130"}
+    assert "conflicting targets" in unresolved["4110"]
+    assert "cycle" in unresolved["4120"] and "cycle" in unresolved["4121"]
+    assert "missing active target" in unresolved["4130"]
 
 
 def test_multi_id_profile_uses_one_canonical_mobility_id() -> None:

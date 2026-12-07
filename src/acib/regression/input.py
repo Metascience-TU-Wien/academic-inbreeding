@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,7 @@ from acib.mobility.inbreeding import (
 from acib.mobility.input import general_asjc_subject_area_dict
 from acib.name_disambiguation.constants import (
     AUTHOR_IDS,
+    SELECTED_AUTHOR_IDS,
     SELECTED_DISAMBIGUATED_CLUSTER_ID as SELECTED_CLUSTER_ID,
 )
 from acib.regression.constants import (
@@ -93,6 +95,10 @@ from acib.regression.fields import (
     field_share_diagnostics,
     impact_asjc_subject_area,
     professor_field_shares,
+)
+from acib.regression.history import (
+    remap_publication_author_slots,
+    resolve_mobility_proxy_history,
 )
 
 _logger = structlog.getLogger(__name__)
@@ -186,6 +192,7 @@ def build_professor_article_input(
         author_articles=author_articles,
         article_impacts=article_impacts,
         disruption_indicators=disruption_indicators,
+        author_aliases=resolve_mobility_proxy_history(authors),
     )
     authors_result = filter_regression_authors(
         authors=prepare_author_summary(authors),
@@ -228,6 +235,7 @@ def build_regression_inputs(
         author_articles=author_articles,
         article_impacts=article_impacts,
         disruption_indicators=disruption_indicators,
+        author_aliases=resolve_mobility_proxy_history(authors),
     )
     if ARTICLE_SUBTYPE not in articles.columns:
         raise KeyError(f"Regression article input is missing required column '{ARTICLE_SUBTYPE}'.")
@@ -345,12 +353,14 @@ def prepare_author_articles(
     author_articles: pd.DataFrame,
     article_impacts: pd.DataFrame | None = None,
     disruption_indicators: pd.DataFrame | None = None,
+    author_aliases: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
     """Normalize publication rows, enrich with impact/ASJC data, and explode author IDs.
 
     :param author_articles: Publication-author records.
     :param article_impacts: Optional impact records.
     :param disruption_indicators: Optional disruption indicators.
+    :param author_aliases: Resolved historical IDs from the Mobility proxy.
     :return: Prepared publication-author records.
     """
     result = merge_article_impact_indicators(
@@ -377,6 +387,11 @@ def prepare_author_articles(
         result[IMPACT_ASJC_FIELD_COLUMN] = result[CLASS_NAME].map(impact_asjc_subject_area)
     if AUTHOR_IDS in result:
         result[AUTHOR_IDS] = result[AUTHOR_IDS].map(author_identifier_values)
+        if author_aliases:
+            aliases = author_aliases
+            result[AUTHOR_IDS] = result[AUTHOR_IDS].map(
+                lambda identifiers: remap_publication_author_slots(identifiers, aliases)
+            )
         result[_PUBLICATION_AUTHOR_IDS] = result[AUTHOR_IDS].map(
             lambda identifiers: sorted(
                 {
@@ -744,10 +759,10 @@ def selected_author_ids_lookup_frame(*, authors: pd.DataFrame) -> pd.DataFrame:
     :param authors: Researcher records.
     :return: One row per normalized selected author ID.
     """
-    if "selected_author_ids" not in authors.columns:
+    if SELECTED_AUTHOR_IDS not in authors.columns:
         return pd.DataFrame()
     result = authors.copy()
-    result[AUTHOR_IDS] = result["selected_author_ids"].map(author_identifier_values)
+    result[AUTHOR_IDS] = result[SELECTED_AUTHOR_IDS].map(author_identifier_values)
     result = result.explode(AUTHOR_IDS, ignore_index=True)
     result[AUTHOR_IDS] = result[AUTHOR_IDS].map(normalize_author_identifier)
     return result

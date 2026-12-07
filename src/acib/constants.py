@@ -6,6 +6,8 @@
 RESEARCHER_ID = "sc_id"
 # This is the Scopus author-profile identifier, not the source database row ID.
 AUTHOR_ID = "author_id"
+ARTICLE_AFFILIATION_ID = "author_afids"
+ARTICLE_COVER_DATE = "cover_date"
 EID = "eid"
 
 # Shared author identity and evidence columns.
@@ -65,7 +67,9 @@ DOMAIN_SHARE_COLUMNS: tuple[str, ...] = (
 )
 UNIVERSITY_NAME = "university_name"
 SURNAME = "surname"
+SURNAME_PREFERRED = "surname_preferred"
 GIVEN_NAME = "given_name"
+GIVEN_NAME_PREFERRED = "given_name_preferred"
 HISTORICAL_IDENTIFIER = "historical_identifier"
 SUBJECT_AREAS = "subject_areas"
 INFERRED_ASJC_CODES = "inferred_asjc_codes"
@@ -77,6 +81,14 @@ AFFILIATION_ID_PARENT_CHATGPT = "affiliation_id_parent_chatgpt"
 AFFILIATION_ID_PARENT_SPLINK_CHATGPT = "affiliation_id_parent_splink_chatgpt"
 AFFILIATION_PARENT_SOURCE = "parent"
 AFFILIATION_UMBRELLA_ID = "umbrella_id"
+AFFILIATION_PARENT_COLUMNS = (
+    AFFILIATION_ID_PARENT_CHATGPT,
+    AFFILIATION_ID_PARENT,
+    AFFILIATION_PARENT_SOURCE,
+    AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
+    AFFILIATION_UMBRELLA_ID,
+)
 AFFILIATION_NAME = "affiliation_name"
 AFFILIATION_IDS_CURRENT = "affiliation_ids_current"
+AFFILIATION_IDS_CURRENT_PARENT = "affiliation_ids_current_parent"
 AFFILIATION_ID_CURRENT = "affiliation_id_current"

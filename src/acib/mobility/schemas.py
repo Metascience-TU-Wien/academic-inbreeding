@@ -42,7 +42,11 @@ from acib.mobility.constants import (
     N_AWAY_YEARS_DOMESTIC_PERIOD,
     UNMAPPED_AFFILIATION_ID,
 )
-from acib.name_disambiguation.constants import AUTHOR_IDS, SELECTED_AUTHOR_IDS
+from acib.name_disambiguation.constants import (
+    AUTHOR_IDS,
+    SELECTED_AUTHOR_IDS,
+    SELECTED_HISTORY,
+)
 
 
 class MobilityArticleAuthorSchema(pa.DataFrameModel):
@@ -116,6 +120,7 @@ class MobilityAuthorInbreedingOutputSchema(pa.DataFrameModel):
     """Validate author-level inbreeding and mobility summary rows."""
 
     author_ids: Series[int] = pa.Field(alias=AUTHOR_IDS, nullable=False)
+    selected_history: Series[Any] | None = pa.Field(alias=SELECTED_HISTORY, nullable=True)
     is_inbreeding_proxy: Series[Any] | None = pa.Field(alias=IS_INBREEDING_PROXY, nullable=True)
     median_coauthors_per_publication: Series[Any] | None = pa.Field(
         alias=MEDIAN_COAUTHORS_PER_PUBLICATION,

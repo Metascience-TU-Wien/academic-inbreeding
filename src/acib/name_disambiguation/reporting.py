@@ -28,6 +28,7 @@ from acib.name_disambiguation.constants import (
     CURRENT_AFFILIATION_OVERLAP_IDS,
     DECISION_LABEL,
     DISAMBIGUATED_CLUSTER_ID,
+    EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     GENDER_COMPATIBLE,
     INFERRED_COVERAGE,
     LEFT_AUTHOR_ID,
@@ -36,6 +37,7 @@ from acib.name_disambiguation.constants import (
     ORCID,
     OVERLAP_CODES,
     OVERLAP_COUNT,
+    PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
     PUBLICATION_END,
     PUBLICATION_START,
     RAW_SCORE,
@@ -44,6 +46,9 @@ from acib.name_disambiguation.constants import (
     RIGHT_AUTHOR_ID,
     RIGHT_CANONICAL_NAME,
     RIGHT_NAME,
+    SHORTENED_PRIMARY_SURNAME_LABEL,
+    SUBJECT_AREA_OVERLAP_LABEL,
+    TEMPORAL_GAP_CONFLICT_LABEL,
     TEMPORAL_HARD_CONFLICT_LABELS,
     UNIVERSITY_AFFILIATION_IDS,
 )
@@ -56,31 +61,45 @@ _TABLE2_COMPONENTS: list[tuple[str, str | tuple[str, ...], str]] = [
     ("email_exact", "email_exact", "no exact email match"),
     (
         "shared_initials",
-        ("shared_initials_2", "shared_initials_gt2", "initials_conflict"),
+        (
+            "shared_initials_1_exact_surname",
+            "shared_initials_2",
+            "shared_initials_gt2",
+            "initials_conflict",
+        ),
         "no scored initials evidence",
     ),
     (
         "shared_first_name",
-        ("shared_first_name_general", "shared_first_name_nongeneral"),
+        (
+            "shared_first_name_general",
+            "shared_first_name_nongeneral",
+            EXACT_TRANSPOSED_NAME_MATCH_LABEL,
+        ),
         "no scored shared first-name evidence",
     ),
-    ("author_address_match", "author_address_match", "no author-linked city/country match"),
+    (
+        PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+        PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
+        "no conflicting fully spelled-out preferred given names",
+    ),
+    (
+        SHORTENED_PRIMARY_SURNAME_LABEL,
+        SHORTENED_PRIMARY_SURNAME_LABEL,
+        "no shortened primary surname penalty",
+    ),
+    ("author_address_match", "author_address_match", "no shared direct affiliation address pair"),
     ("shared_coauthors", "shared_coauthors", "no scored shared coauthor evidence"),
     ("grant_number_match", "grant_number_match", "no shared grant number"),
     (
         "publication_address_match",
         "publication_address_match",
-        "no publication-linked city/country match",
+        "no additional shared coauthor city/country pair",
     ),
     (
-        "article_subject_overlap",
-        "article_subject_overlap",
-        "no article parent subject-category overlap",
-    ),
-    (
-        "profile_subject_overlap",
-        "profile_subject_overlap",
-        "no profile parent subject-category overlap",
+        SUBJECT_AREA_OVERLAP_LABEL,
+        SUBJECT_AREA_OVERLAP_LABEL,
+        "no specific or parent ASJC overlap",
     ),
     ("journal_match", "journal_match", "no matching journal"),
     ("self_citation", "self_citation", "no self-citation relation found"),
@@ -150,6 +169,12 @@ def render_text_report(
                 "  decision_explanation=The raw score summarizes matching evidence, but the "
                 "hard publication-history safeguard takes precedence, so these profiles "
                 "remain distinct."
+            )
+        if any(c["label"] == TEMPORAL_GAP_CONFLICT_LABEL for c in components):
+            lines.append(
+                "  temporal_note=The pairwise date gap is diagnostic for pair scoring. "
+                "Clustering checks observed publication years or uses the legacy veto "
+                "when dated evidence is incomplete."
             )
         lines.append("")
     lines.extend(["Clusters", "-" * 8])

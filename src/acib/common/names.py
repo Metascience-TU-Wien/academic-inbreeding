@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable, Sequence
 
 try:
     import regex
@@ -396,6 +397,38 @@ def _p4_first_full_given_name(given_name: str) -> str:
     return next((token for token in tokens if len(token) > 1), "")
 
 
+def unmatched_name_tokens(
+    left: Sequence[str], right: Sequence[str], *, compatible: Callable[[str, str], bool]
+) -> tuple[list[str], list[str]]:
+    """Return tokens left over after maximum one-to-one name alignment.
+
+    :param left: First token sequence, including any repeated tokens.
+    :param right: Second token sequence, including any repeated tokens.
+    :param compatible: Token comparison policy for the calling rule.
+    :return: Unmatched tokens from each side, in source order.
+    """
+    owners: dict[int, int] = {}
+
+    def assign(left_index: int, visited: set[int]) -> bool:
+        token = left[left_index]
+        for right_index in sorted(range(len(right)), key=lambda index: token != right[index]):
+            if right_index in visited or not compatible(token, right[right_index]):
+                continue
+            visited.add(right_index)
+            if right_index not in owners or assign(owners[right_index], visited):
+                owners[right_index] = left_index
+                return True
+        return False
+
+    for index in range(len(left)):
+        assign(index, set())
+    matched_left = set(owners.values())
+    return (
+        [token for index, token in enumerate(left) if index not in matched_left],
+        [token for index, token in enumerate(right) if index not in owners],
+    )
+
+
 def _p4_all_given_components_compatible(
     left: str, right: str, *, enable_given_name_aliases: bool
 ) -> bool:
@@ -433,17 +466,8 @@ def _p4_all_given_components_compatible(
             enable_given_name_aliases=enable_given_name_aliases,
         )
 
-    def assign(index: int, used_right: set[int]) -> bool:
-        if index == len(left_tokens):
-            return True
-        return any(
-            compatible(left_tokens[index], right_tokens[right_index])
-            and assign(index + 1, used_right | {right_index})
-            for right_index in range(len(right_tokens))
-            if right_index not in used_right
-        )
-
-    return assign(0, set())
+    unmatched_left, _ = unmatched_name_tokens(left_tokens, right_tokens, compatible=compatible)
+    return not unmatched_left
 
 
 def _p4_maria_marie_with_initial_support(left: str, right: str) -> bool:

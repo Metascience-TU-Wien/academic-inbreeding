@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 import itertools
+from collections import defaultdict
+from collections.abc import Sequence
 
 import pandas as pd
+
+from acib.constants import RESEARCHER_ID
 
 from .constants import (
     COMPONENTS,
@@ -35,11 +39,16 @@ from .constants import (
     STRONG_INITIAL_ONLY_ANCHOR_LABELS,
     TEMPORAL_CONFLICT_OVERRIDE_ANCHOR_LABELS,
     TEMPORAL_HARD_CONFLICT_LABELS,
-    TRANSPOSED_NAME_FIELDS_LABEL,
+    TEMPORAL_HARD_GAP_YEARS,
 )
 from .models import AuthorRecord, PairwiseDecision, ScoreComponent
+from .name_alignment import (
+    align_preferred_names_for_scoring,
+    align_title_name_for_scoring,
+)
 from .parsing import author_records_from_frame
 from .scoring_common import SEVERE_CONFLICT_LABELS, sigmoid
+from .scoring_config import DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
 from .scoring_context import (
     FirstNameFrequencyIndex,
     PublicationEvidenceIndex,
@@ -47,6 +56,7 @@ from .scoring_context import (
     build_first_name_frequency_index,
     build_publication_evidence_index,
     build_scoring_context,
+    pair_scoring_weights,
 )
 from .scoring_evidence import (
     score_author_linked_address,
@@ -59,8 +69,14 @@ from .scoring_evidence import (
     score_publication_range_consistency,
     score_shared_coauthors,
     score_subject_areas,
+    score_weighted_specific_subject_areas,
 )
-from .scoring_name import AuthorNames, build_author_names, score_name_evidence
+from .scoring_name import (
+    AuthorNames,
+    build_author_names,
+    score_name_evidence,
+    score_shortened_primary_surname,
+)
 
 
 def score_all_pairs(
@@ -85,25 +101,21 @@ def score_all_pairs(
     if isinstance(authors, pd.DataFrame):
         context = context or build_scoring_context(authors, article_author_df, name_frequency_df)
         author_records = author_records_from_frame(authors)
-        decisions = [
-            score_pair(
-                left,
-                right,
-                context=context,
-                same_author_score_threshold=same_author_score_threshold,
-                possible_author_score_threshold=possible_author_score_threshold,
-            )
-            for left, right in itertools.combinations(author_records, 2)
-        ]
-        return pd.DataFrame(decision_to_record(decision) for decision in decisions)
-
-    author_records = ensure_author_records(authors)
-    context = context or build_scoring_context(author_records, article_author_df, name_frequency_df)
+    else:
+        author_records = ensure_author_records(authors)
+        context = context or build_scoring_context(
+            author_records, article_author_df, name_frequency_df
+        )
+    batches: dict[str, list[AuthorRecord]] = defaultdict(list)
+    for author in author_records:
+        if researcher_id := author.raw.get(RESEARCHER_ID):
+            batches[researcher_id].append(author)
     decisions = [
         score_pair(
             left,
             right,
             context=context,
+            surname_witnesses=batches.get(left.raw.get(RESEARCHER_ID, ""), ()),
             same_author_score_threshold=same_author_score_threshold,
             possible_author_score_threshold=possible_author_score_threshold,
         )
@@ -117,6 +129,7 @@ def score_pair(
     right: AuthorRecord,
     *,
     context: ScoringContext | None = None,
+    surname_witnesses: Sequence[AuthorRecord] = (),
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
 ) -> PairwiseDecision:
@@ -124,45 +137,126 @@ def score_pair(
 
     :param left: First author profile.
     :param right: Second author profile.
-    :param context: Optional reusable publication and name-frequency indices.
+    :param context: Optional reusable scoring indices.
+    :param surname_witnesses: Optional profiles for same-researcher surname corroboration.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
     :return: Pairwise score, confidence, classification, and evidence components.
     """
     components: list[ScoreComponent] = []
+    weights = pair_scoring_weights(context)
 
     if left.orcid and right.orcid:
         if left.orcid == right.orcid:
-            components.append(ScoreComponent("orcid_match", 100.0, "matching ORCID identifiers"))
+            components.append(
+                ScoreComponent("orcid_match", weights.orcid_match, "matching ORCID identifiers")
+            )
         else:
             components.append(
-                ScoreComponent("orcid_conflict", -100.0, "different ORCID identifiers")
+                ScoreComponent(
+                    "orcid_conflict", weights.orcid_conflict, "different ORCID identifiers"
+                )
             )
 
-    left_names = build_author_names(left)
-    right_names = build_author_names(right)
+    name_left = align_title_name_for_scoring(left, (right, *surname_witnesses))
+    name_right = align_title_name_for_scoring(right, (left, *surname_witnesses))
+    for original, aligned in ((left, name_left), (right, name_right)):
+        if original is not aligned:
+            components.append(
+                ScoreComponent(
+                    "title_polluted_name_fields",
+                    0.0,
+                    f"repartitioned a title-polluted name for profile {original.author_id} "
+                    "using unambiguous structured names in the researcher batch",
+                )
+            )
+    left_names = build_author_names(name_left)
+    right_names = build_author_names(name_right)
+    left_primary = context.structured_profile_names.get(left.author_id) if context else None
+    right_primary = context.structured_profile_names.get(right.author_id) if context else None
+    structured_given_names = (
+        (
+            left_primary.given_name if name_left is left else name_left.canonical_given_name,
+            right_primary.given_name if name_right is right else name_right.canonical_given_name,
+        )
+        if left_primary is not None and right_primary is not None
+        else None
+    )
+    preferred_surnames = (
+        (name_left.canonical_preferred_surname, name_right.canonical_preferred_surname)
+        if name_left.canonical_preferred_surname and name_right.canonical_preferred_surname
+        else None
+    )
+    preferred_given_names = (
+        (name_left.canonical_preferred_given_name, name_right.canonical_preferred_given_name)
+        if name_left.canonical_preferred_given_name and name_right.canonical_preferred_given_name
+        else None
+    )
 
-    components.extend(score_name_evidence(left_names, right_names, context=context))
-    components.extend(score_email_evidence(left, right))
-    components.extend(score_author_linked_address(left, right))
-    components.extend(score_current_affiliation_id(left, right))
-    components.extend(score_publication_range_consistency(left, right))
+    components.extend(
+        score_name_evidence(
+            left_names,
+            right_names,
+            context=context,
+            structured_given_names=structured_given_names,
+            preferred_surnames=preferred_surnames,
+            preferred_given_names=preferred_given_names,
+            preferred_alignment=align_preferred_names_for_scoring(
+                name_left, name_right, surname_witnesses
+            ),
+        )
+    )
+    components.extend(score_shortened_primary_surname(name_left, name_right, context=context))
+    components.extend(score_email_evidence(left, right, weights=weights))
+    components.extend(score_author_linked_address(left, right, context=context))
+    components.extend(score_current_affiliation_id(left, right, weights=weights, context=context))
+    components.extend(
+        score_publication_range_consistency(
+            left,
+            right,
+            max_publication_gap_years=(
+                context.max_publication_gap_years
+                if context is not None
+                else TEMPORAL_HARD_GAP_YEARS
+            ),
+        )
+    )
     components.extend(score_shared_coauthors(left, right, context=context))
     components.extend(score_grant_numbers(left, right, context=context))
     components.extend(score_publication_address(left, right, context=context))
-    components.extend(score_subject_areas(left, right, context=context))
+    if (
+        context is not None
+        and context.publication_index is not None
+        and context.uses_weighted_asjc(left.author_id, right.author_id)
+    ):
+        components.extend(
+            score_weighted_specific_subject_areas(
+                left.author_id, right.author_id, context.publication_index, weights=weights
+            )
+        )
+        same_author_score_threshold = context.weighted_asjc_merge_threshold
+    else:
+        components.extend(score_subject_areas(left, right, context=context))
     components.extend(score_journal_overlap(left, right, context=context))
 
     if context and context.publication_index is not None:
-        components.extend(score_citation_relationships(left, right, context.publication_index))
+        components.extend(
+            score_citation_relationships(left, right, context.publication_index, weights=weights)
+        )
 
     raw_score = round(sum(component.weight for component in components), 3)
-    confidence = round(sigmoid(raw_score / 4.0), 3)
+    # Very large configured penalties already round to zero confidence.
+    confidence = 0.0 if raw_score < -100.0 else round(sigmoid(raw_score / 4.0), 3)
     label = classify_pair(
         components,
         raw_score,
         same_author_score_threshold=same_author_score_threshold,
         possible_author_score_threshold=possible_author_score_threshold,
+        require_initial_only_anchor=(
+            context.require_initial_only_anchor
+            if context is not None
+            else DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
+        ),
     )
     return PairwiseDecision(
         left=left,
@@ -180,6 +274,7 @@ def classify_pair(
     *,
     same_author_score_threshold: float = 6.0,
     possible_author_score_threshold: float = 3.0,
+    require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
 ) -> str:
     """Map a scored pair to the public decision labels used by clustering.
 
@@ -187,6 +282,7 @@ def classify_pair(
     :param raw_score: Combined score for the pair.
     :param same_author_score_threshold: Minimum score for a same-author decision.
     :param possible_author_score_threshold: Minimum score for a possible-match decision.
+    :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :return: ``same_author``, ``possible_same_author``, or ``distinct``.
     """
     if any(
@@ -204,7 +300,9 @@ def classify_pair(
         if raw_score >= possible_author_score_threshold:
             return "possible_same_author"
         return "distinct"
-    if has_weak_name_bridge_risk(components) and not has_strong_weak_name_bridge_anchor(components):
+    if has_weak_name_bridge_risk(
+        components, include_initial_only_match=require_initial_only_anchor
+    ) and not has_strong_weak_name_bridge_anchor(components):
         if raw_score >= possible_author_score_threshold:
             return "possible_same_author"
         return "distinct"
@@ -226,17 +324,20 @@ def has_initial_only_later_given_initial_risk(components: list[ScoreComponent]) 
     )
 
 
-def has_weak_name_bridge_risk(components: list[ScoreComponent]) -> bool:
+def has_weak_name_bridge_risk(
+    components: list[ScoreComponent],
+    *,
+    include_initial_only_match: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
+) -> bool:
     """Check whether the pair relies on one of the weak name-bridge labels.
 
     :param components: Pairwise evidence components.
+    :param include_initial_only_match: Whether to include a single initial matching a full name.
     :return: Whether a weak name-bridge label is present.
     """
-    weak_labels = {
-        INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL,
-        GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
-        TRANSPOSED_NAME_FIELDS_LABEL,
-    }
+    weak_labels = {GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL}
+    if include_initial_only_match:
+        weak_labels.add(INITIAL_ONLY_GIVEN_NAME_MATCH_LABEL)
     return any(component.label in weak_labels for component in components)
 
 

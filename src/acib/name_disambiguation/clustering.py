@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from itertools import product
+from collections.abc import Iterable, Mapping, Set as AbstractSet
+from itertools import pairwise, product
 from typing import Any
 
 import pandas as pd
@@ -26,10 +27,14 @@ from acib.name_disambiguation.constants import (
     ORCID,
     PUBLICATION_END,
     PUBLICATION_START,
+    RAW_SCORE,
     RIGHT_AUTHOR_ID,
     ROW_ID,
     SUBJECT_AREA_LABELS,
+    TEMPORAL_CONFLICT_OVERRIDE_ANCHOR_LABELS,
+    TEMPORAL_GAP_CONFLICT_LABEL,
     TEMPORAL_HARD_CONFLICT_LABELS,
+    TEMPORAL_HARD_GAP_YEARS,
 )
 from acib.name_matching.constants import INDEXED_NAME, NAME
 
@@ -46,53 +51,38 @@ _HARD_DISTINCT_COMPONENT_LABELS = (
 
 
 def cluster_authors(
-    authors: pd.DataFrame | list[AuthorRecord], decisions: pd.DataFrame
+    authors: pd.DataFrame | list[AuthorRecord],
+    decisions: pd.DataFrame,
+    *,
+    publication_years: Mapping[str, AbstractSet[int]] | None = None,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
 ) -> pd.DataFrame:
     """Build identity clusters from author records or a prepared author frame.
 
     :param authors: Canonicalized author rows or typed author records.
     :param decisions: Pairwise decisions used to form and constrain clusters.
+    :param publication_years: Observed publication years by author ID, if available.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
     :return: One row per author profile with its assigned cluster metadata.
     """
     if isinstance(authors, pd.DataFrame):
-        return cluster_author_frame(authors=authors, decisions=decisions)
+        return cluster_author_frame(
+            authors,
+            decisions,
+            publication_years=publication_years,
+            max_publication_gap_years=max_publication_gap_years,
+        )
 
     author_records = ensure_author_records(authors=authors)
-    parent = {author.author_id: author.author_id for author in author_records}
-    members_by_root = {author.author_id: {author.author_id} for author in author_records}
-    hard_distinct_pairs = hard_distinct_author_pairs(decisions)
-
-    def find(author_id: str) -> str:
-        while parent[author_id] != author_id:
-            parent[author_id] = parent[parent[author_id]]
-            author_id = parent[author_id]
-        return author_id
-
-    def union(left_id: str, right_id: str) -> None:
-        if left_id not in parent or right_id not in parent:
-            return
-        left_root = find(left_id)
-        right_root = find(right_id)
-        if components_have_hard_distinct_pair(
-            members_by_root[left_root],
-            members_by_root[right_root],
-            hard_distinct_pairs,
-        ):
-            return
-        if left_root != right_root:
-            parent[right_root] = left_root
-            members_by_root[left_root].update(members_by_root.pop(right_root))
-
-    for decision in decisions.itertuples(index=False):
-        if getattr(decision, DECISION_LABEL) == "same_author":
-            union(
-                str(getattr(decision, LEFT_AUTHOR_ID)),
-                str(getattr(decision, RIGHT_AUTHOR_ID)),
-            )
-
+    roots = _cluster_roots(
+        (author.author_id for author in author_records),
+        decisions,
+        publication_years or {},
+        max_publication_gap_years=max_publication_gap_years,
+    )
     grouped: dict[str, list[AuthorRecord]] = defaultdict(list)
     for author in author_records:
-        grouped[find(author.author_id)].append(author)
+        grouped[roots[author.author_id]].append(author)
 
     cluster_rows: list[dict[str, object]] = []
     for index, members in enumerate(
@@ -223,48 +213,152 @@ def components_have_hard_distinct_pair(
     )
 
 
-def cluster_author_frame(authors: pd.DataFrame, decisions: pd.DataFrame) -> pd.DataFrame:
+def _uncovered_gap(
+    left_years: AbstractSet[int], right_years: AbstractSet[int], max_publication_gap_years: int
+) -> bool:
+    """Detect any long merged gap not contained in an existing gap.
+
+    :param left_years: Observed years in the first component.
+    :param right_years: Observed years in the second component.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
+    :return: Whether merging creates a new unsupported gap.
+    """
+
+    def gaps(years: AbstractSet[int]) -> list[tuple[int, int]]:
+        return [(a, b) for a, b in pairwise(sorted(years)) if b - a > max_publication_gap_years]
+
+    existing = gaps(left_years) + gaps(right_years)
+    return any(
+        not any(start <= a and b <= end for start, end in existing)
+        for a, b in gaps(left_years | right_years)
+    )
+
+
+def _legacy_gap_pairs(decisions: pd.DataFrame) -> set[frozenset[str]]:
+    """Recover the previous pairwise veto for merges lacking dated evidence.
+
+    :param decisions: Pair decisions retaining the original range-based gap diagnostic.
+    :return: Pairs that the previous rule would prohibit from sharing a cluster.
+    """
+    result: set[frozenset[str]] = set()
+    if COMPONENTS not in decisions:
+        return result
+    for row in decisions.itertuples(index=False):
+        labels = component_labels(getattr(row, COMPONENTS))
+        if TEMPORAL_GAP_CONFLICT_LABEL in labels and (
+            getattr(row, DECISION_LABEL) == "distinct"
+            or not labels & TEMPORAL_CONFLICT_OVERRIDE_ANCHOR_LABELS
+        ):
+            result.add(
+                frozenset((str(getattr(row, LEFT_AUTHOR_ID)), str(getattr(row, RIGHT_AUTHOR_ID))))
+            )
+    return result
+
+
+def _cluster_roots(
+    author_ids: Iterable[str],
+    decisions: pd.DataFrame,
+    years_by_id: Mapping[str, AbstractSet[int]],
+    *,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
+) -> dict[str, str]:
+    """Merge ranked identity edges, revisiting temporal vetoes after cluster growth.
+
+    :param author_ids: Profile IDs in the batch.
+    :param decisions: Pairwise decisions and conflict diagnostics.
+    :param years_by_id: Observed dated evidence per profile, excluding inferred bounds.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
+    :return: Connected component roots by profile ID.
+    """
+    parents = {author_id: author_id for author_id in author_ids}
+    members = {author_id: {author_id} for author_id in parents}
+    permanent_vetoes = hard_distinct_author_pairs(decisions)
+    legacy_vetoes = _legacy_gap_pairs(decisions)
+    years: dict[str, AbstractSet[int]] = {
+        author_id: years_by_id.get(author_id, frozenset()) for author_id in parents
+    }
+    complete = {author_id: bool(observed) for author_id, observed in years.items()}
+
+    def find(author_id: str) -> str:
+        while parents[author_id] != author_id:
+            parents[author_id] = parents[parents[author_id]]
+            author_id = parents[author_id]
+        return author_id
+
+    ranked_edges: list[tuple[float, str, str]] = []
+    for row in decisions.itertuples(index=False):
+        if getattr(row, DECISION_LABEL) != "same_author":
+            continue
+        first, second = sorted(
+            (str(getattr(row, LEFT_AUTHOR_ID)), str(getattr(row, RIGHT_AUTHOR_ID)))
+        )
+        if first in parents and second in parents:
+            score = getattr(row, RAW_SCORE, 0.0)
+            ranked_edges.append((-float(score) if pd.notna(score) else 0.0, first, second))
+
+    pending = dict.fromkeys(sorted(ranked_edges), (0, 0))
+    while pending:
+        merged = False
+        for edge, previous_sizes in list(pending.items()):
+            _, first, second = edge
+            left, right = find(first), find(second)
+            if left == right or components_have_hard_distinct_pair(
+                members[left], members[right], permanent_vetoes
+            ):
+                del pending[edge]
+                continue
+            sizes = (len(members[left]), len(members[right]))
+            if sizes == previous_sizes:
+                continue
+            fully_dated = complete[left] and complete[right]
+            blocked = (
+                _uncovered_gap(years[left], years[right], max_publication_gap_years)
+                if fully_dated
+                else components_have_hard_distinct_pair(
+                    members[left], members[right], legacy_vetoes
+                )
+            )
+            if blocked:
+                pending[edge] = sizes
+                continue
+            parents[right] = left
+            members[left].update(members.pop(right))
+            years[left] = years[left] | years.pop(right)
+            complete.pop(right)
+            complete[left] = fully_dated
+            del pending[edge]
+            merged = True
+            # Reconsider a previously blocked stronger edge before taking a weaker one.
+            break
+        if not merged:
+            break
+    return {author_id: find(author_id) for author_id in parents}
+
+
+def cluster_author_frame(
+    authors: pd.DataFrame,
+    decisions: pd.DataFrame,
+    *,
+    publication_years: Mapping[str, AbstractSet[int]] | None = None,
+    max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS,
+) -> pd.DataFrame:
     """Cluster canonical author rows while preserving dataframe metadata.
 
     :param authors: Prepared author rows.
     :param decisions: Pairwise identity decisions.
+    :param publication_years: Observed publication years by author ID, if available.
+    :param max_publication_gap_years: Maximum newly introduced gap between observed years.
     :return: Cluster membership rows with representative profile metadata.
     """
-    parent = {author_id: author_id for author_id in authors[AUTHOR_ID].astype(str).tolist()}
-    members_by_root = {author_id: {author_id} for author_id in parent}
-    hard_distinct_pairs = hard_distinct_author_pairs(decisions)
-
-    def find(author_id: str) -> str:
-        while parent[author_id] != author_id:
-            parent[author_id] = parent[parent[author_id]]
-            author_id = parent[author_id]
-        return author_id
-
-    def union(left_id: str, right_id: str) -> None:
-        if left_id not in parent or right_id not in parent:
-            return
-        left_root = find(left_id)
-        right_root = find(right_id)
-        if components_have_hard_distinct_pair(
-            members_by_root[left_root],
-            members_by_root[right_root],
-            hard_distinct_pairs,
-        ):
-            return
-        if left_root != right_root:
-            parent[right_root] = left_root
-            members_by_root[left_root].update(members_by_root.pop(right_root))
-
-    for decision in decisions.itertuples(index=False):
-        if getattr(decision, DECISION_LABEL) == "same_author":
-            union(
-                str(getattr(decision, LEFT_AUTHOR_ID)),
-                str(getattr(decision, RIGHT_AUTHOR_ID)),
-            )
-
+    roots = _cluster_roots(
+        authors[AUTHOR_ID].astype(str),
+        decisions,
+        publication_years or {},
+        max_publication_gap_years=max_publication_gap_years,
+    )
     members_by_cluster: dict[str, list[str]] = defaultdict(list)
     for author_id in authors[AUTHOR_ID].astype(str).tolist():
-        members_by_cluster[find(author_id)].append(author_id)
+        members_by_cluster[roots[author_id]].append(author_id)
 
     authors_indexed = authors.copy()
     authors_indexed[_CLUSTER_AUTHOR_ID_COLUMN] = authors_indexed[AUTHOR_ID].astype(str)

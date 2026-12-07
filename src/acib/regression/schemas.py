@@ -113,6 +113,9 @@ class RegressionDisruptionInputSchema(pa.DataFrameModel):
 class RegressionMobilityAuthorInputSchema(MobilityAuthorInbreedingOutputSchema):
     """Extend the mobility proxy contract with regression-required fields.
 
+    The inherited optional ``selected_history`` supplies historical IDs for a
+    rebuild. Proxies without that column retain direct-ID matching.
+
     :param sc_id: Researcher identifier used for author-level aggregation.
     :param first_date: First observed publication date used for career entry.
     """
