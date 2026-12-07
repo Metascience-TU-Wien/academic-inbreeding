@@ -42,6 +42,7 @@ from acib.name_disambiguation.constants import (
 )
 
 from .asjc import asjc_entry, is_level_two_asjc_code, level_two_asjc_code
+from .current_affiliations import CurrentAffiliationIndex
 from .models import AuthorRecord, StructuredProfileName
 from .parsing import (
     author_from_row,
@@ -144,6 +145,7 @@ class ScoringContext:
     :param require_initial_only_anchor: Require strong evidence for an initial-only name match.
     :param max_publication_gap_years: Maximum newly introduced publication gap during clustering.
     :param picker_profile_asjc: Supplemental profile codes used only by regular final selection.
+    :param current_affiliations: Original current-affiliation evidence for scoring and selection.
     """
 
     publication_index: PublicationEvidenceIndex | None = None
@@ -157,6 +159,7 @@ class ScoringContext:
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
     max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
     picker_profile_asjc: dict[str, frozenset[int]] = field(default_factory=dict)
+    current_affiliations: CurrentAffiliationIndex | None = None
 
     def uses_weighted_asjc(self, left_id: str, right_id: str) -> bool:
         """Check whether both profiles meet the distinct publication minimum.
@@ -193,6 +196,7 @@ def build_scoring_context(
     author_addresses: dict[str, frozenset[CityCountry]] | None = None,
     affiliation_addresses: dict[str, CityCountry] | None = None,
     structured_profile_names: dict[str, StructuredProfileName] | None = None,
+    current_affiliations: CurrentAffiliationIndex | None = None,
     author_aliases: dict[str, str] | None = None,
     weighted_asjc_min_publications: int = DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     weighted_asjc_merge_threshold: float = DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
@@ -209,6 +213,7 @@ def build_scoring_context(
     :param author_addresses: Optional normalized direct affiliation address index.
     :param affiliation_addresses: Optional normalized affiliation location lookup.
     :param structured_profile_names: Optional original normalized profile names by Scopus ID.
+    :param current_affiliations: Original current-affiliation evidence for scoring and selection.
     :param author_aliases: Resolved historical publication-owner IDs.
     :param weighted_asjc_min_publications: Minimum distinct publications per eligible profile.
     :param weighted_asjc_merge_threshold: Minimum score for merging an eligible pair.
@@ -235,6 +240,7 @@ def build_scoring_context(
         author_addresses=author_addresses if author_addresses is not None else {},
         affiliation_addresses=affiliation_addresses if affiliation_addresses is not None else {},
         structured_profile_names=structured_profile_names or {},
+        current_affiliations=current_affiliations,
         weighted_asjc_min_publications=weighted_asjc_min_publications,
         weighted_asjc_merge_threshold=weighted_asjc_merge_threshold,
         scoring_weights=scoring_weights,

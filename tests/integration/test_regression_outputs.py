@@ -7,6 +7,7 @@ from ast import literal_eval
 from dataclasses import replace
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
@@ -193,11 +194,15 @@ def test_explicit_regression_builder_consumes_mobility_history(
     config_path = tmp_path / "pipeline.toml"
     candidate_path = tmp_path / "candidates.csv"
     article_path = tmp_path / "articles.csv"
+    affiliation_path = tmp_path / "affiliations.gpkg"
     contents = (PROJECT_ROOT / "config/pipeline_synthetic.toml").read_text(encoding="utf-8")
     for stage in ("name_matching", "name_disambiguation", "mobility", "regression"):
         contents = contents.replace(f"data/output/synthetic/{stage}", (tmp_path / stage).as_posix())
     contents = contents.replace("data/test/synthetic/article_authors.csv", article_path.as_posix())
     contents = contents.replace("data/test/synthetic/scopus_authors.csv", candidate_path.as_posix())
+    contents = contents.replace(
+        "data/test/synthetic/author_affiliations.gpkg", affiliation_path.as_posix()
+    )
     contents = contents.replace("max_workers = 5", "max_workers = 1")
     preamble, regression = contents.split("[regression.dependent_variables]\n", maxsplit=1)
     metadata = regression.split("[regression.outcome_metadata.hazen_perc_med]", maxsplit=1)[1]
@@ -214,11 +219,20 @@ def test_explicit_regression_builder_consumes_mobility_history(
     )
     provisional.loc[provisional["author_id"].eq(990000005), "affiliation_id_parent"] = 60018163
     provisional.to_csv(candidate_path, index=False)
+    affiliation = provisional.loc[provisional["author_id"].eq(990000005), "affiliation_id"].iloc[0]
+    hierarchy = gpd.read_file(fixture_dir / "author_affiliations.gpkg")
+    # Keep the synthetic target link valid in the authoritative hierarchy too.
+    department = hierarchy["affiliation_id"].eq(affiliation)
+    hierarchy.loc[department, "affiliation_id_parent"] = 60018163
+    university = hierarchy.loc[department].assign(affiliation_id=60018163)
+    gpd.GeoDataFrame(pd.concat([hierarchy, university]), crs=hierarchy.crs).to_file(
+        affiliation_path, driver="GPKG", index=False
+    )
     regression_config = load_regression_config(config_path)
     mobility = load_mobility_config(config_path)
     assert regression_config.mobility_author_proxy == mobility.outputs.author_inbreeding_proxy
     assert regression_config.article_author_file_path == article_path
-    assert mobility.affiliations == fixture_dir / "author_affiliations.gpkg"
+    assert mobility.affiliations == affiliation_path
     monkeypatch.chdir(tmp_path)
     argv = ["--config", str(config_path), "--validate-paths"]
 
@@ -227,9 +241,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert not regression_config.mobility_author_proxy.exists()
     assert not regression_config.outputs.regression_input.exists()
     articles = pd.read_csv(fixture_dir / "article_authors.csv").assign(subtype="ar")
-    affiliation = str(
-        provisional.loc[provisional["author_id"].eq(990000005), "affiliation_id"].iloc[0]
-    )
+    affiliation = str(affiliation)
     extra = pd.DataFrame(
         [
             ("fictional-historical", "990099905", affiliation, "2008-03-01"),

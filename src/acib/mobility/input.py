@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import structlog
 
+from acib.common.affiliations import select_affiliation_parent_ids
 from acib.common.scopus_history import (
     normalize_scopus_author_id,
     parse_scopus_history,
@@ -30,6 +31,7 @@ from acib.constants import (
     AFFILIATION_ID_PARENT,
     AFFILIATION_ID_PARENT_CHATGPT,
     AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
+    AFFILIATION_PARENT_COLUMNS,
     AFFILIATION_PARENT_SOURCE,
     AFFILIATION_UMBRELLA_ID,
     AUTHOR_ID,
@@ -74,13 +76,6 @@ _RESEARCHER_METADATA_STRING_DTYPES = {
     "person_location_link": "string",
     "orcid": "string",
 }
-_PARENT_AFFILIATION_PRECEDENCE = (
-    AFFILIATION_ID_PARENT_CHATGPT,
-    AFFILIATION_ID_PARENT,
-    AFFILIATION_PARENT_SOURCE,
-    AFFILIATION_ID_PARENT_SPLINK_CHATGPT,
-    AFFILIATION_UMBRELLA_ID,
-)
 _logger = structlog.get_logger(__name__)
 
 
@@ -478,18 +473,9 @@ def clean_affiliations(affiliations: pd.DataFrame) -> pd.DataFrame:
         AFFILIATION_UMBRELLA_ID,
     ):
         ensure_column(result, column, np.nan)
-    for column in _PARENT_AFFILIATION_PRECEDENCE:
+    for column in AFFILIATION_PARENT_COLUMNS:
         result[column] = pd.to_numeric(result[column], errors="coerce")
-    nonempty_parent_columns = [
-        result[column] for column in _PARENT_AFFILIATION_PRECEDENCE if result[column].notna().any()
-    ]
-    if nonempty_parent_columns:
-        parent_ids = nonempty_parent_columns[0]
-        for candidate_ids in nonempty_parent_columns[1:]:
-            parent_ids = parent_ids.combine_first(candidate_ids)
-    else:
-        parent_ids = result[_PARENT_AFFILIATION_PRECEDENCE[0]]
-    result[AFFILIATION_ID_PARENT] = parent_ids
+    result[AFFILIATION_ID_PARENT] = select_affiliation_parent_ids(result)
     if AFFILIATION_PREFERRED_NAME not in result:
         result[AFFILIATION_PREFERRED_NAME] = result.get(NAME)
     else:

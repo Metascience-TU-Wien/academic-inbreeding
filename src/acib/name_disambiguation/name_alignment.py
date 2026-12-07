@@ -5,14 +5,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from acib.common.names import surname_tokens, unmatched_name_tokens
-from acib.constants import RESEARCHER_ID
+from acib.constants import RESEARCHER_ID, SURNAME_PREFERRED
 from acib.name_matching.constants import RESEARCHER_GIVEN_NAME, RESEARCHER_SURNAME
 
 from .models import AuthorRecord
 from .normalization import normalize_disambiguation_name
+from .parsing import initials_from_given_name
+
+_UNAMBIGUOUS_SURNAME_TITLES = frozenset({"prof", "prof."})
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,13 +25,91 @@ class PreferredNameAlignment:
     :param given_names: Aligned given names in the input pair order.
     :param shifted_token: Normalized surname token removed from the given-name field.
     :param source: Evidence supporting the field assignment.
-    :param crossed_fields: Whether both displaced tokens were reassigned with full corroboration.
+    :param crossed_fields: Whether Staff corroborates all crossed fields for initials scoring.
     """
 
     given_names: tuple[str, str]
     shifted_token: str
     source: str
     crossed_fields: bool = False
+
+
+def align_title_name_for_scoring(
+    author: AuthorRecord, references: Sequence[AuthorRecord]
+) -> AuthorRecord:
+    """Repartition a full name misplaced by a recognized title in the surname field.
+
+    :param author: Candidate whose name fields may contain a standalone title.
+    :param references: Other pair and batch profiles that may carry split names.
+    :return: A scoring-only view, or the original record if unsupported.
+    """
+    raw_surname = author.raw.get(SURNAME_PREFERRED, "").strip() or author.surname.strip()
+    if raw_surname.casefold() not in _UNAMBIGUOUS_SURNAME_TITLES:
+        return author
+    researcher_id = author.raw.get(RESEARCHER_ID)
+    if not researcher_id:
+        return author
+
+    observed_given = author.canonical_preferred_given_name or author.canonical_given_name
+    observed_full_name = " ".join(observed_given.split())
+    same_batch = [
+        profile for profile in references if profile.raw.get(RESEARCHER_ID) == researcher_id
+    ]
+    staff = _staff_title_name_splits((author, *same_batch))
+    candidates = {
+        _profile_title_name_split(profile)
+        for profile in same_batch
+        if profile.author_id and profile.author_id != author.author_id
+    }
+    splits = {
+        (surname, given_name)
+        for surname, given_name in staff | candidates
+        if _is_title_name_split(surname, given_name, observed_full_name)
+    }
+    if len(splits) != 1 or (staff and staff != splits):
+        return author
+
+    surname, given_name = next(iter(splits))
+    initials = initials_from_given_name(given_name)
+    return replace(
+        author,
+        canonical_name=f"{surname}, {given_name}",
+        canonical_surname=surname,
+        canonical_given_name=given_name,
+        canonical_indexed_name=f"{surname} {initials.casefold()}",
+        canonical_initials=initials,
+        canonical_preferred_surname=surname,
+        canonical_preferred_given_name=given_name,
+    )
+
+
+def _staff_title_name_splits(profiles: Sequence[AuthorRecord]) -> set[tuple[str, str]]:
+    return {
+        (surname, given_name)
+        for profile in profiles
+        if (surname := _normalized_name_field(profile.raw.get(RESEARCHER_SURNAME, "")))
+        and (given_name := _normalized_name_field(profile.raw.get(RESEARCHER_GIVEN_NAME, "")))
+    }
+
+
+def _profile_title_name_split(author: AuthorRecord) -> tuple[str, str]:
+    if author.canonical_preferred_surname and author.canonical_preferred_given_name:
+        return author.canonical_preferred_surname, author.canonical_preferred_given_name
+    return author.canonical_surname, author.canonical_given_name
+
+
+def _normalized_name_field(value: str) -> str:
+    return " ".join(normalize_disambiguation_name(value).split())
+
+
+def _is_title_name_split(surname: str, given_name: str, full_name: str) -> bool:
+    if not surname or not given_name or surname in _UNAMBIGUOUS_SURNAME_TITLES:
+        return False
+    return (
+        all(len(token) > 1 and token.isalpha() for token in given_name.split())
+        and any(len(token) > 1 and token.isalpha() for token in surname.split())
+        and full_name in (f"{given_name} {surname}", f"{surname} {given_name}")
+    )
 
 
 def align_preferred_names_for_scoring(
@@ -49,7 +130,7 @@ def align_preferred_names_for_scoring(
 def _align_crossed_name_tokens(
     left: AuthorRecord, right: AuthorRecord, batch: Sequence[AuthorRecord]
 ) -> PreferredNameAlignment | None:
-    """Reassign crossed tokens only when the complete staff name supports one direction.
+    """Reassign crossed tokens only when Staff anchors one complete preferred-name match.
 
     :param left: First preferred-name profile.
     :param right: Second preferred-name profile.
@@ -80,9 +161,13 @@ def _align_crossed_name_tokens(
 
     alignments = []
     for reference, crossed, reverse in ((left, right, False), (right, left, True)):
+        reference_given = reference.canonical_preferred_given_name
+        reference_tokens = reference_given.split()
         if (
             reference.canonical_preferred_surname != staff_surname
-            or reference.canonical_preferred_given_name != staff_given
+            or reference_tokens[: len(expected_given)] != expected_given
+            or staff_surname in reference_tokens
+            or not all(len(token) > 1 and token.isalpha() for token in reference_tokens)
         ):
             continue
         moved_given = crossed.canonical_preferred_surname
@@ -94,16 +179,21 @@ def _align_crossed_name_tokens(
         ):
             continue
         tokens[tokens.index(staff_surname)] = moved_given
-        if not _has_unique_complete_given_alignment(expected_given, tokens):
+        if not _has_unique_complete_given_alignment(reference_tokens, tokens):
             continue
-        # Use the actual observed tokens, not the staff expansions, for the conflict check.
+        # Either profile may contain more given-name evidence than Staff recorded.
+        # Use observed profile tokens, not an expansion from Staff, for conflict scoring.
         aligned = " ".join(tokens)
+        full_staff_match = reference_tokens == expected_given
+        source = f"staff fields ({RESEARCHER_SURNAME}, {RESEARCHER_GIVEN_NAME})"
+        if not full_staff_match:
+            source += " and uniquely aligned additional preferred given-name tokens"
         alignments.append(
             PreferredNameAlignment(
-                (aligned, staff_given) if reverse else (staff_given, aligned),
+                (aligned, reference_given) if reverse else (reference_given, aligned),
                 staff_surname,
-                f"staff fields ({RESEARCHER_SURNAME}, {RESEARCHER_GIVEN_NAME})",
-                crossed_fields=True,
+                source,
+                crossed_fields=full_staff_match,
             )
         )
     return alignments[0] if len(alignments) == 1 else None

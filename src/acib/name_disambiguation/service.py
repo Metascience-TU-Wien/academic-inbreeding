@@ -93,6 +93,7 @@ from acib.name_matching.constants import NAME, RESEARCHER_NAME, SCOPUS_ID_MAPPIN
 
 from .asjc import is_level_two_asjc_code, level_two_asjc_code, level_two_asjc_codes
 from .clustering import cluster_authors
+from .current_affiliations import CurrentAffiliationIndex, lookup_current_affiliations
 from .data import prepare_disambiguation_author_frame
 from .gender import (
     GenderEvidence,
@@ -178,6 +179,7 @@ def disambiguate_batches(
     author_addresses: dict[str, frozenset[CityCountry]] | None = None,
     affiliation_addresses: dict[str, CityCountry] | None = None,
     structured_profile_names: dict[str, StructuredProfileName] | None = None,
+    current_affiliations: CurrentAffiliationIndex | None = None,
     name_frequency_df: pd.DataFrame | None = None,
     author_aliases: dict[str, str] | None = None,
     picker_profile_asjc: dict[str, frozenset[int]] | None = None,
@@ -199,6 +201,7 @@ def disambiguate_batches(
     :param author_addresses: Optional normalized direct affiliation address index.
     :param affiliation_addresses: Optional normalized affiliation location lookup.
     :param structured_profile_names: Optional original normalized profile names by Scopus ID.
+    :param current_affiliations: Original current-affiliation evidence for scoring and selection.
     :param name_frequency_df: Optional broad author corpus.
     :param author_aliases: Resolved historical publication-owner IDs.
     :param picker_profile_asjc: Same-ID profile evidence for the regular final selector.
@@ -232,6 +235,7 @@ def disambiguate_batches(
         article_reference_df=article_reference_df,
         author_addresses=author_addresses,
         structured_profile_names=structured_profile_names,
+        current_affiliations=current_affiliations,
         affiliation_addresses=affiliation_addresses,
         name_frequency_df=name_frequency_df,
         author_aliases=author_aliases,
@@ -711,7 +715,9 @@ def _specific_fallback(
 
     staff_names = people.get(RESEARCHER_NAME, pd.Series(dtype=str)).dropna().astype(str).unique()
     name_ids = matching_first_names(staff_names[0], profiles) if len(staff_names) == 1 else set()
-    affiliations = current_affiliation_ids_by_author(authors)
+    affiliations = current_affiliation_ids_by_author(
+        authors, index=getattr(context, "current_affiliations", None)
+    )
     accepted = []
     for row_id in compatible:
         row = scores.loc[row_id]
@@ -856,7 +862,9 @@ def build_final_selection_scores(
         .drop_duplicates(subset=[AUTHOR_SCOPUS_ID_COLUMN])
     )
     given_names_by_author = _picker_given_names(authors)
-    author_current_affiliations = current_affiliation_ids_by_author(authors=authors)
+    author_current_affiliations = current_affiliation_ids_by_author(
+        authors, index=getattr(context, "current_affiliations", None)
+    )
 
     rows: list[dict[str, object]] = []
     for cluster_id, members in clusters.groupby(CLUSTER_ID, sort=True):
@@ -1166,12 +1174,23 @@ def scopus_affiliation_ids_for_university(university_name: str) -> list[str]:
     return sorted(normalized_ids)
 
 
-def current_affiliation_ids_by_author(authors: pd.DataFrame) -> dict[str, set[str]]:
-    """Collect direct and explicit parent IDs for each profile's current affiliations.
+def current_affiliation_ids_by_author(
+    authors: pd.DataFrame, *, index: CurrentAffiliationIndex | None = None
+) -> dict[str, set[str]]:
+    """Collect the picker's current affiliation evidence by active Scopus ID.
 
-    :param authors: Candidate author rows with current-affiliation fields.
-    :return: Affiliation ID sets keyed by Scopus author ID.
+    :param authors: Candidate rows, optionally carrying legacy affiliation fields.
+    :param index: Original current links and resolved parents, when available.
+    :return: Unique direct or parent IDs per author with current evidence.
     """
+    if index is not None:
+        result: dict[str, set[str]] = {}
+        for author_id in authors[AUTHOR_SCOPUS_ID_COLUMN].astype(str).unique():
+            evidence = lookup_current_affiliations(index, author_id)
+            if evidence is not None and (source_ids := evidence.direct | evidence.parents):
+                result[author_id] = set(source_ids)
+        return result
+
     if (
         AFFILIATION_IDS_CURRENT not in authors.columns
         and AFFILIATION_ID_CURRENT not in authors.columns
@@ -1179,7 +1198,7 @@ def current_affiliation_ids_by_author(authors: pd.DataFrame) -> dict[str, set[st
     ):
         return {}
 
-    result: dict[str, set[str]] = {}
+    result = {}
     for row in authors.itertuples(index=False):
         author_id = str(getattr(row, AUTHOR_SCOPUS_ID_COLUMN))
         raw_values = parse_collection_field(getattr(row, AFFILIATION_IDS_CURRENT, None))

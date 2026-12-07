@@ -189,8 +189,8 @@ The currently established artifact dependencies are:
   indexed by the active ID without changing source author or affiliation slots.
   Resolved historical IDs are exported in the existing selection contract.
   When `[data].author_affiliations_file_path` is configured, it also consumes
-  that GeoPackage for both address rules and direct affiliation IDs from the
-  same candidate CSV.
+  that GeoPackage for address rules and to resolve parents of current Scopus
+  affiliation IDs from the same candidate CSV.
 - `mobility` consumes
   `name_disambiguation.outputs.final_author_selection`,
   `name_matching.outputs.resolved_researchers`, and the external
@@ -316,11 +316,17 @@ applies. These optional fields do not cause a producer rerun.
 
 The Scopus Name Matching artifact may include `affiliation_ids_current_parent`,
 an explicit-parent list for current affiliation rows, without a direct-ID
-fallback. Disambiguation pair scoring checks for a shared explicit parent
-when the existing current-ID comparison finds no match, awarding the same
-configured bonus at most once. `affiliation_ids_current` retains its existing
-semantics and remains the picker input. Existing Matching artifacts without
-the additional column remain valid.
+fallback. When original current links can be indexed from the Scopus candidate
+CSV, Disambiguation pair scoring and final selection share that evidence and
+its GeoPackage-resolved parents. Pair scoring compares like with like and
+awards the configured bonus at most once. Final selection treats an original
+direct or resolved parent match to a target-university ID as one positive
+affiliation criterion; it excludes historical links and publication addresses
+from current evidence. Legacy Matching fields are used only when the original
+links cannot be indexed, not when an author has no current links in an
+available index. The existing final-selection affiliation metadata export is
+unchanged. Existing Matching artifacts without the additional column remain
+valid.
 
 Disambiguation tabular field names are centralized in
 `acib.name_disambiguation.constants`; researcher, author, publication, and

@@ -10,6 +10,10 @@ import numpy as np
 import pandas as pd
 import structlog
 
+from acib.common.affiliations import (
+    current_affiliation_mask,
+    select_affiliation_parent_ids,
+)
 from acib.common.subjects import (
     ASJC_PARENT_LABELS,
     map_staff_to_asjc_codes,
@@ -173,21 +177,12 @@ def prepare_scopus_author_affiliations(authors: pd.DataFrame) -> pd.DataFrame:
     for column in PARENT_AFFILIATION_COLUMNS:
         if column not in result:
             result[column] = pd.NA
-    populated_parent_columns = [
-        column for column in PARENT_AFFILIATION_COLUMNS if result[column].notna().any()
-    ]
-    parent_columns = populated_parent_columns or [PARENT_AFFILIATION_COLUMNS[0]]
-    parent_ids = result[parent_columns[0]]
-    for column in parent_columns[1:]:
-        parent_ids = parent_ids.combine_first(result[column])
+    parent_ids = select_affiliation_parent_ids(result)
     result[AFFILIATION_ID_PARENT] = parent_ids
     result[AFFILIATION_ID] = np.where(parent_ids.notna(), parent_ids, result[AFFILIATION_ID])
     result[AFFILIATION_ID] = result[AFFILIATION_ID].astype("int64")
     if CURRENT_AFFILIATION in result:
-        current_flags = (
-            result[CURRENT_AFFILIATION].fillna(False).astype(str).str.strip().str.lower()
-        )
-        current_mask = current_flags.isin({"true", "1", "yes", "y"})
+        current_mask = current_affiliation_mask(result[CURRENT_AFFILIATION])
     else:
         current_mask = pd.Series(False, index=result.index)
     if AUTHOR_ID in result:

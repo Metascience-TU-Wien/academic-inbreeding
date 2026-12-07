@@ -68,6 +68,24 @@ from acib.name_disambiguation.workflow import prepare_scoring_author_frame
             "1405,1408,3304",
         ),
         (
+            "FH Technikum Wien",
+            "ordered",
+            [["Life Science Engineering", "Chemical Engineering & Ecotoxicology"]],
+            "1300,1500,2307",
+        ),
+        (
+            "Example University",
+            "ordered",
+            [["Life Science Engineering", "Chemical Engineering and Ecotoxicology"]],
+            "1500,2307",
+        ),
+        (
+            "FH Technikum Wien",
+            "ordered",
+            [["Life Science Engineering", "Chemical Engineering & Ecotoxicology", "Dean's Office"]],
+            "",
+        ),
+        (
             "Example University",
             "ordered",
             [

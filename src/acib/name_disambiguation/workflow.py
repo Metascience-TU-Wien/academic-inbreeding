@@ -110,6 +110,7 @@ def compute_name_disambiguation(
         author_addresses=inputs.author_addresses,
         affiliation_addresses=inputs.affiliation_addresses,
         structured_profile_names=inputs.structured_profile_names,
+        current_affiliations=inputs.current_affiliations,
         author_aliases=aliases,
         picker_profile_asjc=inputs.picker_profile_asjc,
         name_frequency_df=name_frequency,

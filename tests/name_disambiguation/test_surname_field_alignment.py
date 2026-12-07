@@ -99,6 +99,55 @@ def test_crossed_fields_do_not_stack_initials_on_a_scored_given_name() -> None:
 
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize(
+    ("reference", "crossed_given", "staff_given", "aligns"),
+    [
+        ("Tavian Elvren", "Farnvick E.", "Tavian", True),
+        ("Tavian Elvren", "Farnvick Elvren", "Tavian", True),
+        ("Tavian Elvren", "Farnvick K.", "Tavian", False),
+        ("Tavian Elvren", "Farnvick Edrin", "Tavian", False),
+        ("Tavian Elvren", "Farnvick E. K.", "Tavian", False),
+        ("Tavian Elvren Edrin", "Farnvick E. E.", "Tavian", False),
+        ("Tavian Elvren", "Farnvick E.", "Elvren", False),
+        ("Tavian Elvren", "Farnvick E.", "", False),
+    ],
+)
+def test_crossed_fields_with_staff_prefix_only_remove_the_false_conflict(
+    reverse: bool, reference: str, crossed_given: str, staff_given: str, aligns: bool
+) -> None:
+    """Use unique additional preferred tokens for conflict scoring without a bonus."""
+    first = author_from_row(
+        {
+            "author_id": "71",
+            RESEARCHER_ID: "61",
+            "surname": "Farnvick",
+            "given_name": reference,
+            SURNAME_PREFERRED: "Farnvick",
+            GIVEN_NAME_PREFERRED: reference,
+            RESEARCHER_SURNAME: "Farnvick",
+            RESEARCHER_GIVEN_NAME: staff_given,
+        }
+    )
+    second = author_from_row(
+        {
+            "author_id": "72",
+            RESEARCHER_ID: "61",
+            "surname": "Tavian",
+            "given_name": crossed_given,
+            SURNAME_PREFERRED: "Tavian",
+            GIVEN_NAME_PREFERRED: crossed_given,
+        }
+    )
+
+    result = score_pair(second, first) if reverse else score_pair(first, second)
+
+    weights = {c.label: c.weight for c in result.components}
+    assert (_ALIGNMENT in weights) is aligns
+    assert weights.get(_FULL_CONFLICT) == (None if aligns else -15.0)
+    assert not any(weight > 0.0 for weight in weights.values())
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
     ("staff_surname", "staff_given", "witness_batch", "expected_source"),
     [
         ("Dravell Farnvick", "Tavian", "", "staff fields"),

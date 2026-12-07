@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from acib.common.geography import CityCountry
+from acib.name_disambiguation.current_affiliations import CurrentAffiliationIndex
 from acib.name_disambiguation.models import (
     BatchDisambiguationResult,
     StructuredProfileName,
@@ -29,6 +30,7 @@ class NameDisambiguationInputs:
     :param author_aliases: Resolved history from the candidate CSV, or ``None`` for in-memory input.
     :param active_profiles: Original profile evidence for history-only replacements.
     :param picker_profile_asjc: Unambiguous same-ID profile codes for empty picker records.
+    :param current_affiliations: Original current-affiliation scoring evidence, when available.
     """
 
     matched_researchers: pd.DataFrame
@@ -41,6 +43,7 @@ class NameDisambiguationInputs:
     author_aliases: dict[str, str] | None = None
     active_profiles: pd.DataFrame | None = None
     picker_profile_asjc: dict[str, frozenset[int]] = field(default_factory=dict)
+    current_affiliations: CurrentAffiliationIndex | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,6 +5,7 @@ import json
 import pandas as pd
 import pytest
 
+from acib.name_disambiguation.current_affiliations import CurrentAffiliations
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
 from acib.name_disambiguation.scoring import (
     ScoringContext,
@@ -145,6 +146,103 @@ def test_specific_fallback_requires_evidence_on_own_slot(
     if expected:
         assert result.status == "assigned_by_specific_asjc_compatibility"
         assert scores.iloc[0]["asjc_compatibility_pairs"] == [(staff_code, publication_code)]
+
+
+@pytest.mark.parametrize(
+    ("source", "legacy", "slot", "expected"),
+    [
+        (None, "[60011394]", "60011394;", ["11"]),
+        ({}, "[60011394]", "60011394;", []),
+        (
+            {"11": CurrentAffiliations(frozenset({"951"}), frozenset({"60011394"}))},
+            "[]",
+            "60011394;",
+            ["11"],
+        ),
+        (
+            {"11": CurrentAffiliations(frozenset({"951"}), frozenset({"60011394"}))},
+            "[]",
+            ";60011394",
+            [],
+        ),
+    ],
+)
+def test_specific_fallback_uses_source_current_evidence_and_separate_own_publication(
+    source: dict[str, CurrentAffiliations] | None, legacy: str, slot: str, expected: list[str]
+) -> None:
+    """Do not treat legacy links or a coauthor's publication address as current evidence."""
+    authors, clusters = selection_inputs(
+        [
+            candidate(
+                "11",
+                given_name="eva",
+                codes="1105",
+                university_name="MEDUNI Wien",
+                affiliation_ids_current_parent=legacy,
+            )
+        ]
+    )
+    context = build_scoring_context(
+        pd.DataFrame(
+            [
+                {
+                    "eid": "fictional-paper",
+                    "author_ids": "11;22",
+                    "author_afids": slot,
+                    "subject_areas": [{"code": 2303}],
+                }
+            ]
+        ),
+        current_affiliations=source,
+    )
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert result.selected_author_ids == expected
+    assert scores.iloc[0]["asjc_fallback_evidence_passed"] == bool(expected)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected", "counts"),
+    [
+        (None, ["22"], [0, 1]),
+        ({}, ["11"], [0, 0]),
+        (
+            {
+                "11": CurrentAffiliations(frozenset({"951"}), frozenset({"60011394"})),
+                "22": CurrentAffiliations(frozenset({"60011394"}), frozenset({"60011394"})),
+            },
+            ["11"],
+            [1, 1],
+        ),
+    ],
+)
+def test_picker_ranks_source_direct_and_parent_matches_equally(
+    source: dict[str, CurrentAffiliations] | None, expected: list[str], counts: list[int]
+) -> None:
+    """Prefer publication evidence when current target affiliation is tied."""
+    authors, clusters = selection_inputs(
+        [
+            candidate("11", codes="2705", university_name="MEDUNI Wien"),
+            candidate("22", codes="2705", affiliation_ids_current="[60011394]"),
+        ]
+    )
+    context = publication_context(
+        [
+            ("fictional-11a", "11", (2705,)),
+            ("fictional-11b", "11", (2705,)),
+            ("fictional-22", "22", (2705,)),
+        ]
+    )
+    context.current_affiliations = source
+
+    result, scores = select_final_author(authors, clusters, "fictional-staff", context)
+
+    assert scores["current_affiliation_overlap_count"].tolist() == counts
+    assert result.selected_author_ids == expected
+    assert result.status == (
+        "assigned_by_current_affiliation" if source is None else "assigned_by_article_asjc"
+    )
 
 
 def test_picker_deduplicates_current_parent_hit_without_staff_asjc() -> None:

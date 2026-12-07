@@ -43,6 +43,7 @@ from .scoring_common import (
 )
 from .scoring_config import DEFAULT_PAIR_SCORING_WEIGHTS, PairScoringWeights
 from .scoring_context import ScoringContext, is_general_first_name, pair_scoring_weights
+from .scoring_evidence import current_affiliations_for_scoring
 
 _ENABLE_SURNAME_CONFLICT_BLOCKER = False
 _ENABLE_GIVEN_NAME_CONFLICT_BLOCKER = False
@@ -466,12 +467,14 @@ def score_shortened_primary_surname(
 
     Prefer the producer's preferred surname only when both profiles have one.
     Otherwise keep the search-surname rule and its external-data exception.
-    An otherwise identical surname with a leading ``von`` does not count
-    as shortened when the spelled-out given names agree exactly.
+    Ignore a single leading ``von`` when the rest of the surname is identical.
+    Given names and other evidence are evaluated by their own scoring rules.
+    A leading ``de`` alone is waived only for matching spelled-out given names
+    and a shared current affiliation in the original Scopus profile links.
 
     :param left: First author profile.
     :param right: Second author profile.
-    :param context: Optional index of original structured profile names.
+    :param context: Optional structured profile names and publication evidence.
     :return: One penalty, a zero-weight explanation of a suppressed penalty, or no evidence.
     """
     use_preferred = bool(left.canonical_preferred_surname and right.canonical_preferred_surname)
@@ -503,26 +506,23 @@ def score_shortened_primary_surname(
         ]
 
     shorter, longer = shortened
-    left_given, right_given = (
-        (left.canonical_preferred_given_name, right.canonical_preferred_given_name)
-        if left.canonical_preferred_given_name and right.canonical_preferred_given_name
-        else (left.canonical_given_name, right.canonical_given_name)
-    )
-    given_tokens_left = _ordered_given_tokens(left_given)
-    if (
-        longer == f"von {shorter}"
-        and not shorter.startswith("von ")
-        and core_surname_tokens_from_values((shorter,))
-        and given_tokens_left
-        and given_tokens_left == _ordered_given_tokens(right_given)
-        and all(len(token) > 1 and token.isalpha() for token in given_tokens_left)
+    if _differs_only_by_leading_particle(shorter, longer, "von"):
+        return [
+            ScoreComponent(
+                SHORTENED_PRIMARY_SURNAME_LABEL,
+                0.0,
+                "no shortened surname penalty: only a leading 'von' differs",
+            )
+        ]
+    if _differs_only_by_leading_particle(shorter, longer, "de") and _has_de_corroboration(
+        left, right, context, use_preferred_surnames=use_preferred
     ):
         return [
             ScoreComponent(
                 SHORTENED_PRIMARY_SURNAME_LABEL,
                 0.0,
-                "no shortened surname penalty: only a leading 'von' differs "
-                "and spelled-out given names match",
+                "no shortened surname penalty: only a leading 'de' differs "
+                "and spelled-out given names and original current Scopus affiliation IDs match",
             )
         ]
     source = "preferred Scopus surnames" if use_preferred else "matcher-derived names"
@@ -533,6 +533,60 @@ def score_shortened_primary_surname(
             f"primary surname '{shorter}' contains only part of '{longer}' ({source})",
         )
     ]
+
+
+def _differs_only_by_leading_particle(shorter: str, longer: str, particle: str) -> bool:
+    return (
+        longer == f"{particle} {shorter}"
+        and not shorter.startswith(f"{particle} ")
+        and bool(core_surname_tokens_from_values((shorter,)))
+    )
+
+
+def _same_spelled_given_names(left_tokens: list[str], right_tokens: list[str]) -> bool:
+    return (
+        bool(left_tokens)
+        and left_tokens == right_tokens
+        and all(len(token) > 1 and token.isalpha() for token in left_tokens)
+    )
+
+
+def _has_de_corroboration(
+    left: AuthorRecord,
+    right: AuthorRecord,
+    context: ScoringContext | None,
+    *,
+    use_preferred_surnames: bool,
+) -> bool:
+    """Require full-name evidence and original direct affiliation links for ``de``.
+
+    :param left: First author profile.
+    :param right: Second author profile.
+    :param context: Optional original current Scopus affiliation index.
+    :param use_preferred_surnames: Whether both preferred surnames supplied the comparison.
+    :return: Whether the direct affiliation and name evidence corroborate the difference.
+    """
+    if context is None or context.current_affiliations is None:
+        return False
+    if not use_preferred_surnames and any(
+        profile.canonical_preferred_surname
+        and profile.canonical_preferred_surname != profile.canonical_surname
+        for profile in (left, right)
+    ):
+        return False
+    return _same_spelled_given_names(
+        _ordered_given_tokens(left.canonical_preferred_given_name or left.canonical_given_name),
+        _ordered_given_tokens(right.canonical_preferred_given_name or right.canonical_given_name),
+    ) and _shares_direct_current_affiliation(left, right, context)
+
+
+def _shares_direct_current_affiliation(
+    left: AuthorRecord, right: AuthorRecord, context: ScoringContext | None
+) -> bool:
+    return bool(
+        current_affiliations_for_scoring(left, context).direct
+        & current_affiliations_for_scoring(right, context).direct
+    )
 
 
 def _shortened_surname_pair(

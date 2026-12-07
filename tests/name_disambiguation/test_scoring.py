@@ -15,6 +15,7 @@ from acib.name_disambiguation.constants import (
     SUBJECT_AREA_OVERLAP_LABEL,
     TRANSPOSED_NAME_FIELDS_LABEL,
 )
+from acib.name_disambiguation.current_affiliations import CurrentAffiliations
 from acib.name_disambiguation.models import (
     AuthorRecord,
     PairwiseDecision,
@@ -537,18 +538,18 @@ def test_shortened_primary_surname_penalty_is_symmetric(
     ("longer", "right_given", "expected"),
     [
         ("VoN Pfüren-Nelvark", "Távian", 0.0),
-        ("von Pfüren-Nelvark", "T.", -3.0),
-        ("von Pfüren-Nelvark", "", -3.0),
-        ("von Pfüren-Nelvark", "Tavian Elric", -3.0),
+        ("von Pfüren-Nelvark", "T.", 0.0),
+        ("von Pfüren-Nelvark", "", 0.0),
+        ("von Pfüren-Nelvark", "Tavian Elric", 0.0),
         ("von Nelvark Pfüren", "Tavian", -3.0),
         ("von Pfüren-Nelvark Vasken", "Tavian", -3.0),
         ("van Pfüren-Nelvark", "Tavian", -3.0),
     ],
 )
-def test_leading_von_only_waives_penalty_for_matching_full_names(
+def test_leading_von_waives_penalty_only_when_remaining_surname_matches(
     longer: str, right_given: str, expected: float
 ) -> None:
-    """Keep ordered surname and full given-name evidence in the narrow exception."""
+    """Compare the remaining surname in order, independently of given-name evidence."""
     left = author_from_row({"author_id": "11", "surname": "Pfüren-Nelvark", "given_name": "Tavian"})
     right = author_from_row({"author_id": "22", "surname": longer, "given_name": right_given})
 
@@ -559,6 +560,316 @@ def test_leading_von_only_waives_penalty_for_matching_full_names(
         assert [c.weight for c in penalty] == [expected]
         if expected == 0:
             assert "only a leading 'von' differs" in penalty[0].reason
+
+
+@pytest.mark.parametrize(
+    ("left_surname", "right_surname", "given", "direct_affiliation", "right_asjc", "waived"),
+    [
+        ("Pfüren-Nelvark", "VoN Pfüren-Nelvark", "T.", "901", 1107, True),
+        ("Pfüren-Nelvark", "von Pfüren-Nelvark", "T.", "", 1107, True),
+        ("Pfüren-Nelvark", "von Pfüren-Nelvark", "T.", "902", 1107, True),
+        ("Pfüren-Nelvark", "von Pfüren-Nelvark", "T.", "901", 1100, True),
+        ("Pfüren-Nelvark", "von Pfüren-Nelvark", "T.", "901", 1109, True),
+        ("Pfüren-Nelvark", "von Pfüren-Nelvark", "R.", "901", 1107, True),
+        ("Pfüren-Nelvark", "von Pfüren-Nelvark", "T. V.", "901", 1107, True),
+        ("Pfüren", "von Pfüren-Nelvark", "T.", "901", 1107, False),
+        ("Pfüren-Nelvark", "von Nelvark Pfüren", "T.", "901", 1107, False),
+        ("Pfüren-Nelvark", "van Pfüren-Nelvark", "T.", "901", 1107, False),
+    ],
+)
+def test_leading_von_penalty_is_independent_of_affiliation_and_asjc(
+    left_surname: str,
+    right_surname: str,
+    given: str,
+    direct_affiliation: str,
+    right_asjc: int,
+    waived: bool,
+) -> None:
+    """Ignore the particle without requiring corroborating metadata."""
+    left = author_from_row(
+        {
+            "author_id": "11",
+            "surname": left_surname,
+            "given_name": "Tavian",
+            "affiliation_id_current": "901",
+            "affiliation_ids_current_parent": "[900]",
+            "subject_areas": [{"code": 1107}],
+        }
+    )
+    right = author_from_row(
+        {
+            "author_id": "22",
+            "surname": right_surname,
+            "given_name": given,
+            "affiliation_id_current": direct_affiliation,
+            "affiliation_ids_current_parent": "[900]",
+            "subject_areas": [{"code": right_asjc}],
+        }
+    )
+
+    for first, second in ((left, right), (right, left)):
+        decision = score_pair(first, second)
+        penalty = [c for c in decision.components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL]
+        assert [c.weight for c in penalty] == ([0.0] if waived else [-3.0])
+        if waived:
+            assert "only a leading 'von' differs" in penalty[0].reason
+
+
+def test_leading_von_initial_waiver_does_not_override_orcid_conflict() -> None:
+    """Keep distinct identities separate after ignoring the particle."""
+    left = author_from_row(
+        {
+            "author_id": "11",
+            "surname": "Pfüren",
+            "given_name": "Tavian",
+            "affiliation_id_current": "901",
+            "subject_areas": [{"code": 1107}],
+            "orcid": "0000-0000-0000-001X",
+        }
+    )
+    right = author_from_row(
+        {
+            "author_id": "22",
+            "surname": "von Pfüren",
+            "given_name": "T.",
+            "affiliation_id_current": "901",
+            "subject_areas": [{"code": 1107}],
+            "orcid": "0000-0000-0000-0028",
+        }
+    )
+
+    decision = score_pair(left, right)
+
+    assert decision.label == "distinct"
+    assert "orcid_conflict" in component_labels(decision)
+    assert [
+        c.weight for c in decision.components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL
+    ] == [0.0]
+
+
+@pytest.mark.parametrize(
+    ("left_surname", "right_surname", "given", "direct", "original_links", "penalty"),
+    [
+        ("Nelvark", "De Nelvark", "Tavian", "901", True, 0.0),
+        ("Nelvark", "de Nelvark", "Távian", "901", True, 0.0),
+        ("Nelvark", "de Nelvark", "T.", "901", True, -3.0),
+        ("Nelvark", "de Nelvark", "Terian", "901", True, -3.0),
+        ("Nelvark", "de Nelvark", "Tavian", "902", True, -3.0),
+        ("Nelvark", "de Nelvark", "Tavian", "901", False, -3.0),
+        ("Nelvark", "de Nelvark", "Tavian", "", True, -3.0),
+        ("Nelvark", "del Nelvark", "Tavian", "901", True, -3.0),
+        ("Nelvark", "de Nelvark Farnvick", "Tavian", "901", True, -3.0),
+        ("Nelvark Farnvick", "de Farnvick Nelvark", "Tavian", "901", True, -3.0),
+        ("de Nelvark", "de de Nelvark", "Tavian", "901", True, None),
+        ("Nelvark", "Denelvark", "Tavian", "901", True, None),
+    ],
+)
+def test_leading_de_requires_spelled_names_and_original_direct_affiliation(
+    left_surname: str,
+    right_surname: str,
+    given: str,
+    direct: str,
+    original_links: bool,
+    penalty: float | None,
+) -> None:
+    """Keep the original penalty unless the standalone particle is independently supported."""
+    left = author_from_row(
+        {
+            "author_id": "11",
+            "surname": left_surname,
+            "given_name": "Tavian",
+            "affiliation_ids_current": "[901]",
+        }
+    )
+    right = author_from_row(
+        {
+            "author_id": "22",
+            "surname": right_surname,
+            "given_name": given,
+            "affiliation_ids_current": "[901]",
+        }
+    )
+    context = build_scoring_context(
+        current_affiliations=(
+            {
+                "11": CurrentAffiliations(frozenset({"901"}), frozenset({"950"})),
+                "22": CurrentAffiliations(
+                    frozenset({direct} if direct else ()), frozenset({"950"})
+                ),
+            }
+            if original_links
+            else None
+        )
+    )
+
+    for first, second in ((left, right), (right, left)):
+        decision = score_pair(first, second, context=context)
+        components = [c for c in decision.components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL]
+        assert [c.weight for c in components] == ([] if penalty is None else [penalty])
+        if penalty == 0.0:
+            assert "only a leading 'de' differs" in components[0].reason
+        assert decision.left.surname == first.surname
+        assert decision.right.surname == second.surname
+
+
+def test_leading_de_waiver_preserves_orcid_conflicts() -> None:
+    """Do not let a corroborated particle match override independent identity conflicts."""
+    context = build_scoring_context(
+        current_affiliations={
+            key: CurrentAffiliations(frozenset({"901"}), frozenset()) for key in ("11", "22")
+        }
+    )
+    left = author_from_row(
+        {
+            "author_id": "11",
+            "surname": "Nelvark",
+            "given_name": "Tavian",
+            "orcid": "0000-0000-0000-001X",
+        }
+    )
+    right = author_from_row(
+        {
+            "author_id": "22",
+            "surname": "de Nelvark",
+            "given_name": "Tavian",
+            "orcid": "0000-0000-0000-0028",
+        }
+    )
+
+    decision = score_pair(left, right, context=context)
+
+    assert decision.label == "distinct"
+    assert "orcid_conflict" in component_labels(decision)
+    assert [
+        c.weight for c in decision.components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL
+    ] == [0.0]
+
+
+@pytest.mark.parametrize(
+    "preferred",
+    [{GIVEN_NAME_PREFERRED: "Terian"}, {SURNAME_PREFERRED: "de Nelvark Farnvick"}],
+)
+def test_leading_de_does_not_ignore_one_sided_preferred_name(
+    preferred: dict[str, str],
+) -> None:
+    """Do not waive the penalty if the preferred field contradicts the fallback comparison."""
+    context = build_scoring_context(
+        current_affiliations={
+            key: CurrentAffiliations(frozenset({"901"}), frozenset()) for key in ("11", "22")
+        }
+    )
+    left = author_from_row({"author_id": "11", "surname": "Nelvark", "given_name": "Tavian"})
+    right = author_from_row(
+        {"author_id": "22", "surname": "de Nelvark", "given_name": "Tavian", **preferred}
+    )
+
+    decision = score_pair(left, right, context=context)
+
+    assert [
+        c.weight for c in decision.components if c.label == SHORTENED_PRIMARY_SURNAME_LABEL
+    ] == [-3.0]
+
+
+@pytest.mark.parametrize(
+    (
+        "title",
+        "full_name",
+        "has_staff",
+        "witness_id",
+        "witness_batch",
+        "reverse_split",
+        "corrected",
+    ),
+    [
+        ("Prof", "Tavian Nelvark", True, "", "", False, True),
+        ("pRoF.", "Nelvark Tavian", True, "", "", False, True),
+        ("Prof.", "Tavian Nelvark", False, "33", "1", False, True),
+        ("Prof.", "Tavian Nelvark", False, "33", "2", False, False),
+        ("Prof.", "Tavian Nelvark", False, "11", "1", False, False),
+        ("Prof.", "Tavian Nelvark", False, "", "", False, False),
+        ("Prof.", "T. Nelvark", True, "33", "1", False, False),
+        ("Prof Nelvark", "Tavian Nelvark", True, "", "", False, False),
+        ("Proff", "Tavian Nelvark", True, "", "", False, False),
+        ("Prof.", "Tavian Nelvark", True, "33", "1", True, False),
+    ],
+)
+def test_title_only_surname_requires_a_unique_same_batch_name_split(
+    title: str,
+    full_name: str,
+    has_staff: bool,
+    witness_id: str,
+    witness_batch: str,
+    reverse_split: bool,
+    corrected: bool,
+) -> None:
+    """Repair only a uniquely corroborated title shape and leave returned records intact."""
+    staff = {"person_surname": "Nelvark", "person_name": "Tavian"} if has_staff else {}
+    left = author_from_row(
+        {
+            "sc_id": "1",
+            "author_id": "11",
+            "surname": title,
+            "given_name": full_name,
+            SURNAME_PREFERRED: title,
+            GIVEN_NAME_PREFERRED: full_name,
+            **staff,
+        }
+    )
+    initial_profile = author_from_row(
+        {
+            "sc_id": "1",
+            "author_id": "22",
+            "surname": "Nelvark",
+            "given_name": "T.",
+            SURNAME_PREFERRED: "Nelvark",
+            GIVEN_NAME_PREFERRED: "T.",
+        }
+    )
+    witness = author_from_row(
+        {
+            "sc_id": witness_batch,
+            "author_id": witness_id,
+            "surname": "Tavian" if reverse_split else "Nelvark",
+            "given_name": "Nelvark" if reverse_split else "Tavian",
+        }
+    )
+
+    for first, second in ((left, initial_profile), (initial_profile, left)):
+        decision = score_pair(first, second, surname_witnesses=(witness,))
+        diagnostics = [c for c in decision.components if c.label == "title_polluted_name_fields"]
+        assert [c.weight for c in diagnostics] == ([0.0] if corrected else [])
+        if corrected:
+            assert {"surname_exact", "given_compatible"} <= component_labels(decision)
+        assert decision.left is first
+        assert decision.right is second
+        assert left.surname == title
+        assert left.given_name == full_name
+
+
+def test_title_split_preserves_conflicting_orcids() -> None:
+    """Correct name fields without overriding an unrelated identity conflict."""
+    profiles = [
+        author_from_row(
+            {
+                "sc_id": "1",
+                "author_id": author_id,
+                "surname": surname,
+                "given_name": given_name,
+                "person_surname": "Nelvark",
+                "person_name": "Tavian",
+                "orcid": orcid,
+            }
+        )
+        for author_id, surname, given_name, orcid in (
+            ("11", "Prof.", "Tavian Nelvark", "0000-0000-0000-001X"),
+            ("22", "Nelvark", "Tavian", "0000-0000-0000-0028"),
+        )
+    ]
+
+    decision = score_pair(*profiles)
+
+    assert {"title_polluted_name_fields", "orcid_conflict"} <= component_labels(decision)
+    assert decision.label == "distinct"
 
 
 def test_shortened_primary_surname_is_soft_even_with_a_shared_alias() -> None:

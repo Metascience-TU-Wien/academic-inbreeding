@@ -957,6 +957,7 @@ _AUDITED_INSTITUTION_UNITS: dict[tuple[str, str], tuple[int, ...]] = {
     ("fh sankt poelten", "department digital business und innovation"): (1406, 3315),
     ("fh technikum wien", "wirtschaft recht and wissenschaftliches arbeiten"): (3308,),
     ("fh technikum wien", "cell technologies and biomaterials"): (1307,),
+    ("fh technikum wien", "chemical engineering and ecotoxicology"): (1300,),
     ("johannes kepler uni linz", "department of data analysis and econometrics"): (1804, 2613),
     ("karl franzens uni graz", "institut fur romanistik"): (3304,),
     ("karl franzens uni graz", "institut fur erdwissenschaften"): (1906, 1907, 1911),

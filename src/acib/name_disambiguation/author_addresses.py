@@ -12,7 +12,13 @@ from pathlib import Path
 import pandas as pd
 
 from acib.common.geography import CityCountry, normalize_city_country
-from acib.constants import AFFILIATION_ID, ARTICLE_AFFILIATION_ID, AUTHOR_ID, EID
+from acib.constants import (
+    AFFILIATION_ID,
+    AFFILIATION_PARENT_COLUMNS,
+    ARTICLE_AFFILIATION_ID,
+    AUTHOR_ID,
+    EID,
+)
 from acib.name_disambiguation.constants import AUTHOR_IDS
 from acib.name_disambiguation.scoring_common import normalize_identifier
 from acib.schemas.affiliations import parse_nullable_affiliation_ids
@@ -25,11 +31,11 @@ _LOCATION_COLUMNS = (AFFILIATION_ID, _CITY, _COUNTRY)
 type PublicationAddressRows = dict[str, list[tuple[str, str]]]
 
 
-def _read_affiliation_locations(path: Path) -> pd.DataFrame:
-    """Load one unambiguous location layer without reading its geometries.
+def read_affiliation_layer(path: Path) -> pd.DataFrame:
+    """Load one unambiguous affiliation layer without reading its geometries.
 
     :param path: Configured affiliation GeoPackage.
-    :return: Validated direct affiliation IDs and their paired location fields.
+    :return: Validated IDs, location fields, and available original parent fields.
     :raises ValueError: If the location layer is missing, ambiguous, or malformed.
     """
     try:
@@ -43,13 +49,19 @@ def _read_affiliation_locations(path: Path) -> pd.DataFrame:
                     row[0] for row in db.execute("SELECT name FROM pragma_table_info(?)", (name,))
                 }
                 if set(_LOCATION_COLUMNS).issubset(fields):
-                    layers.append(name)
+                    layers.append((name, fields))
             if len(layers) != 1:
                 raise ValueError("Expected one layer with affiliation_id, city, and country")
-            layer = layers[0].replace('"', '""')
+            name, fields = layers[0]
+            layer = name.replace('"', '""')
+            parents = "".join(
+                f', CAST("{column}" AS TEXT) AS "{column}"'
+                for column in AFFILIATION_PARENT_COLUMNS
+                if column in fields
+            )
             locations = pd.read_sql_query(
                 f'SELECT CAST("{AFFILIATION_ID}" AS TEXT) AS "{AFFILIATION_ID}", '
-                f'"{_CITY}", "{_COUNTRY}" FROM "{layer}"',
+                f'"{_CITY}", "{_COUNTRY}"{parents} FROM "{layer}"',
                 db,
             )
         locations[AFFILIATION_ID] = parse_nullable_affiliation_ids(locations[AFFILIATION_ID])
@@ -67,15 +79,21 @@ def _read_affiliation_locations(path: Path) -> pd.DataFrame:
 def build_address_indices(
     affiliation_path: Path,
     candidate_links: pd.DataFrame,
+    *,
+    affiliation_layer: pd.DataFrame | None = None,
 ) -> tuple[dict[str, frozenset[CityCountry]], dict[str, CityCountry]]:
     """Load normalized locations and join them to original direct author links.
 
     :param affiliation_path: External affiliation GeoPackage.
     :param candidate_links: Validated original direct affiliation links for matched authors.
+    :param affiliation_layer: Already validated layer to reuse when available.
     :return: Direct address pairs keyed by Scopus ID and location pairs keyed by affiliation ID.
     :raises ValueError: If the configuration points to invalid input data.
     """
-    locations = _read_affiliation_locations(affiliation_path).dropna(subset=[_CITY, _COUNTRY])
+    layer = (
+        read_affiliation_layer(affiliation_path) if affiliation_layer is None else affiliation_layer
+    )
+    locations = layer.dropna(subset=[_CITY, _COUNTRY])
     raw_columns = [_CITY, _COUNTRY]
     # Keep lookups for one country together so its city-alias index stays cached.
     addresses = locations[raw_columns].drop_duplicates().sort_values(_COUNTRY, kind="stable")

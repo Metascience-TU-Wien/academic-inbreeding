@@ -13,12 +13,19 @@ from acib.common.geography import CityCountry
 from acib.common.names import normalize_person_name
 from acib.constants import AFFILIATION_ID, AUTHOR_ID, GIVEN_NAME, SUBJECT_AREAS, SURNAME
 from acib.name_disambiguation.asjc import asjc_entry
-from acib.name_disambiguation.author_addresses import build_address_indices
+from acib.name_disambiguation.author_addresses import (
+    build_address_indices,
+    read_affiliation_layer,
+)
 from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ARTICLE_AUTHOR_EVIDENCE_INPUT_COLUMNS,
     ARTICLE_REFERENCE_INPUT_COLUMNS,
     ORCID,
+)
+from acib.name_disambiguation.current_affiliations import (
+    CurrentAffiliationIndex,
+    index_current_affiliations,
 )
 from acib.name_disambiguation.history import scopus_aliases_from_profiles
 from acib.name_disambiguation.models import StructuredProfileName
@@ -117,6 +124,7 @@ def load_name_disambiguation_inputs(
     aliases: dict[str, str] | None = None
     active_profiles: pd.DataFrame | None = None
     picker_profile_asjc: dict[str, frozenset[int]] = {}
+    current_affiliations: CurrentAffiliationIndex | None = None
     if config.candidate_authors_file is not None:
         candidates, aliases = _read_matched_candidates(
             config.candidate_authors_file,
@@ -127,10 +135,15 @@ def load_name_disambiguation_inputs(
         structured_profile_names = _index_structured_profile_names(candidates)
         candidate_orcids = _index_candidate_orcids(candidates)
         picker_profile_asjc = _index_picker_profile_asjc(candidates)
+        affiliation_layer = None
         if config.author_affiliations_file_path is not None:
+            affiliation_layer = read_affiliation_layer(config.author_affiliations_file_path)
             author_addresses, affiliation_addresses = build_address_indices(
-                config.author_affiliations_file_path, candidates
+                config.author_affiliations_file_path,
+                candidates,
+                affiliation_layer=affiliation_layer,
             )
+        current_affiliations = index_current_affiliations(candidates, affiliation_layer)
         if aliases:
             targets = matching[AUTHOR_ID].astype(str).map(aliases).dropna().astype("int64")
             active_profiles = candidates.loc[candidates[AUTHOR_ID].isin(targets)].copy()
@@ -156,6 +169,7 @@ def load_name_disambiguation_inputs(
         author_aliases=aliases,
         active_profiles=active_profiles,
         picker_profile_asjc=picker_profile_asjc,
+        current_affiliations=current_affiliations,
     )
 
 

@@ -6,6 +6,7 @@ import sys
 from ast import literal_eval
 from pathlib import Path
 
+import geopandas as gpd
 import pandas as pd
 import pytest
 
@@ -160,6 +161,181 @@ def test_cli_waives_leading_von_penalty_without_rewriting_names(
     assert weights["shortened_primary_surname"] == 0.0
     assert decision["label"] == "same_author"
     assert pd.read_csv(config.outputs.clusters)["cluster_size"].tolist() == [2, 2]
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
+    ("strong_anchor_required", "label", "cluster_count"),
+    [(False, "same_author", 1), (True, "possible_same_author", 2)],
+)
+def test_cli_ignores_leading_von_with_a_single_initial_and_parent_only_affiliation(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    strong_anchor_required: bool,
+    label: str,
+    cluster_count: int,
+) -> None:
+    """Reach the merge threshold without bypassing the configured initial-only safeguard."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text(
+        "[thresholds]\nsame_author_score_threshold = 6.0\n"
+        "[weights]\ncurrent_affiliation_id_match = 3.0\n"
+        "[rules]\n"
+        "require_strong_anchor_for_initial_only_given_name_match = "
+        f"{str(strong_anchor_required).lower()}\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair["surname"] = pair[SURNAME_PREFERRED] = ["Kelvane", "von Kelvane"]
+    pair["given_name"] = pair[GIVEN_NAME_PREFERRED] = ["Tarina", "T."]
+    pair["name"] = ["Kelvane, Tarina", "von Kelvane, T."]
+    pair["author_name"] = pair["name"]
+    pair["indexed_name"] = ["Kelvane T.", "von Kelvane T."]
+    pair["subject_areas"] = '[{"code":1107}]'
+    pair["organization"] = '[{"type":"unordered","value":["Forestry"]}]'
+    pair["affiliation_ids_current"] = ["[901]", "[902]"]
+    pair["affiliation_ids_current_parent"] = "[950]"
+    pair.to_csv(config.matching_output, index=False)
+    assert config.candidate_authors_file is not None
+    pd.DataFrame(
+        {"author_id": [101, 102], "affiliation_id": [901, 902], "current_affiliation": [True, True]}
+    ).to_csv(config.candidate_authors_file, encoding=config.candidate_authors_encoding, index=False)
+    affiliation_path = tmp_path / "affiliations.gpkg"
+    links = pd.DataFrame(
+        {"affiliation_id": [901, 902, 950], "affiliation_id_parent": [950, 950, 950]}
+    ).assign(city="Vienna", country="AT")
+    gpd.GeoDataFrame(
+        links, geometry=gpd.points_from_xy([16] * len(links), [48] * len(links)), crs="EPSG:4326"
+    ).to_file(affiliation_path, driver="GPKG")
+    text = configured_pairs.read_text(encoding="utf-8")
+    configured_pairs.write_text(
+        text.replace("[data]", f'[data]\nauthor_affiliations_file_path = "{affiliation_path}"'),
+        encoding="utf-8",
+    )
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    components = {c["label"]: c for c in literal_eval(decision["components"])}
+    assert components["shortened_primary_surname"]["weight"] == 0.0
+    assert components["current_affiliation_id_match"]["weight"] == 3.0
+    assert components["current_affiliation_id_match"]["reason"].endswith(
+        "parent affiliation ID: 950"
+    )
+    assert decision["raw_score"] == 6.0
+    assert decision["label"] == label
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_id"].nunique() == cluster_count
+    assert set(clusters["surname"]) == {"Kelvane", "von Kelvane"}
+    if cluster_count == 1:
+        selected = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+        assert set(literal_eval(selected["selected_author_ids"])) == {"101", "102"}
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(
+    ("source_links", "expected_score", "expected_label"),
+    [(True, 6.0, "same_author"), (False, 3.0, "possible_same_author")],
+)
+def test_cli_leading_de_requires_original_links_at_merge_boundary(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source_links: bool,
+    expected_score: float,
+    expected_label: str,
+) -> None:
+    """Apply the particle exception only when the configured source supplies direct links."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text(
+        "[weights]\ncurrent_affiliation_id_match = 3.0\nuncommon_first_name = 3.0\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair["surname"] = pair[SURNAME_PREFERRED] = ["Kelvane", "de Kelvane"]
+    pair[GIVEN_NAME_PREFERRED] = "Tarina"
+    pair["name"] = ["Kelvane, Tarina", "de Kelvane, Tarina"]
+    pair["author_name"] = pair["name"]
+    pair["indexed_name"] = ["Kelvane T.", "de Kelvane T."]
+    pair.to_csv(config.matching_output, index=False)
+    if source_links:
+        assert config.candidate_authors_file is not None
+        pd.DataFrame(
+            {
+                "author_id": [101, 102],
+                "affiliation_id": [901, 901],
+                "current_affiliation": [True, True],
+            }
+        ).to_csv(
+            config.candidate_authors_file, encoding=config.candidate_authors_encoding, index=False
+        )
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert weights["shortened_primary_surname"] == (0.0 if source_links else -3.0)
+    assert weights["current_affiliation_id_match"] == 3.0
+    assert decision["raw_score"] == expected_score
+    assert decision["label"] == expected_label
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_id"].nunique() == (1 if source_links else 2)
+    assert set(clusters["surname"]) == {"Kelvane", "de Kelvane"}
+    assert config.matching_output.read_bytes() == upstream
+
+
+def test_cli_repairs_title_only_surname_for_scoring(
+    configured_pairs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Score and select a matching pair without rewriting source name fields."""
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair["surname"] = pair[SURNAME_PREFERRED] = ["Kelvane", "Prof."]
+    pair["given_name"] = pair[GIVEN_NAME_PREFERRED] = ["Tarina", "Tarina Kelvane"]
+    pair["name"] = ["Kelvane, Tarina", "Prof., Tarina Kelvane"]
+    pair["author_name"] = pair["name"]
+    pair["indexed_name"] = ["Kelvane T.", "Prof. T."]
+    pair["initials"] = ["T", "TK"]
+    pair["person_surname"] = "Kelvane"
+    pair["person_name"] = "Tarina"
+    pair["organization"] = '[{"type":"unordered","value":["Forestry"]}]'
+    pair["subject_areas"] = '[{"code":1107}]'
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    assert weights["title_polluted_name_fields"] == 0.0
+    assert "surname_exact" in weights
+    assert "preferred_given_name_conflict" not in weights
+    assert decision["label"] == "same_author"
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_id"].nunique() == 1
+    assert set(clusters["surname"]) == {"Kelvane", "Prof."}
+    selected = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+    assert set(literal_eval(selected["selected_author_ids"])) == {"101", "102"}
     assert config.matching_output.read_bytes() == upstream
 
 
@@ -473,6 +649,104 @@ def test_cli_uses_current_parent_match_from_optional_matching_column(
     assert config.matching_output.read_bytes() == upstream
 
 
+def test_cli_scores_original_current_ids_or_resolved_parents_once(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Share raw current links and resolved parents between scoring and the picker."""
+    config = load_name_disambiguation_config(configured_pairs)
+    affiliation_path = tmp_path / "affiliations.gpkg"
+    profiles = pd.DataFrame(
+        [
+            (101, 901, True),
+            (102, 901, True),
+            (201, 920, True),
+            (202, 922, True),
+            (301, 923, True),
+            (302, 923, True),
+            (401, 924, True),
+            (402, 924, False),
+            (402, 925, True),
+            (501, 940, True),
+            (502, 941, True),
+        ],
+        columns=["author_id", "affiliation_id", "current_affiliation"],
+    )
+    assert config.candidate_authors_file is not None
+    profiles.to_csv(
+        config.candidate_authors_file, encoding=config.candidate_authors_encoding, index=False
+    )
+    links = pd.DataFrame(
+        [
+            (901, None),
+            (920, 921),
+            (921, 950),
+            (922, 950),
+            (923, 950),
+            (924, 960),
+            (925, 970),
+            (940, 941),
+            (941, None),
+            (950, 950),
+            (960, 960),
+            (970, 970),
+        ],
+        columns=["affiliation_id", "affiliation_id_parent"],
+    ).assign(city="Vienna", country="AT")
+    gpd.GeoDataFrame(
+        links, geometry=gpd.points_from_xy([16] * len(links), [48] * len(links)), crs="EPSG:4326"
+    ).to_file(affiliation_path, driver="GPKG")
+    text = configured_pairs.read_text(encoding="utf-8")
+    configured_pairs.write_text(
+        text.replace("[data]", f'[data]\nauthor_affiliations_file_path = "{affiliation_path}"'),
+        encoding="utf-8",
+    )
+    profile = tmp_path / "scoring.toml"
+    profile.write_text("[weights]\ncurrent_affiliation_id_match = 3.0\n", encoding="utf-8")
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions).sort_values("sc_id")
+    assert decisions["label"].tolist() == ["same_author"] * 3 + ["possible_same_author"] * 2
+    assert decisions["raw_score"].tolist() == [6.0, 6.0, 6.0, 3.0, 3.0]
+    assert [
+        [
+            (item["weight"], item["reason"])
+            for item in literal_eval(components)
+            if item["label"] == "current_affiliation_id_match"
+        ]
+        for components in decisions["components"]
+    ] == [
+        [(3.0, "matching current affiliation ID: 901")],
+        [(3.0, "matching current parent affiliation ID: 950")],
+        [(3.0, "matching current affiliation ID: 923")],
+        [],
+        [],
+    ]
+    scores = pd.read_csv(config.outputs.final_author_selection_scores)
+    cluster_affiliations = {
+        tuple(sorted(literal_eval(row.author_ids))): literal_eval(
+            row.cluster_current_affiliation_ids
+        )
+        for row in scores.itertuples(index=False)
+    }
+    assert cluster_affiliations == {
+        ("101", "102"): ["901"],
+        ("201", "202"): ["920", "922", "950"],
+        ("301", "302"): ["923", "950"],
+        ("401",): ["924", "960"],
+        ("402",): ["925", "970"],
+        ("501",): ["940", "941"],
+        ("502",): ["941"],
+    }
+    assert config.matching_output.read_bytes() == upstream
+
+
 @pytest.mark.parametrize(
     ("profile_text", "inline", "exception", "message"),
     [
@@ -632,6 +906,58 @@ def test_cli_preserves_swapped_candidate_with_preferred_initial(
     assert set(clusters["author_id"]) == {101, 102}
     selection = pd.read_csv(config.outputs.final_author_selection).iloc[0]
     assert set(literal_eval(selection["selected_author_ids"])) == {"101", "102"}
+    assert config.matching_output.read_bytes() == upstream
+
+
+@pytest.mark.parametrize(("initial", "expected_score"), [("E.", 6.0), ("K.", -9.0)])
+def test_cli_crossed_fields_with_extra_given_name(
+    configured_pairs: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    initial: str,
+    expected_score: float,
+) -> None:
+    """Reach the merge threshold only when the omitted middle name accounts for the initial."""
+    profile = tmp_path / "scoring.toml"
+    profile.write_text(
+        "[weights]\ncurrent_affiliation_id_match = 3.0\nexact_transposed_name_match = 3.0\n",
+        encoding="utf-8",
+    )
+    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pair = resolved.loc[resolved["sc_id"] == 1].copy()
+    pair["surname"] = pair[SURNAME_PREFERRED] = ["Kelvane", "Tarina"]
+    pair["given_name"] = pair[GIVEN_NAME_PREFERRED] = ["Tarina Elvren", f"Kelvane {initial}"]
+    pair["name"] = ["Kelvane, Tarina Elvren", f"Tarina, Kelvane {initial}"]
+    pair["author_name"] = pair["name"]
+    pair["indexed_name"] = ["Kelvane T. E.", f"Tarina K. {initial}"]
+    pair["initials"] = ["TE", f"K{initial[0]}"]
+    pair[RESEARCHER_SURNAME] = "Kelvane"
+    pair[RESEARCHER_GIVEN_NAME] = "Tarina"
+    pair["organization"] = '[{"type":"unordered","value":["Forestry"]}]'
+    pair["subject_areas"] = '[{"code":1107}]'
+    pair.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decision = pd.read_csv(config.outputs.pair_decisions).iloc[0]
+    weights = {c["label"]: c["weight"] for c in literal_eval(decision["components"])}
+    merge = initial == "E."
+    assert weights.get("preferred_given_name_conflict") == (None if merge else -15.0)
+    assert not {"exact_transposed_name_match", "shared_initials_2"} & weights.keys()
+    assert decision["raw_score"] == expected_score
+    assert decision["label"] == ("same_author" if merge else "distinct")
+    clusters = pd.read_csv(config.outputs.clusters)
+    assert clusters["cluster_id"].nunique() == (1 if merge else 2)
+    if merge:
+        selected = pd.read_csv(config.outputs.final_author_selection).iloc[0]
+        assert set(literal_eval(selected["selected_author_ids"])) == {"101", "102"}
     assert config.matching_output.read_bytes() == upstream
 
 
@@ -864,6 +1190,41 @@ def test_cli_applies_plausibility_to_a_single_candidate(
         ["specific_publication_match_count", "broad_publication_match_count"]
     ]
     assert publication_counts.values.tolist() == [[0, 0]]
+
+
+def test_cli_selects_cluster_with_independently_documented_staff_subject(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the pair decision fixed while the exact Staff unit makes a cluster eligible."""
+    config = load_name_disambiguation_config(configured_pairs)
+    resolved = pd.read_csv(config.matching_output)
+    pairs = resolved.loc[resolved["sc_id"].isin([1, 2])].copy()
+    pairs["university_name"] = pairs["sc_id"].map({1: "FH Technikum Wien", 2: "Example University"})
+    pairs["organization"] = (
+        '[{"type":"ordered","value":["Life Science Engineering",'
+        '"Chemical Engineering & Ecotoxicology"]}]'
+    )
+    pairs["subject_areas"] = '[{"code":1303}]'
+    pairs.to_csv(config.matching_output, index=False)
+    upstream = config.matching_output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["disambiguate-author-names", "--config", str(configured_pairs)]
+    )
+
+    main()
+
+    decisions = pd.read_csv(config.outputs.pair_decisions).sort_values("sc_id")
+    assert decisions["label"].tolist() == ["same_author", "same_author"]
+    assert decisions["raw_score"].nunique() == 1
+    selections = pd.read_csv(config.outputs.final_author_selection).set_index("sc_id")
+    assert literal_eval(selections.at[1, "inferred_asjc_codes"]) == [1300, 1500, 2307]
+    assert literal_eval(selections.at[2, "inferred_asjc_codes"]) == [1500, 2307]
+    assert selections.at[1, "status"] == "assigned_single_cluster"
+    assert set(literal_eval(selections.at[1, "selected_author_ids"])) == {"101", "102"}
+    assert selections.at[2, "status"] == "manual_selection_required"
+    assert literal_eval(selections.at[2, "selected_author_ids"]) == []
+    assert config.matching_output.read_bytes() == upstream
 
 
 @pytest.mark.parametrize("valid_profile", [True, False])

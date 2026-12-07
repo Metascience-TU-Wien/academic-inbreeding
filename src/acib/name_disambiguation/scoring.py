@@ -42,7 +42,10 @@ from .constants import (
     TEMPORAL_HARD_GAP_YEARS,
 )
 from .models import AuthorRecord, PairwiseDecision, ScoreComponent
-from .name_alignment import align_preferred_names_for_scoring
+from .name_alignment import (
+    align_preferred_names_for_scoring,
+    align_title_name_for_scoring,
+)
 from .parsing import author_records_from_frame
 from .scoring_common import SEVERE_CONFLICT_LABELS, sigmoid
 from .scoring_config import DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
@@ -155,23 +158,38 @@ def score_pair(
                 )
             )
 
-    left_names = build_author_names(left)
-    right_names = build_author_names(right)
+    name_left = align_title_name_for_scoring(left, (right, *surname_witnesses))
+    name_right = align_title_name_for_scoring(right, (left, *surname_witnesses))
+    for original, aligned in ((left, name_left), (right, name_right)):
+        if original is not aligned:
+            components.append(
+                ScoreComponent(
+                    "title_polluted_name_fields",
+                    0.0,
+                    f"repartitioned a title-polluted name for profile {original.author_id} "
+                    "using unambiguous structured names in the researcher batch",
+                )
+            )
+    left_names = build_author_names(name_left)
+    right_names = build_author_names(name_right)
     left_primary = context.structured_profile_names.get(left.author_id) if context else None
     right_primary = context.structured_profile_names.get(right.author_id) if context else None
     structured_given_names = (
-        (left_primary.given_name, right_primary.given_name)
+        (
+            left_primary.given_name if name_left is left else name_left.canonical_given_name,
+            right_primary.given_name if name_right is right else name_right.canonical_given_name,
+        )
         if left_primary is not None and right_primary is not None
         else None
     )
     preferred_surnames = (
-        (left.canonical_preferred_surname, right.canonical_preferred_surname)
-        if left.canonical_preferred_surname and right.canonical_preferred_surname
+        (name_left.canonical_preferred_surname, name_right.canonical_preferred_surname)
+        if name_left.canonical_preferred_surname and name_right.canonical_preferred_surname
         else None
     )
     preferred_given_names = (
-        (left.canonical_preferred_given_name, right.canonical_preferred_given_name)
-        if left.canonical_preferred_given_name and right.canonical_preferred_given_name
+        (name_left.canonical_preferred_given_name, name_right.canonical_preferred_given_name)
+        if name_left.canonical_preferred_given_name and name_right.canonical_preferred_given_name
         else None
     )
 
@@ -183,13 +201,15 @@ def score_pair(
             structured_given_names=structured_given_names,
             preferred_surnames=preferred_surnames,
             preferred_given_names=preferred_given_names,
-            preferred_alignment=align_preferred_names_for_scoring(left, right, surname_witnesses),
+            preferred_alignment=align_preferred_names_for_scoring(
+                name_left, name_right, surname_witnesses
+            ),
         )
     )
-    components.extend(score_shortened_primary_surname(left, right, context=context))
+    components.extend(score_shortened_primary_surname(name_left, name_right, context=context))
     components.extend(score_email_evidence(left, right, weights=weights))
     components.extend(score_author_linked_address(left, right, context=context))
-    components.extend(score_current_affiliation_id(left, right, weights=weights))
+    components.extend(score_current_affiliation_id(left, right, weights=weights, context=context))
     components.extend(
         score_publication_range_consistency(
             left,

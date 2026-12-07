@@ -36,6 +36,7 @@ from .constants import (
     TEMPORAL_HARD_SPAN_YEARS,
     TEMPORAL_SPAN_CONFLICT_LABEL,
 )
+from .current_affiliations import CurrentAffiliations, lookup_current_affiliations
 from .models import AuthorRecord, ScoreComponent
 from .scoring_common import (
     normalize_identifier,
@@ -115,24 +116,22 @@ def score_current_affiliation_id(
     right: AuthorRecord,
     *,
     weights: PairScoringWeights = DEFAULT_PAIR_SCORING_WEIGHTS,
+    context: ScoringContext | None = None,
 ) -> list[ScoreComponent]:
-    """Score one current-affiliation match, preferring the existing ID comparison.
+    """Score one shared current affiliation, comparing original and parent IDs separately.
 
     :param left: First author profile.
     :param right: Second author profile.
     :param weights: Numeric weights for pair evidence.
+    :param context: Original current-affiliation evidence when available.
     :return: Current-affiliation evidence, or an empty list.
     """
-    shared_affiliation_ids = extract_current_affiliation_ids(
-        left
-    ) & extract_current_affiliation_ids(right)
+    left_affiliations = current_affiliations_for_scoring(left, context)
+    right_affiliations = current_affiliations_for_scoring(right, context)
+    shared_affiliation_ids = left_affiliations.direct & right_affiliations.direct
     evidence = "current affiliation ID"
     if not shared_affiliation_ids:
-        shared_affiliation_ids = _normalized_affiliation_ids(
-            parse_current_affiliation_id_values(left.raw.get(AFFILIATION_IDS_CURRENT_PARENT))
-        ) & _normalized_affiliation_ids(
-            parse_current_affiliation_id_values(right.raw.get(AFFILIATION_IDS_CURRENT_PARENT))
-        )
+        shared_affiliation_ids = left_affiliations.parents & right_affiliations.parents
         evidence = "current parent affiliation ID"
     if not shared_affiliation_ids:
         return []
@@ -609,6 +608,29 @@ def extract_current_affiliation_ids(author: AuthorRecord) -> set[str]:
     if not values:
         values = parse_current_affiliation_id_values(author.raw.get(AFFILIATION_ID_CURRENT))
     return _normalized_affiliation_ids(values)
+
+
+def current_affiliations_for_scoring(
+    author: AuthorRecord, context: ScoringContext | None
+) -> CurrentAffiliations:
+    """Use authoritative profile links or the legacy view when source links are unavailable.
+
+    :param author: Candidate being scored.
+    :param context: Optional index built from raw Scopus profile links.
+    :return: Separate current and parent evidence used only for scoring.
+    """
+    if context is not None:
+        evidence = lookup_current_affiliations(context.current_affiliations, author.author_id)
+        if evidence is not None:
+            return evidence
+    return CurrentAffiliations(
+        direct=frozenset(extract_current_affiliation_ids(author)),
+        parents=frozenset(
+            _normalized_affiliation_ids(
+                parse_current_affiliation_id_values(author.raw.get(AFFILIATION_IDS_CURRENT_PARENT))
+            )
+        ),
+    )
 
 
 def _normalized_affiliation_ids(values: list[Any]) -> set[str]:
