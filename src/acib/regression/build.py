@@ -12,7 +12,7 @@ import pandas as pd
 import structlog
 
 from acib.mobility.schemas import MobilityArticleAuthorSchema
-from acib.regression.config import RegressionConfig
+from acib.regression.config import RegressionConfig, RegressionOutputs
 from acib.regression.fields import field_share_columns
 from acib.regression.input import (
     RegressionInputBuildResult,
@@ -31,11 +31,12 @@ _logger = structlog.getLogger(__name__)
 
 
 def build_regression_inputs_from_config(
-    config: RegressionConfig,
+    config: RegressionConfig, *, write_outputs: bool = True
 ) -> RegressionInputBuildResult:
-    """Build configured regression tables and write all declared build artifacts.
+    """Build configured regression tables and optionally write build artifacts.
 
     :param config: Resolved regression stage configuration.
+    :param write_outputs: Whether to persist the generated inputs and diagnostics.
     :return: Prepared professor-article and researcher-level regression inputs.
     :raises FileNotFoundError: If a configured source input is missing.
     """
@@ -102,24 +103,47 @@ def build_regression_inputs_from_config(
             "Regression input is missing configured outcome(s): "
             + ", ".join(sorted(missing_outcomes))
         )
-    outputs = config.outputs
+    if write_outputs:
+        write_regression_input_artifacts(
+            config.outputs,
+            regression_input=result.regression_input,
+            professor_articles=result.professor_articles,
+            asjc_diagnostics=result.field_shares.diagnostics,
+        )
+    return result
+
+
+def write_regression_input_artifacts(
+    outputs: RegressionOutputs,
+    *,
+    regression_input: pd.DataFrame,
+    professor_articles: pd.DataFrame,
+    asjc_diagnostics: pd.DataFrame | None,
+) -> None:
+    """Persist prepared regression inputs with their build diagnostics.
+
+    :param outputs: Destination paths owned by regression.
+    :param regression_input: One analysis record per researcher.
+    :param professor_articles: One analysis record per researcher and publication.
+    :param asjc_diagnostics: Diagnostics for the underlying field shares, if available.
+    """
     _logger.info(
         "Writing generated regression inputs",
         professor_article_output_path=str(outputs.professor_article_input),
         regression_input_path=str(outputs.regression_input),
     )
-    write_table(result.professor_articles, outputs.professor_article_input)
+    write_table(professor_articles, outputs.professor_article_input)
     write_table(
-        professor_article_diagnostics(result.professor_articles),
+        professor_article_diagnostics(professor_articles),
         outputs.professor_article_diagnostics,
     )
-    write_table(result.regression_input, outputs.regression_input)
-    write_table(result.field_shares.diagnostics, outputs.asjc_field_share_diagnostics)
+    write_table(regression_input, outputs.regression_input)
+    if asjc_diagnostics is not None:
+        write_table(asjc_diagnostics, outputs.asjc_field_share_diagnostics)
     write_table(
-        regression_input_diagnostics(result.regression_input),
+        regression_input_diagnostics(regression_input),
         outputs.regression_input_diagnostics,
     )
-    return result
 
 
 def regression_input_diagnostics(data: pd.DataFrame) -> pd.DataFrame:

@@ -68,11 +68,16 @@ from acib.name_disambiguation.constants import (
     SELECTED_AUTHOR_IDS,
     SELECTED_DISAMBIGUATED_CLUSTER_ID as SELECTED_CLUSTER_ID,
 )
+from acib.regression.authorship import (
+    AuthorshipPosition,
+    publication_authorship_positions,
+)
 from acib.regression.constants import (
     ARTICLE_IMPACT_COLUMN_ALIASES,
     ARTICLE_IMPACT_ID,
     ARTICLE_IMPACT_PASSTHROUGH_COLUMNS,
     AUTHOR_ARTICLE_COLUMNS,
+    AUTHORSHIP_POSITIONS,
     BROAD_ASJC_DESCRIPTIONS,
     CLASS_NAME,
     COAUTHORS_50_REACHABLE,
@@ -103,6 +108,8 @@ from acib.regression.history import (
 
 _logger = structlog.getLogger(__name__)
 _PUBLICATION_AUTHOR_IDS = "_publication_author_ids"
+_ORDERED_PUBLICATION_AUTHOR_SLOTS = "_ordered_publication_author_slots"
+_SELECTED_AUTHOR_ID_SET = "_selected_author_id_set"
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,9 +246,14 @@ def build_regression_inputs(
     )
     if ARTICLE_SUBTYPE not in articles.columns:
         raise KeyError(f"Regression article input is missing required column '{ARTICLE_SUBTYPE}'.")
-    research_articles = research_subtype_articles(articles)
+    year_evidence_columns = [
+        column for column in (AUTHOR_IDS, COVER_DATE, PUBYEAR) if column in articles
+    ]
     author_summary = filter_regression_authors(
-        authors=prepare_author_summary(authors, research_articles=research_articles),
+        authors=prepare_author_summary(
+            authors,
+            research_articles=articles.loc[_research_subtype_mask(articles), year_evidence_columns],
+        ),
         min_publications=min_publications,
         min_first_year=min_first_year,
         professor_title_pattern=professor_title_pattern,
@@ -249,6 +261,8 @@ def build_regression_inputs(
     professor_articles = merge_professor_article_data(
         author_articles=articles, authors=author_summary
     )
+    # Release the expanded author-slot table before allocating per-professor summaries.
+    del articles
     group = regression_grouping_column(professor_articles)
     research_professor_articles = research_subtype_articles(professor_articles)
     if research_professor_articles.empty:
@@ -355,7 +369,7 @@ def prepare_author_articles(
     disruption_indicators: pd.DataFrame | None = None,
     author_aliases: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
-    """Normalize publication rows, enrich with impact/ASJC data, and explode author IDs.
+    """Normalize publication rows and retain author order before exploding author IDs.
 
     :param author_articles: Publication-author records.
     :param article_impacts: Optional impact records.
@@ -386,12 +400,19 @@ def prepare_author_articles(
     if CLASS_NAME in result and IMPACT_ASJC_FIELD_COLUMN not in result:
         result[IMPACT_ASJC_FIELD_COLUMN] = result[CLASS_NAME].map(impact_asjc_subject_area)
     if AUTHOR_IDS in result:
-        result[AUTHOR_IDS] = result[AUTHOR_IDS].map(author_identifier_values)
+        raw_slots = result[AUTHOR_IDS].map(
+            lambda value: _parse_author_identifier_source(value, keep_blank_slots=True)
+        )
+        identifiers = raw_slots.map(lambda slots: [str(slot) for slot in slots])
         if author_aliases:
             aliases = author_aliases
-            result[AUTHOR_IDS] = result[AUTHOR_IDS].map(
-                lambda identifiers: remap_publication_author_slots(identifiers, aliases)
+            identifiers = identifiers.map(
+                lambda slots: remap_publication_author_slots(slots, aliases)
             )
+        result[_ORDERED_PUBLICATION_AUTHOR_SLOTS] = identifiers.where(
+            ~raw_slots.map(lambda slots: isinstance(slots, set)), None
+        )
+        result[AUTHOR_IDS] = identifiers
         result[_PUBLICATION_AUTHOR_IDS] = result[AUTHOR_IDS].map(
             lambda identifiers: sorted(
                 {
@@ -413,17 +434,30 @@ def author_identifier_values(value: Any) -> list[str]:
     :param value: Serialized or structured author identifiers.
     :return: Parsed identifiers, excluding null-like values.
     """
+    return [str(item) for item in _parse_author_identifier_source(value)]
+
+
+def _parse_author_identifier_source(
+    value: Any, *, keep_blank_slots: bool = False
+) -> list[Any] | tuple[Any, ...] | set[Any]:
+    """Parse authorship metadata without inventing order for unordered collections.
+
+    :param value: Serialized or structured author identifiers.
+    :param keep_blank_slots: Keep blank semicolon slots when author positions are needed.
+    :return: Author identifier values in their source container when available.
+    """
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return []
     if isinstance(value, (list, tuple, set)):
-        return [str(item) for item in value]
+        return value
     text = str(value).strip()
     if not text or text.casefold() in {"nan", "none", "null"}:
         return []
     parsed = parse_python_literal(text)
     if isinstance(parsed, (list, tuple, set)):
-        return [str(item) for item in parsed]
-    return [part.strip() for part in text.split(";") if part.strip()]
+        return parsed
+    parts = [part.strip() for part in text.split(";")]
+    return parts if keep_blank_slots else [part for part in parts if part]
 
 
 def normalize_author_identifier(value: Any) -> str | None:
@@ -544,10 +578,14 @@ def research_subtype_articles(articles: pd.DataFrame) -> pd.DataFrame:
     :return: Research-subtype rows in their original order.
     :raises KeyError: If the subtype field is absent.
     """
-    if ARTICLE_SUBTYPE not in articles.columns:
+    return articles.loc[_research_subtype_mask(articles)].copy()
+
+
+def _research_subtype_mask(articles: pd.DataFrame) -> pd.Series:
+    if ARTICLE_SUBTYPE not in articles:
         raise KeyError(f"Regression article input is missing required column '{ARTICLE_SUBTYPE}'.")
     subtype = articles[ARTICLE_SUBTYPE].astype("string").str.strip().str.casefold()
-    return articles.loc[subtype.isin(RESEARCH_PUBLICATION_SUBTYPES)].copy()
+    return subtype.isin(RESEARCH_PUBLICATION_SUBTYPES)
 
 
 def empty_research_field_shares(
@@ -693,15 +731,67 @@ def merge_professor_article_data(
     available = [column for column in AUTHOR_ARTICLE_COLUMNS if column in author_articles]
     if _PUBLICATION_AUTHOR_IDS in author_articles:
         available.append(_PUBLICATION_AUTHOR_IDS)
-    merged = author_articles[available].merge(
-        author_merge_frame(authors), on=AUTHOR_IDS, how="left"
-    )
+    has_author_slots = _ORDERED_PUBLICATION_AUTHOR_SLOTS in author_articles
+    if has_author_slots:
+        available.append(_ORDERED_PUBLICATION_AUTHOR_SLOTS)
+        selected_ids = (
+            authors[SELECTED_AUTHOR_IDS].map(_normalized_selected_author_ids)
+            if SELECTED_AUTHOR_IDS in authors
+            else None
+        )
+        authors = authors.assign(**{_SELECTED_AUTHOR_ID_SET: selected_ids})
+    lookup = author_merge_frame(authors)
+    candidates = author_articles[AUTHOR_IDS].isin(lookup[AUTHOR_IDS]).to_numpy(copy=True)
+    if not candidates.all():
+        # A single unmatched row preserves the old left join's nulls and dtype
+        # promotion. It is discarded by the same status filter as before.
+        candidates[candidates.argmin()] = True
+    merged = author_articles.loc[candidates, available].merge(lookup, on=AUTHOR_IDS, how="left")
     merged = restore_article_asjc_field_column(merged)
     merged = merged[merged[IS_INBREEDING_PROXY].notna()].copy()
-    merged = merged.drop_duplicates(professor_publication_key_columns(merged))
+    publication_keys = [
+        column
+        for column in professor_publication_key_columns(merged)
+        if column not in {_ORDERED_PUBLICATION_AUTHOR_SLOTS, _SELECTED_AUTHOR_ID_SET}
+    ]
+    merged = merged.drop_duplicates(publication_keys)
+    if has_author_slots:
+        merged[AUTHORSHIP_POSITIONS] = [
+            _professor_authorship_positions(slots, selected, matched)
+            for slots, selected, matched in merged[
+                [_ORDERED_PUBLICATION_AUTHOR_SLOTS, _SELECTED_AUTHOR_ID_SET, AUTHOR_IDS]
+            ].itertuples(index=False, name=None)
+        ]
+        merged = merged.drop(columns=[_ORDERED_PUBLICATION_AUTHOR_SLOTS, _SELECTED_AUTHOR_ID_SET])
     merged["is_inbred"] = merged[IS_INBREEDING_PROXY]
     merged = add_author_subject_summary_from_articles(merged)
     return merged.reset_index(drop=True)
+
+
+def _normalized_selected_author_ids(value: Any) -> frozenset[str]:
+    return frozenset(
+        identifier
+        for raw in author_identifier_values(value)
+        if (identifier := normalize_author_identifier(raw)) is not None
+    )
+
+
+def _professor_authorship_positions(
+    slots: list[str] | None, selected: frozenset[str] | None, matched: str
+) -> list[AuthorshipPosition]:
+    """Annotate selected or legacy matched IDs in the retained publication row.
+
+    :param slots: Harmonized slots in source order, or no known order.
+    :param selected: Explicit cluster members, absent only on legacy inputs.
+    :param matched: Author ID already joined to the researcher on the retained row.
+    :return: All matching roles; an empty list when there is no position evidence.
+    """
+    if slots is None:
+        return []
+    return publication_authorship_positions(
+        [normalize_author_identifier(slot) for slot in slots],
+        selected if selected is not None else {matched},
+    )
 
 
 def restore_article_asjc_field_column(data: pd.DataFrame) -> pd.DataFrame:

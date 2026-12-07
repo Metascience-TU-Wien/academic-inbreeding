@@ -449,8 +449,13 @@ class RegressionSuite:
         self.config = config
         self.data = prepare_regression_data(data, exclude_titles=config.exclude_titles)
 
-    def fit(self) -> RegressionSuiteResult:
-        """Fit each outcome/specification pair in configured order."""
+    def fit(self, *, drop_missing_outcomes: bool = False) -> RegressionSuiteResult:
+        """Fit each outcome/specification pair in configured order.
+
+        :param drop_missing_outcomes: Exclude missing responses even when the general
+            missing-covariate option is disabled.
+        :return: Model results in configured order.
+        """
         models: dict[tuple[str, str], FittedRegressionModel] = {}
         for outcome in self.config.dependent_variables:
             family = (self.config.model_types or {}).get(outcome, "ols")
@@ -460,6 +465,7 @@ class RegressionSuite:
                     spec=spec,
                     model_type=family,
                     inflation_formula=(self.config.zinb_inflation_formulas or {}).get(outcome, "1"),
+                    drop_missing_outcome=drop_missing_outcomes,
                 )
                 if model is not None:
                     models[(outcome, spec.model_id)] = model
@@ -478,10 +484,24 @@ class RegressionSuite:
         spec: RegressionModelSpec,
         model_type: str = "ols",
         inflation_formula: str = "1",
+        drop_missing_outcome: bool = False,
     ) -> FittedRegressionModel | None:
-        """Fit one model, retaining the source missingness and diagnostic rules."""
+        """Fit one model, retaining configured covariate and diagnostic rules.
+
+        :param dependent_variable: Response column.
+        :param spec: Model formula specification.
+        :param model_type: Estimator to fit.
+        :param inflation_formula: Additional inflation formula for ZINB.
+        :param drop_missing_outcome: Whether to remove rows without a response before fitting.
+        :return: Fitted model, or no result if there are no usable rows.
+        """
         formula = spec.formula(dependent_variable, data=self.data)
-        frame = model_frame(self.data, formula=formula, drop_missing=self.config.drop_missing)
+        data = (
+            self.data.dropna(subset=[dependent_variable])
+            if drop_missing_outcome and not self.config.drop_missing
+            else self.data
+        )
+        frame = model_frame(data, formula=formula, drop_missing=self.config.drop_missing)
         if model_type == "zinb":
             columns = required_columns_from_formula(inflation_formula)
             missing = sorted(column for column in columns if column not in self.data)

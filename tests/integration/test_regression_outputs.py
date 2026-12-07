@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 from ast import literal_eval
 from dataclasses import replace
+from json import loads
 from pathlib import Path
 
 import geopandas as gpd
@@ -21,12 +22,14 @@ from acib.pipeline.config import (
 )
 from acib.regression import cli as regression_cli
 from acib.regression.analysis_config import RegressionSuiteConfig
+from acib.regression.authorship_outcomes import AUTHORSHIP_OUTCOMES
 from acib.regression.build_cli import main as build_regression_main
 from acib.regression.config import (
     RegressionConfig,
     RegressionModelConfig,
     RegressionOutputs,
 )
+from acib.regression.constants import AUTHORSHIP_POSITIONS
 from acib.regression.specs import RegressionModelSpec
 from acib.regression.suite import RegressionSuite, RegressionSuiteResult
 from acib.regression.workflow import run_regression_suite
@@ -186,6 +189,89 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
     assert (config.outputs.latex_dir / "descriptive_statistics.tex").is_file()
 
 
+@pytest.mark.parametrize("rebuild", [True, False])
+def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
+    tmp_path: Path, rebuild: bool
+) -> None:
+    """Same controls and formulas; separately persisted responses and fitted sample sizes."""
+    write_build_inputs(tmp_path)
+    article_path = tmp_path / "article_author.csv"
+    articles = pd.read_csv(article_path).astype({"author_ids": "str"})
+    has_middle_role = articles["eid"].str.startswith("e1-") | articles["eid"].eq("e2-0")
+    articles.loc[has_middle_role, "author_ids"] = (
+        "88001;" + articles.loc[has_middle_role, "author_ids"] + ";88002"
+    )
+    articles.to_csv(article_path, index=False)
+    impact_path = tmp_path / "impact.csv"
+    impact = pd.read_csv(impact_path)
+    impact.loc[impact["eid"].isin(["e2-1", "e2-2", "e2-3"]), "pp_top_10"] = np.nan
+    impact["ptop10_frac"] = impact["pp_top_10"]
+    impact.to_csv(impact_path, index=False)
+    config = replace(
+        pipeline_config(tmp_path, rebuild_input=True),
+        article_impact_file_path=impact_path,
+        dependent_variables={"n_public": "ols", "hazen_perc_med": "ols", "P_top10": "ols"},
+        drop_missing=False,
+    )
+    base_result = run_regression_suite(config)
+    outputs = config.outputs
+    snapshot = {path: path.read_bytes() for path in outputs.directory.rglob("*") if path.is_file()}
+
+    variant_result = run_regression_suite(
+        replace(config, rebuild_input=rebuild), single_first_last=True
+    )
+
+    assert variant_result.formulas == base_result.formulas
+    variant = outputs.single_first_last
+    baseline = pd.read_csv(outputs.regression_input)
+    actual = pd.read_csv(variant.regression_input)
+    controls = baseline.columns.difference(AUTHORSHIP_OUTCOMES)
+    pd.testing.assert_frame_equal(actual[controls], baseline[controls], check_exact=True)
+    assert actual["n_public"].tolist() == [0, 3, 4, 4, 4, 4]
+    assert actual["hazen_perc_med"].isna().tolist() == [True, True, False, False, False, False]
+    assert actual.loc[0, "P_top10"] == 0
+    assert pd.isna(actual.loc[1, "P_top10"])
+    assert variant.asjc_field_share_diagnostics.read_bytes() == (
+        outputs.asjc_field_share_diagnostics.read_bytes()
+    )
+    filtered_articles = pd.read_parquet(variant.professor_article_input)
+    assert len(filtered_articles) == actual["n_public"].sum()
+    assert not filtered_articles.duplicated(["sc_id", "eid"]).any()
+    samples = pd.read_csv(variant.authorship_model_sample_diagnostics).set_index(
+        "dependent_variable"
+    )
+    assert samples.loc["n_public", "n_obs"] == 6
+    assert samples.loc["hazen_perc_med", "n_obs"] == 4
+    assert samples.loc["hazen_perc_med", "excluded_response_missing_without_qualifying_papers"] == 1
+    assert samples.loc["hazen_perc_med", "excluded_response_missing_with_qualifying_papers"] == 1
+    assert variant.model_coefficients.is_file()
+    assert variant.model_summaries.is_file()
+    for path, contents in snapshot.items():
+        assert path.read_bytes() == contents
+
+
+@pytest.mark.parametrize("legacy_artifact", [False, True])
+def test_authorship_reuse_requires_a_role_annotated_article_artifact(
+    tmp_path: Path, legacy_artifact: bool
+) -> None:
+    """Do not silently treat an outdated or missing article table as zero publications."""
+    write_build_inputs(tmp_path)
+    config = replace(
+        pipeline_config(tmp_path, rebuild_input=True),
+        article_impact_file_path=tmp_path / "impact.csv",
+    )
+    run_regression_suite(config)
+    path = config.outputs.professor_article_input
+    if legacy_artifact:
+        pd.read_parquet(path).drop(columns=AUTHORSHIP_POSITIONS).to_parquet(path, index=False)
+    else:
+        path.unlink()
+
+    with pytest.raises(KeyError if legacy_artifact else FileNotFoundError, match="rebuild"):
+        run_regression_suite(replace(config, rebuild_input=False), single_first_last=True)
+    assert not config.outputs.single_first_last.directory.exists()
+
+
 def test_explicit_regression_builder_consumes_mobility_history(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
@@ -235,9 +321,21 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert mobility.affiliations == affiliation_path
     monkeypatch.chdir(tmp_path)
     argv = ["--config", str(config_path), "--validate-paths"]
+    variant_config = tmp_path / "variant.toml"
+    variant_config.write_text(
+        config_path.read_text(encoding="utf-8")
+        .replace("rebuild_input = false", "rebuild_input = true")
+        .replace("print_model_summaries = true", "print_model_summaries = false")
+        .replace('n_public = "nb"', 'n_public = "ols"')
+        + '\n[[regression.model_specs]]\nmodel_id = "custom"\nterms = ["1"]\n',
+        encoding="utf-8",
+    )
+    variant_argv = ["--config", str(variant_config), "--validate-paths", "--single-first-last"]
 
     with pytest.raises(FileNotFoundError, match="article_author_file_path"):
         build_regression_main(argv)
+    with pytest.raises(FileNotFoundError, match="article_author_file_path"):
+        regression_cli.main(variant_argv)
     assert not regression_config.mobility_author_proxy.exists()
     assert not regression_config.outputs.regression_input.exists()
     articles = pd.read_csv(fixture_dir / "article_authors.csv").assign(subtype="ar")
@@ -256,6 +354,15 @@ def test_explicit_regression_builder_consumes_mobility_history(
     ).assign(subtype="ar")
     pd.concat([articles, extra], ignore_index=True).to_csv(article_path, index=False)
 
+    regression_cli.main(variant_argv)
+    assert regression_config.mobility_author_proxy.is_file()
+    assert not regression_config.outputs.regression_input.exists()
+    assert not regression_config.outputs.professor_article_input.exists()
+    variant_output = regression_config.outputs.single_first_last
+    variant_articles = pd.read_parquet(variant_output.professor_article_input)
+    variant_pair = variant_articles[variant_articles["eid"].isin(extra["eid"])]
+    assert variant_pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]
+
     build_regression_main(argv)
 
     proxy = regression_config.mobility_author_proxy
@@ -268,6 +375,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert pair["eid"].tolist() == extra["eid"].tolist()
     assert pair["sc_id"].tolist() == [990004, 990004]
     assert pair["author_ids"].tolist() == ["990000005", "990000005"]
+    assert pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]
     result = pd.read_csv(regression_config.outputs.regression_input).set_index("sc_id")
     assert result.loc[990004, "first_year"] == 2008
     assert result.loc[990004, "n_public"] == mobility_authors.loc[990004, "n_unique"] == 6
@@ -443,6 +551,7 @@ def test_cli_passes_summary_flag_and_config_path(monkeypatch: MonkeyPatch, tmp_p
         "config_path": config_path,
         "validate_paths": False,
         "print_model_summaries": True,
+        "single_first_last": False,
     }
 
 
