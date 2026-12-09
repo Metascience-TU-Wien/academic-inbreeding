@@ -32,6 +32,12 @@ from acib.regression.constants import (
     IMPACT_PUBLICATION_YEAR_RANGE,
 )
 from acib.regression.model import FittedRegressionModel
+from acib.regression.presentation import (
+    COAFFILIATION_SHARE_LABEL,
+    DOMESTIC_MOBILITY_LABEL,
+    INTERNATIONAL_MOBILITY_LABEL,
+    VARIABLE_DEFINITIONS_NOTE,
+)
 
 LATEX_ROW_END = r"\\"
 
@@ -68,7 +74,7 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
     ContinuousVariable(ACADEMIC_AGE, "Academic age [years]", digits=0),
     ContinuousVariable(
         "coaffiliation_publication_share",
-        r"Co-affiliation publication share [\%]",
+        rf"{COAFFILIATION_SHARE_LABEL} [\%]",
         100.0,
         1,
     ),
@@ -84,13 +90,13 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
     ),
     ContinuousVariable(
         N_AUTHOR_AWAY_YEARS_DOMESTIC,
-        "Domestic mobility (author affiliation) [years]",
+        f"{DOMESTIC_MOBILITY_LABEL} [years]",
         digits=0,
         mean_sd_digits=1,
     ),
     ContinuousVariable(
         N_AUTHOR_AWAY_YEARS_ABROAD,
-        "International mobility (author affiliation) [years]",
+        f"{INTERNATIONAL_MOBILITY_LABEL} [years]",
         digits=0,
         mean_sd_digits=1,
     ),
@@ -275,10 +281,7 @@ def descriptive_statistics_latex_table(
             r"Full Prof. is the reference category for academic title; all academic-title "
             r"abbreviations are defined in Table~\ref{tab:prof_titles}."
         )
-    note_parts.append(
-        r"Definitions and calculations of the analytical variables are provided in "
-        r"Table~\ref{tab:analytical_variables}."
-    )
+    note_parts.append(VARIABLE_DEFINITIONS_NOTE)
     lines.extend(
         [
             r"\bottomrule",

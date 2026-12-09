@@ -50,6 +50,15 @@ from acib.regression.constants import (
 from acib.regression.fields import ASJC_DOMAIN_NAMES
 from acib.regression.model import FittedRegressionModel
 from acib.regression.models import significance_code
+from acib.regression.presentation import (
+    ACADEMIC_INBREEDING_LABEL,
+    COAFFILIATION_SHARE_LABEL,
+    COAUTHOR_CORE_LABEL,
+    COAUTHOR_COVERAGE_LABEL,
+    DOMESTIC_MOBILITY_LABEL,
+    INTERNATIONAL_MOBILITY_LABEL,
+    VARIABLE_DEFINITIONS_NOTE,
+)
 
 RESEARCH_PERFORMANCE_OUTCOMES: tuple[str, ...] = (
     HAZEN_PERCENTILE,
@@ -68,37 +77,29 @@ TITLE_ORDER: tuple[str, ...] = (
 LATEX_ROW_END = r"\\"
 MODEL_COMPARISON_MODEL_IDS: tuple[str, ...] = tuple(f"m{index}" for index in range(1, 11))
 _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
-    (INBREEDING_MODEL_TERM, "Inbreeding", INBREEDING_COEFFICIENT_TERM),
+    (INBREEDING_MODEL_TERM, ACADEMIC_INBREEDING_LABEL, INBREEDING_COEFFICIENT_TERM),
     (ACADEMIC_AGE_MODEL_TERM, "Academic age", ACADEMIC_AGE_MODEL_TERM),
     (ACADEMIC_AGE_SQUARED_MODEL_TERM, r"Academic age$^2$", ACADEMIC_AGE_SQUARED_MODEL_TERM),
     (N_AWAY_YEARS, "Total mobility", N_AWAY_YEARS),
-    (N_AWAY_YEARS_DOMESTIC, "Domestic mobility", N_AWAY_YEARS_DOMESTIC),
-    (N_AWAY_YEARS_ABROAD, "International mobility", N_AWAY_YEARS_ABROAD),
-    (N_AWAY_YEARS_DOMESTIC_PERIOD, "Domestic mobility", N_AWAY_YEARS_DOMESTIC_PERIOD),
-    (N_AWAY_YEARS_ABROAD_PERIOD, "International mobility", N_AWAY_YEARS_ABROAD_PERIOD),
-    (
-        N_AUTHOR_AWAY_YEARS_DOMESTIC,
-        "Domestic mobility (author affiliation)",
-        N_AUTHOR_AWAY_YEARS_DOMESTIC,
-    ),
-    (
-        N_AUTHOR_AWAY_YEARS_ABROAD,
-        "International mobility (author affiliation)",
-        N_AUTHOR_AWAY_YEARS_ABROAD,
-    ),
+    (N_AWAY_YEARS_DOMESTIC, DOMESTIC_MOBILITY_LABEL, N_AWAY_YEARS_DOMESTIC),
+    (N_AWAY_YEARS_ABROAD, INTERNATIONAL_MOBILITY_LABEL, N_AWAY_YEARS_ABROAD),
+    (N_AWAY_YEARS_DOMESTIC_PERIOD, DOMESTIC_MOBILITY_LABEL, N_AWAY_YEARS_DOMESTIC_PERIOD),
+    (N_AWAY_YEARS_ABROAD_PERIOD, INTERNATIONAL_MOBILITY_LABEL, N_AWAY_YEARS_ABROAD_PERIOD),
+    (N_AUTHOR_AWAY_YEARS_DOMESTIC, DOMESTIC_MOBILITY_LABEL, N_AUTHOR_AWAY_YEARS_DOMESTIC),
+    (N_AUTHOR_AWAY_YEARS_ABROAD, INTERNATIONAL_MOBILITY_LABEL, N_AUTHOR_AWAY_YEARS_ABROAD),
     (
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
-        "Domestic mobility period (author affiliation)",
+        f"{DOMESTIC_MOBILITY_LABEL} period",
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
     ),
     (
         N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
-        "International mobility period (author affiliation)",
+        f"{INTERNATIONAL_MOBILITY_LABEL} period",
         N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
     ),
     (
         COAFFILIATION_PUBLICATION_SHARE,
-        "Co-affiliation publication share",
+        COAFFILIATION_SHARE_LABEL,
         COAFFILIATION_PUBLICATION_SHARE,
     ),
     (
@@ -106,8 +107,8 @@ _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
         "Median coauthors",
         MEDIAN_COAUTHORS_PER_PUBLICATION,
     ),
-    (N_COAUTHORS_50, r"Co-author core size (>50\%)", N_COAUTHORS_50),
-    (COAUTHORS_50_REACHABLE, "Co-author majority coverage", COAUTHORS_50_REACHABLE),
+    (N_COAUTHORS_50, COAUTHOR_CORE_LABEL, N_COAUTHORS_50),
+    (COAUTHORS_50_REACHABLE, COAUTHOR_COVERAGE_LABEL, COAUTHORS_50_REACHABLE),
     (FIRST_YEAR, "First publication year", FIRST_YEAR),
 )
 _ESTIMATOR_DISPLAY_NAMES = {
@@ -417,7 +418,12 @@ def model10_without_international_mobility_latex_table(
     estimates = [column.term("C(is_inbred)[T.True]") for column in columns]
     lines.extend(
         [
-            latex_row(["Inbreeding", *[format_model10_estimate(value) for value in estimates]]),
+            latex_row(
+                [
+                    ACADEMIC_INBREEDING_LABEL,
+                    *[format_model10_estimate(value) for value in estimates],
+                ]
+            ),
             "",
             latex_row(
                 [
@@ -529,8 +535,8 @@ def model10_without_international_mobility_note(
         r"Science Journal Classification (ASJC), with Medicine as the reference field because "
         r"it has the largest overall publication share. All models include the explanatory "
         r"variables of the full specification except international mobility. Significance "
-        r"levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. Definitions and calculations "
-        r"of the analytical variables are provided in Table~\ref{tab:analytical_variables}."
+        r"levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
+        f"{VARIABLE_DEFINITIONS_NOTE}"
     )
 
 
@@ -1602,10 +1608,7 @@ def performance_table_note(
             "beyond observed endpoints. "
         )
     note += r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
-    note += (
-        r"Definitions and calculations of the analytical variables are provided in "
-        r"Table~\ref{tab:analytical_variables}."
-    )
+    note += VARIABLE_DEFINITIONS_NOTE
     return r"\textit{Notes.} " + note
 
 
@@ -1658,10 +1661,7 @@ def negative_binomial_publication_note(columns: list[LatexModelColumn]) -> str:
     )
     note += table_context_note(columns)
     note += r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
-    note += (
-        r"Definitions and calculations of the analytical variables are provided in "
-        r"Table~\ref{tab:analytical_variables}."
-    )
+    note += VARIABLE_DEFINITIONS_NOTE
     return note
 
 
@@ -1736,8 +1736,8 @@ def table_postamble(
             r"reported in percentile points; those for the PP indicators are reported in "
             r"percentage points. Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, "
             r"$^{***}p<0.001$. Academic-title abbreviations are defined in "
-            r"Table~\ref{tab:prof_titles}. Definitions and calculations of the "
-            r"analytical variables are provided in Table~\ref{tab:analytical_variables}. "
+            r"Table~\ref{tab:prof_titles}. "
+            f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic title. OLS $p$-values are "
             r"based on $t$-tests; HC3 standard errors are heteroskedasticity-robust. ASJC "
             r"field composition is represented by fractional publication shares across 27 "
@@ -1761,9 +1761,9 @@ def table_postamble(
             r"errors. Negative binomial AME standard errors are calculated using the delta method, "
             r"with $p$-values based on $z$-tests; OLS $p$-values are based on $t$-tests. "
             r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. Academic-title "
-            r"abbreviations are defined in Table~\ref{tab:prof_titles}. Definitions and "
-            r"calculations of the analytical variables are provided in "
-            r"Table~\ref{tab:analytical_variables}. Full Prof.\ is the reference category for "
+            r"abbreviations are defined in Table~\ref{tab:prof_titles}. "
+            f"{VARIABLE_DEFINITIONS_NOTE} "
+            r"Full Prof.\ is the reference category for "
             r"academic title. ASJC field composition is represented by fractional publication "
             r"shares across 27 ASJC major fields, with Medicine as the reference field because it "
             r"has the largest overall publication share."
@@ -1812,8 +1812,8 @@ def table_postamble(
             f"{nonlinear_note} "
             r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, "
             r"$^{***}p<0.001$. Academic-title abbreviations are defined in "
-            r"Table~\ref{tab:prof_titles}. Definitions and calculations of the "
-            r"analytical variables are provided in Table~\ref{tab:analytical_variables}. "
+            r"Table~\ref{tab:prof_titles}. "
+            f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic "
             f"title. {inference_note} "
             r"ASJC field composition is represented by "
@@ -2380,8 +2380,8 @@ def model_comparison_n_public_nb_note(columns: list[LatexModelColumn]) -> str:
         r"Table~1. Research-field composition is represented by fractional publication shares "
         r"across 27 major fields of the All Science Journal Classification (ASJC), with "
         r"Medicine as the reference field because it has the largest overall publication share. "
-        r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. Definitions and "
-        rf"calculations of the analytical variables are provided in Table~3. {spec_description} "
+        r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
+        f"{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
         r"denote different regression specifications. Dashes indicate terms omitted from a "
         r"specification. AIC denotes the Akaike information criterion; BIC denotes the "
         r"Bayesian information criterion. Lower AIC and BIC indicate a preferable balance "
@@ -2452,8 +2452,8 @@ def model_comparison_relative_ols_note(
         r"fractional publication shares across 27 major fields of the All Science Journal "
         r"Classification (ASJC), with Medicine as the reference field because it has the "
         r"largest overall publication share. Significance levels: $^{*}p<0.05$, "
-        r"$^{**}p<0.01$, $^{***}p<0.001$. Definitions and calculations of the analytical "
-        rf"variables are provided in Table~3. {spec_description} denote different regression "
+        r"$^{**}p<0.01$, $^{***}p<0.001$. "
+        f"{VARIABLE_DEFINITIONS_NOTE} {spec_description} denote different regression "
         r"specifications. Dashes indicate terms omitted from a specification. "
         + r"AIC denotes the Akaike information criterion; BIC denotes the Bayesian information "
         r"criterion. Lower AIC and BIC indicate a preferable balance between model fit and "
@@ -2529,6 +2529,8 @@ def model_comparison_latex_table(
         FIRST_YEAR,
     ):
         label, coefficient_term = _displayed_term_label(formula_term)
+        if formula_term in (N_AWAY_YEARS_DOMESTIC, N_AWAY_YEARS_ABROAD):
+            label = f"Publication-based {label.lower()}"
         append_active_comparison_coefficient_row(
             lines,
             label,
