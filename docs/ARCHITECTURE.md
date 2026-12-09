@@ -184,6 +184,15 @@ Set it to `false` explicitly to replay the prior policy, which still requires
 a current target affiliation when staff ASJC is absent. This setting does
 not belong in the pair-scoring profile and changes no paths or dependencies.
 
+The optional `manual_review_sc_ids` setting in the same picker table lists
+positive integer Staff IDs that must not receive an automatic final selection.
+It defaults to an empty list. Matching records retain their candidates, pair
+decisions, clusters, and picker diagnostics, but their final selection uses
+the existing `manual_selection_required` status and carries no selected
+cluster or Scopus IDs. This is a run-specific hold, not a Scopus-ID blacklist
+or a cluster-scoring rule. Changing the setting does not invalidate existing
+artifacts automatically.
+
 External inputs and generated artifacts have different location rules. Dataset
 paths are user-configured under `[data]`; they may be relative or absolute and
 may point to any accessible directory, including the legacy repository. The

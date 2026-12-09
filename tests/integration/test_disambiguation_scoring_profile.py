@@ -11,6 +11,9 @@ import pandas as pd
 import pytest
 
 from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
+from acib.mobility.config import MobilityConfig, MobilityOutputs
+from acib.mobility.input import MobilityInputs
+from acib.mobility.workflow import compute_mobility
 from acib.name_disambiguation.cli import main
 from acib.name_matching.config import NameMatchingConfig
 from acib.name_matching.constants import RESEARCHER_GIVEN_NAME, RESEARCHER_SURNAME
@@ -1293,3 +1296,85 @@ def test_picker_policy_reaches_cli_workers(
         selection["selected_author_ids"].map(literal_eval).map(len).tolist()
         == [0 if require_asjc else 2] * 5
     )
+
+
+def test_manual_review_hold_preserves_diagnostics_and_excludes_selected_profiles(
+    configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hold only configured Staff records and ensure their profiles do not reach Mobility."""
+    original_config = load_name_disambiguation_config(configured_pairs)
+    matching = pd.read_csv(original_config.matching_output)
+    matching = matching.loc[
+        matching["sc_id"].isin([1, 2, 3]) & matching["author_id"].ne(202)
+    ].assign(
+        organization="Wirtschaft",
+        university_name="Example University",
+        person_title="Prof.",
+        subject_areas='[{"code":1400}]',
+    )
+    matching.to_csv(original_config.matching_output, index=False)
+    config_text = configured_pairs.read_text(encoding="utf-8")
+    hold_path = tmp_path / "held.toml"
+    held_directory = tmp_path / "held-results"
+    hold_text = config_text.replace(
+        original_config.outputs.directory.as_posix(), held_directory.as_posix()
+    )
+    hold_path.write_text(hold_text, encoding="utf-8")
+    _configure(hold_path, "picker.manual_review_sc_ids = [1, 2]")
+    held_config = load_name_disambiguation_config(hold_path)
+    monkeypatch.chdir(tmp_path)
+    for path in (configured_pairs, hold_path):
+        monkeypatch.setattr(sys, "argv", ["disambiguate-author-names", "--config", str(path)])
+        main()
+
+    original = pd.read_csv(original_config.outputs.final_author_selection).set_index("sc_id")
+    held_rows = pd.read_csv(held_config.outputs.final_author_selection)
+    held = held_rows.set_index("sc_id")
+    assert original.loc[[1, 2, 3], "status"].tolist() == [
+        "assigned_single_cluster",
+        "assigned_single_candidate",
+        "assigned_single_cluster",
+    ]
+    assert held.loc[[1, 2], "status"].tolist() == ["manual_selection_required"] * 2
+    assert held.loc[[1, 2], "reason"].str.contains("explicitly held").all()
+    assert held.loc[[1, 2], "selected_author_ids"].map(literal_eval).tolist() == [[], []]
+    assert held.loc[[1, 2], "selected_cluster_id"].isna().all()
+    assert held.loc[[1, 2], "selected_disambiguated_cluster_id"].isna().all()
+    assert held.loc[[1, 2], "selected_history"].map(literal_eval).tolist() == [{}, {}]
+    pd.testing.assert_series_equal(held["possible_clusters"], original["possible_clusters"])
+    pd.testing.assert_series_equal(held.loc[3], original.loc[3])
+    for artifact in ("pair_decisions", "clusters", "final_author_selection_scores"):
+        assert (
+            getattr(held_config.outputs, artifact).read_bytes()
+            == getattr(original_config.outputs, artifact).read_bytes()
+        )
+
+    articles = pd.DataFrame(
+        {
+            "eid": ["fictional-held-a", "fictional-held-b", "fictional-control"],
+            "author_ids": ["101", "201", "301"],
+            "author_afids": ["901"] * 3,
+            "cover_date": ["2020-01-01"] * 3,
+            "subtype": ["ar"] * 3,
+        }
+    )
+    affiliations = pd.DataFrame(
+        {
+            "affiliation_id": [901],
+            "preferred_name": ["Example University"],
+            "country": ["Austria"],
+            "type": ["education"],
+        }
+    )
+    mobility = MobilityConfig(
+        authors=held_config.outputs.final_author_selection,
+        researcher_metadata=held_config.matching_output,
+        article_author=held_config.article_author_file_path,
+        affiliations=tmp_path / "unused.gpkg",
+        outputs=MobilityOutputs(directory=tmp_path / "mobility"),
+        enable_coaffiliated_professor_merge=True,
+        max_workers=1,
+    )
+    result = compute_mobility(MobilityInputs(held_rows, matching, articles, affiliations), mobility)
+    assert result.author_summary["sc_id"].tolist() == [3]
+    assert result.author_articles["eid"].tolist() == ["fictional-control"]

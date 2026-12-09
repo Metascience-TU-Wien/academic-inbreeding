@@ -80,6 +80,34 @@ def test_disambiguation_config_preserves_defaults(tmp_path: Path) -> None:
     assert config.weighted_asjc_merge_threshold == 8.0
     assert config.max_workers == 1
     assert config.require_staff_asjc is True
+    assert not config.manual_review_sc_ids
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        ("[101, 202]", frozenset({"101", "202"})),
+        ("[]", frozenset()),
+        ("101", None),
+        ("[true]", None),
+        ('["101"]', None),
+        ("[0]", None),
+        ("[-2]", None),
+        ("[1.5]", None),
+    ],
+)
+def test_picker_manual_review_requires_positive_integer_staff_ids(
+    tmp_path: Path, setting: str, expected: frozenset[str] | None
+) -> None:
+    """Validate the run-specific Staff hold without requiring any external data."""
+    config_path = tmp_path / "pipeline.toml"
+    write_pipeline_config(config_path, section_options=[f"picker.manual_review_sc_ids = {setting}"])
+    if expected is None:
+        with pytest.raises(ValueError, match="manual_review_sc_ids"):
+            load_name_disambiguation_config(config_path)
+    else:
+        config = load_name_disambiguation_config(config_path)
+        assert config.manual_review_sc_ids == expected
 
 
 @pytest.mark.parametrize(

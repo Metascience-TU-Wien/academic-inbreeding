@@ -254,8 +254,13 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
     if "require_staff_asjc" in section:
         raise ValueError("require_staff_asjc belongs in [name_disambiguation.picker]")
     picker = _table(section, "picker", required=False)
-    if unknown := picker.keys() - {"require_staff_asjc"}:
+    if unknown := picker.keys() - {"require_staff_asjc", "manual_review_sc_ids"}:
         raise ValueError(f"Unknown disambiguation picker settings: {', '.join(sorted(unknown))}")
+    manual_review_ids = picker.get("manual_review_sc_ids", [])
+    if not isinstance(manual_review_ids, list) or any(
+        type(value) is not int or value < 1 for value in manual_review_ids
+    ):
+        raise ValueError("name_disambiguation.picker.manual_review_sc_ids must list positive IDs")
     return NameDisambiguationConfig(
         matching_output=matching.outputs.resolved_researchers,
         article_author_file_path=article_author,
@@ -278,6 +283,7 @@ def load_name_disambiguation_config(path: str | Path) -> NameDisambiguationConfi
         require_initial_only_anchor=rules.require_initial_only_anchor,
         max_publication_gap_years=rules.max_publication_gap_years,
         require_staff_asjc=picker.get("require_staff_asjc", DEFAULT_REQUIRE_STAFF_ASJC),
+        manual_review_sc_ids=frozenset(map(str, manual_review_ids)),
         max_workers=_positive_integer(section, "max_workers", 1),
         candidate_authors_file=matching.candidate_authors_file,
         candidate_authors_encoding=matching.encoding,
