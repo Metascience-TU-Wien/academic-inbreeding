@@ -5,6 +5,11 @@
 ACADEMIC_INBREEDING_LABEL = "Academic inbreeding"
 COAFFILIATION_SHARE_LABEL = "Co-affiliation share"
 MEDIAN_COAUTHORS_LABEL = "Median coauthors"
+LOG1P_MEDIAN_COAUTHORS_LABEL = r"$\ln(1+\text{Median coauthors})$"
+LOG1P_MEDIAN_COAUTHORS_NOTE = (
+    "Median coauthors is the professor-specific median number of coauthors per publication, "
+    "calculated before log transformation."
+)
 COAUTHOR_CORE_LABEL = r"Coauthor core size ($>50\%$)"
 COAUTHOR_COVERAGE_LABEL = "Coauthor majority coverage"
 DOMESTIC_MOBILITY_LABEL = "Domestic mobility"

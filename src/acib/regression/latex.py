@@ -44,9 +44,11 @@ from acib.regression.constants import (
     FIRST_YEAR,
     INBREEDING_COEFFICIENT_TERM,
     INBREEDING_MODEL_TERM,
+    LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_COAUTHORS_50,
     OUTCOME_DISPLAY_LABELS,
 )
+from acib.regression.data import required_columns_from_formula
 from acib.regression.fields import ASJC_DOMAIN_NAMES
 from acib.regression.model import FittedRegressionModel
 from acib.regression.models import significance_code
@@ -57,6 +59,8 @@ from acib.regression.presentation import (
     COAUTHOR_COVERAGE_LABEL,
     DOMESTIC_MOBILITY_LABEL,
     INTERNATIONAL_MOBILITY_LABEL,
+    LOG1P_MEDIAN_COAUTHORS_LABEL,
+    LOG1P_MEDIAN_COAUTHORS_NOTE,
     MEDIAN_COAUTHORS_LABEL,
     VARIABLE_DEFINITIONS_NOTE,
 )
@@ -107,6 +111,11 @@ _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
         MEDIAN_COAUTHORS_PER_PUBLICATION,
         MEDIAN_COAUTHORS_LABEL,
         MEDIAN_COAUTHORS_PER_PUBLICATION,
+    ),
+    (
+        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
+        LOG1P_MEDIAN_COAUTHORS_LABEL,
+        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     ),
     (N_COAUTHORS_50, COAUTHOR_CORE_LABEL, N_COAUTHORS_50),
     (COAUTHORS_50_REACHABLE, COAUTHOR_COVERAGE_LABEL, COAUTHORS_50_REACHABLE),
@@ -293,6 +302,7 @@ def performance_latex_table(
             formula_terms=(
                 COAFFILIATION_PUBLICATION_SHARE,
                 MEDIAN_COAUTHORS_PER_PUBLICATION,
+                LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
                 N_COAUTHORS_50,
                 COAUTHORS_50_REACHABLE,
                 N_AWAY_YEARS,
@@ -537,7 +547,7 @@ def model10_without_international_mobility_note(
         r"it has the largest overall publication share. All models include the explanatory "
         r"variables of the full specification except international mobility. Significance "
         r"levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
-        f"{VARIABLE_DEFINITIONS_NOTE}"
+        f"{_log1p_median_coauthors_note(columns)}{VARIABLE_DEFINITIONS_NOTE}"
     )
 
 
@@ -688,6 +698,7 @@ def absolute_top_percentile_latex_table(
             formula_terms=(
                 COAFFILIATION_PUBLICATION_SHARE,
                 MEDIAN_COAUTHORS_PER_PUBLICATION,
+                LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
                 N_COAUTHORS_50,
                 COAUTHORS_50_REACHABLE,
                 N_AWAY_YEARS,
@@ -1520,11 +1531,22 @@ def table_units_note(columns: list[LatexModelColumn], *, performance_type: str) 
     return "; ".join(units) + (". " if units else "")
 
 
+def _log1p_median_coauthors_note(columns: list[LatexModelColumn]) -> str:
+    """Return a definition only if a displayed model uses the transformed median."""
+    if any(
+        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION
+        in required_columns_from_formula(column.model.formula)
+        for column in columns
+    ):
+        return f"{LOG1P_MEDIAN_COAUTHORS_NOTE} "
+    return ""
+
+
 def table_context_note(columns: list[LatexModelColumn]) -> str:
-    """Add only reference-category and research-field context present in a table.
+    """Add only covariate context present in a table.
 
     :param columns: Fitted outcome/model columns in the table.
-    :return: Applicable academic-title and research-field notes.
+    :return: Applicable covariate definitions and reference-category notes.
     """
     notes = []
     if any("title" in column.model.formula for column in columns):
@@ -1546,7 +1568,7 @@ def table_context_note(columns: list[LatexModelColumn]) -> str:
             "Where included, research-field composition is represented by fractional publication "
             "shares across broad domains of the All Science Journal Classification (ASJC)."
         )
-    return " ".join(notes) + (" " if notes else "")
+    return (" ".join(notes) + " " if notes else "") + _log1p_median_coauthors_note(columns)
 
 
 def performance_table_note(
@@ -2161,6 +2183,49 @@ def append_active_comparison_coefficient_row(
     )
 
 
+def _append_comparison_mobility_row(
+    lines: list[str],
+    label: str,
+    columns: list[LatexModelColumn],
+    *,
+    publication_term: str,
+    author_term: str,
+) -> tuple[str, ...]:
+    """Combine alternate mobility measures when no model uses both.
+
+    :param lines: LaTeX lines being assembled.
+    :param label: Shared domestic or international mobility label.
+    :param columns: Fitted model columns in display order.
+    :param publication_term: Predictor based on publication-level affiliations.
+    :param author_term: Predictor based on the professor's own affiliations.
+    :return: Model labels using author affiliations when both measures share the row.
+    """
+    publication_used = [_model_uses_term(column.model, publication_term) for column in columns]
+    author_used = [_model_uses_term(column.model, author_term) for column in columns]
+    if any(pub and author for pub, author in zip(publication_used, author_used, strict=True)):
+        append_comparison_coefficient_rows(
+            lines, f"Publication-based {label.lower()}", columns, term_name=publication_term
+        )
+        append_comparison_coefficient_rows(lines, label, columns, term_name=author_term)
+        return ()
+    if any(publication_used) or any(author_used):
+        append_comparison_rows(
+            lines,
+            label,
+            [
+                column.term(author_term if author else publication_term) if author or pub else None
+                for column, pub, author in zip(columns, publication_used, author_used, strict=True)
+            ],
+        )
+    if not any(publication_used):
+        return ()
+    return tuple(
+        column.model.model_id.upper()
+        for column, author in zip(columns, author_used, strict=True)
+        if author
+    )
+
+
 def append_comparison_title_rows(
     lines: list[str],
     title: str,
@@ -2271,6 +2336,7 @@ def model_comparison_postamble(
     dependent_variable: str,
     columns: list[LatexModelColumn],
     outcome_aliases: Mapping[str, str] | None = None,
+    mobility_notes: tuple[str, ...] = (),
 ) -> list[str]:
     performance_type = (
         "relative"
@@ -2323,7 +2389,7 @@ def model_comparison_postamble(
         r"\vspace{2mm}",
         r"\begin{minipage}{\textwidth}",
         r"\scriptsize",
-        (notes),
+        " ".join((notes.rstrip(), *mobility_notes)),
         r"\end{minipage}",
         r"\end{table}",
     ]
@@ -2382,7 +2448,7 @@ def model_comparison_n_public_nb_note(columns: list[LatexModelColumn]) -> str:
         r"across 27 major fields of the All Science Journal Classification (ASJC), with "
         r"Medicine as the reference field because it has the largest overall publication share. "
         r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
-        f"{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
+        f"{_log1p_median_coauthors_note(columns)}{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
         r"denote different regression specifications. Dashes indicate terms omitted from a "
         r"specification. AIC denotes the Akaike information criterion; BIC denotes the "
         r"Bayesian information criterion. Lower AIC and BIC indicate a preferable balance "
@@ -2454,7 +2520,8 @@ def model_comparison_relative_ols_note(
         r"Classification (ASJC), with Medicine as the reference field because it has the "
         r"largest overall publication share. Significance levels: $^{*}p<0.05$, "
         r"$^{**}p<0.01$, $^{***}p<0.001$. "
-        f"{VARIABLE_DEFINITIONS_NOTE} {spec_description} denote different regression "
+        f"{_log1p_median_coauthors_note(columns)}{VARIABLE_DEFINITIONS_NOTE} "
+        f"{spec_description} denote different regression "
         r"specifications. Dashes indicate terms omitted from a specification. "
         + r"AIC denotes the Akaike information criterion; BIC denotes the Bayesian information "
         r"criterion. Lower AIC and BIC indicate a preferable balance between model fit and "
@@ -2515,23 +2582,50 @@ def model_comparison_latex_table(
         )
         for title in title_rows_for_columns(columns):
             append_comparison_title_rows(lines, title, columns)
+    label, coefficient_term = _displayed_term_label(N_AWAY_YEARS)
+    append_active_comparison_coefficient_row(
+        lines, label, columns, formula_term=N_AWAY_YEARS, coefficient_term=coefficient_term
+    )
+    domestic_author_models = _append_comparison_mobility_row(
+        lines,
+        DOMESTIC_MOBILITY_LABEL,
+        columns,
+        publication_term=N_AWAY_YEARS_DOMESTIC,
+        author_term=N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    )
+    international_author_models = _append_comparison_mobility_row(
+        lines,
+        INTERNATIONAL_MOBILITY_LABEL,
+        columns,
+        publication_term=N_AWAY_YEARS_ABROAD,
+        author_term=N_AUTHOR_AWAY_YEARS_ABROAD,
+    )
+    mobility_rows: tuple[tuple[str, tuple[str, ...]], ...]
+    if domestic_author_models == international_author_models:
+        mobility_rows = (("Domestic and international mobility", domestic_author_models),)
+    else:
+        mobility_rows = (
+            (DOMESTIC_MOBILITY_LABEL, domestic_author_models),
+            (INTERNATIONAL_MOBILITY_LABEL, international_author_models),
+        )
+    mobility_notes = tuple(
+        f"The estimates for {label.lower()} use author affiliations in "
+        f"{join_labels(author_models)} and publication-level affiliations in the other "
+        "specifications that report these measures."
+        for label, author_models in mobility_rows
+        if author_models
+    )
     for formula_term in (
-        N_AWAY_YEARS,
-        N_AWAY_YEARS_DOMESTIC,
-        N_AWAY_YEARS_ABROAD,
-        N_AUTHOR_AWAY_YEARS_DOMESTIC,
-        N_AUTHOR_AWAY_YEARS_ABROAD,
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
         N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
         COAFFILIATION_PUBLICATION_SHARE,
         MEDIAN_COAUTHORS_PER_PUBLICATION,
+        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
         N_COAUTHORS_50,
         COAUTHORS_50_REACHABLE,
         FIRST_YEAR,
     ):
         label, coefficient_term = _displayed_term_label(formula_term)
-        if formula_term in (N_AWAY_YEARS_DOMESTIC, N_AWAY_YEARS_ABROAD):
-            label = f"Publication-based {label.lower()}"
         append_active_comparison_coefficient_row(
             lines,
             label,
@@ -2555,6 +2649,7 @@ def model_comparison_latex_table(
             dependent_variable=dependent_variable,
             columns=columns,
             outcome_aliases=outcome_aliases,
+            mobility_notes=mobility_notes,
         )
     )
     return "\n".join(lines)

@@ -446,7 +446,7 @@ def test_required_formula_columns_include_categorical_and_squared_terms() -> Non
         "academic_age",
         "coaffiliation_publication_share",
         "is_inbred",
-        "median_coauthors_per_publication",
+        "log1p_median_coauthors_per_publication",
         "n_away_years_abroad",
         "n_away_years_domestic",
         "pp_top_10",
@@ -464,13 +464,17 @@ def test_default_model_specs_match_source_order_and_terms() -> None:
     ]
     assert len(specs) == 13
     assert specs[9] == RegressionModelSpec("m10", PAPER_REGRESSION_MODEL_TERMS["m10"])
+    m9, m10 = specs[8], specs[9]
+    assert m10.terms == tuple(term for term in m9.terms if term != "n_author_away_years_abroad")
+    assert "n_author_away_years_domestic" in m10.terms
+    assert "n_away_years_domestic" not in m10.terms
     assert specs[10].model_id == "m9_period"
     assert specs[11] == RegressionModelSpec("m9_reference", MODEL9_REFERENCE_TERMS)
     assert specs[12] == RegressionModelSpec("m9_log_robustness", MODEL9_LOG_ROBUSTNESS_TERMS)
     assert FIELD_SHARE_TERMS in specs[9].terms
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m8"]
     assert "C(primary_field)" not in PAPER_REGRESSION_MODEL_TERMS["m9"]
-    median_term = "median_coauthors_per_publication"
+    median_term = "log1p_median_coauthors_per_publication"
     assert all(
         "mean_coauthors_per_publication" not in PAPER_REGRESSION_MODEL_TERMS[model_id]
         for model_id in ("m1", "m2", "m3", "m4", "m5")
@@ -481,7 +485,24 @@ def test_default_model_specs_match_source_order_and_terms() -> None:
     )
     assert median_term in MODEL9_REFERENCE_TERMS
     assert median_term in MODEL9_LOG_ROBUSTNESS_TERMS
+    assert all("median_coauthors_per_publication" not in spec.terms for spec in specs)
     assert "mean_coauthors_per_publication" not in MODEL9_REFERENCE_TERMS
+
+
+def test_prepare_regression_data_transforms_median_coauthors() -> None:
+    from acib.regression.data import prepare_regression_data
+
+    column = "median_coauthors_per_publication"
+    raw = pd.DataFrame({column: [0.0, 3.0, 99.0, np.nan, -1.0, np.inf]})
+    prepared = prepare_regression_data(raw)
+
+    np.testing.assert_allclose(
+        prepared["log1p_median_coauthors_per_publication"],
+        [0.0, np.log(4), np.log(100), np.nan, np.nan, np.nan],
+        equal_nan=True,
+    )
+    assert raw[column].iloc[2] == prepared[column].iloc[2] == 99.0
+    assert "log1p_median_coauthors_per_publication" not in raw
 
 
 def test_regression_suite_excludes_configured_titles() -> None:
@@ -1367,14 +1388,58 @@ def test_latex_rows_follow_each_model_specification() -> None:
     )
 
     assert "Academic age" in age_table
-    assert "Inbreeding" not in age_table
-    assert "Inbreeding" in inbreeding_table
+    assert "\nAcademic inbreeding\n" not in age_table
+    assert "\nAcademic inbreeding\n" in inbreeding_table
     assert "Academic age" not in inbreeding_table
     assert "Academic age" in comparison
-    assert "Inbreeding" in comparison
+    assert "\nAcademic inbreeding &" in comparison
 
 
-def test_regression_suite_model_comparison_discovers_m11() -> None:
+def test_model_comparison_combines_mobility_rows_without_changing_model_terms() -> None:
+    codes = np.arange(256)
+    publication_domestic, publication_abroad, author_domestic, author_abroad = (
+        (codes >> bit) & 1 for bit in range(4)
+    )
+    data = pd.DataFrame(
+        {
+            "outcome": (
+                10
+                + 2 * publication_domestic
+                + 3 * publication_abroad
+                + 4 * author_domestic
+                + 5 * author_abroad
+            ),
+            "n_away_years_domestic": publication_domestic,
+            "n_away_years_abroad": publication_abroad,
+            "n_author_away_years_domestic": author_domestic,
+            "n_author_away_years_abroad": author_abroad,
+        }
+    )
+    result = RegressionSuite(
+        data=data,
+        config=RegressionSuiteConfig(
+            dependent_variables=("outcome",),
+            model_specs=(
+                RegressionModelSpec("m3", ("n_away_years_domestic", "n_away_years_abroad")),
+                RegressionModelSpec(
+                    "m9", ("n_author_away_years_domestic", "n_author_away_years_abroad")
+                ),
+            ),
+            relative_performance_outcomes=("outcome",),
+            absolute_performance_outcomes=(),
+            exclude_titles=(),
+        ),
+    ).fit()
+
+    table = result.latex_tables["model_comparison_outcome.tex"]
+    assert table.count("\nDomestic mobility &") == table.count("\nInternational mobility &") == 1
+    assert r"Domestic mobility & \coef{2}{00}{***} & \coef{4}{00}{***}" in table
+    assert r"International mobility & \coef{3}{00}{***} & \coef{5}{00}{***}" in table
+    assert "Publication-based" not in table
+    assert "author affiliations in M9 and publication-level affiliations" in table
+
+
+def test_regression_suite_model_comparison_uses_only_standard_specifications() -> None:
     count = 40
     data = pd.DataFrame(
         {
@@ -1388,7 +1453,9 @@ def test_regression_suite_model_comparison_discovers_m11() -> None:
             dependent_variables=("outcome",),
             model_specs=(
                 RegressionModelSpec("m10", ("predictor",)),
+                RegressionModelSpec("m1", ("predictor",)),
                 RegressionModelSpec("m11", ("predictor", "I(predictor ** 2)")),
+                RegressionModelSpec("m9_period", ("predictor", "I(predictor ** 3)")),
             ),
             relative_performance_outcomes=("outcome",),
             absolute_performance_outcomes=(),
@@ -1396,11 +1463,16 @@ def test_regression_suite_model_comparison_discovers_m11() -> None:
         ),
     ).fit()
 
-    table = result.latex_tables["model_comparison_outcome.tex"]
+    tables = result.latex_tables
+    table = tables["model_comparison_outcome.tex"]
 
-    assert r"\textbf{M10}" in table
-    assert r"\textbf{M11}" in table
+    assert table.index(r"\textbf{M1}") < table.index(r"\textbf{M10}")
+    assert "M11" not in table
+    assert "M9_PERIOD" not in table
+    assert "predictor **" not in table
     assert "predictor" in table
+    assert "research_performance_m11.tex" in tables
+    assert ("outcome", "m9_period") in result.models
 
 
 def test_pipeline_settings_conversion_keeps_model_families_and_inflation_formula(
@@ -1541,7 +1613,10 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
     assert r"Co-affiliation share (\%)" in table
     assert "Mean coauthors per publication [-]" not in table
     assert r"\textbf{Covariates}" in table
-    assert "Median coauthors & 1.0 & -- & 1.0 & 1.0 & 4.0 & 1.4 & 3.0 & 5.0" in table
+    assert (
+        r"$\ln(1+\text{Median coauthors})$ & 0.69 & -- & 0.69 & 0.69"
+        r" & 1.59 & 0.29 & 1.39 & 1.79" in table
+    )
     assert r"Coauthor core size ($>50\%$) & 1.0 & -- & 1 & 1 & 3.0 & 1.4 & 2 & 4" in table
     assert (
         r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{4}{l}{1 (100.0)}"
@@ -1564,7 +1639,7 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
     assert "mean weighted Hazen percentile rank (mwPR) is reported in percentile points" in table
     assert r"\textbf{Relative citation-impact indicators}" in table
     assert r"\textbf{Absolute publication-output indicators}" in table
-    assert "professor-specific median coauthor counts" in table
+    assert "calculated before log transformation" in table
     assert "a coauthor core size of zero indicates" in table.casefold()
     assert (
         "fractional counts obtained by summing the corresponding "
@@ -1875,7 +1950,7 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
     assert r"\textbf{Relative citation impact}" in table
     assert r"\textbf{Absolute publication output}" in table
     assert "All models include the explanatory variables of the full specification" in table
-    assert "Inbreeding" in table
+    assert "\nAcademic inbreeding\n" in table
     assert "Robust SE" in table
     assert "Estimator" in table
     assert "Effect" in table
@@ -1888,7 +1963,8 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
     assert "AMEs are average derivatives for continuous predictors" in table
     assert "average discrete differences for categorical predictors" in table
     assert "HC3 heteroskedasticity-robust standard errors (Robust SE)" in table
-    assert r"Table~\ref{tab:analytical_variables}" in table
+    assert r"Table~\ref{tab:main_variables}" in table
+    assert r"Table~\ref{tab:covariates}" in table
 
 
 def test_source_model_comparison_tables_keep_all_specification_assertions(
@@ -1960,9 +2036,11 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     assert r"\se{" in table
     assert "Academic age$^2$" in table
     assert "Total mobility" in table
-    assert "Co-affiliation publication share" in table
-    assert r"Co-author core size (>50\%)" in table
-    assert "Co-author majority coverage" in table
+    assert "Co-affiliation share" in table
+    assert r"$\ln(1+\text{Median coauthors})$" in table
+    assert "calculated before log transformation" in table
+    assert r"Coauthor core size ($>50\%$)" in table
+    assert "Coauthor majority coverage" in table
     assert r"\providecommand{\na}{\multicolumn{2}{c}{--}}" in table
     assert table.count(r"\txt{Yes}") == 3
     first = result.models[("pp_top_1", "m1")]
@@ -1981,7 +2059,7 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     assert "model_comparison_pp_top_1.tex" in result.latex_tables
     count_table = result.latex_tables["model_comparison_n_public.tex"]
     assert r"\textbf{M10}" in count_table
-    assert "Inbreeding" in count_table
+    assert "\nAcademic inbreeding &" in count_table
     assert "Domestic mobility" in count_table
     assert "First publication year" in count_table
     assert r"Adjusted $R^2$" in count_table

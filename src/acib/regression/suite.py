@@ -135,12 +135,13 @@ class RegressionSuiteResult:
         )
 
     def latex_tables_for_data(self, *, data: pd.DataFrame | None) -> dict[str, str]:
-        """Render the standard LaTeX reports for configured model specifications.
+        """Render configured reports, comparing only the fitted M1–M10 specifications.
 
         :param data: Optional regression input for descriptive statistics.
         :return: LaTeX reports keyed by output filename.
         """
         from acib.regression.latex import (
+            MODEL_COMPARISON_MODEL_IDS,
             absolute_performance_latex_table,
             absolute_top_percentile_latex_table,
             can_render_absolute_top_percentile_latex_table,
@@ -154,7 +155,10 @@ class RegressionSuiteResult:
         )
 
         latex_models = self.models
-        comparison_model_ids = tuple(dict.fromkeys(model_id for _, model_id in latex_models))
+        fitted_model_ids = {model_id for _, model_id in latex_models}
+        comparison_model_ids = tuple(
+            model_id for model_id in MODEL_COMPARISON_MODEL_IDS if model_id in fitted_model_ids
+        )
         tables = {
             f"research_performance_{mid}.tex": research_performance_latex_table(
                 latex_models,

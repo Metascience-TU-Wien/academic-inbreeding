@@ -119,6 +119,7 @@ INBREEDING_COEFFICIENT_TERM = f"{INBREEDING_MODEL_TERM}[T.True]"
 N_COAUTHORS_50 = "n_coauthors_50"
 COAUTHORS_50_REACHABLE = "coauthors_50_reachable"
 LOG1P_N_COAUTHORS_50 = "log1p_n_coauthors_50"
+LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION = "log1p_median_coauthors_per_publication"
 
 REGRESSION_TITLE_EXCLUSIONS: tuple[str, ...] = ()
 
