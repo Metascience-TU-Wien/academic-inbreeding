@@ -1510,6 +1510,9 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
             "coaffiliation_publication_share": [0.0, np.nan, 0.2],
             "mean_coauthors_per_publication": [2.0, 4.0, 6.0],
             "median_coauthors_per_publication": [1.0, 3.0, 5.0],
+            "n_coauthors_50": [1, 2, 4],
+            "coauthors_50_reachable": [1, 1, 0],
+            "physics_share": [0.1, 0.2, 0.3],
             "n_away_years_domestic": [0, 1, 2],
             "n_away_years_abroad": [0, 0, 3],
             "n_author_away_years_domestic": [0, 1, 2],
@@ -1518,37 +1521,51 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
         }
     )
     table = descriptive_statistics_latex_table(data)
+    assert "\nmwPR\n& 50.0 & -- & 50.0 & 50.0\n& 65.0 & 7.1 & 60.0 & 70.0" in table
+    assert r"\addlinespace[4pt]" "\n\n" r"Coauthor majority coverage, \(n\) (\%)" in table
+    assert r"\addlinespace[4pt]" "\n\n" r"Academic title, \(n\) (\%)" in table
+    assert r"\vspace{2mm}" in table
+    table = " ".join(table.split())
     assert (
         r"\caption{Descriptive statistics of the professor-level analytical sample by "
-        r"academic-inbreeding status (\(n=3\))}" in table
+        r"academic inbreeding status (\(n=3\))}" in table
     )
     assert r"\multicolumn{4}{c}{\textbf{Non-inbred}}" in table
     assert r"\multicolumn{4}{c}{\textbf{Inbred}}" in table
     assert r"Professors, \(n\) & \multicolumn{4}{l}{1} & \multicolumn{4}{l}{2}" in table
-    assert (r"mwPR [\%] & 50.0 & -- & 50.0 & " "50.0 & 65.0 & 7.1 & 60.0 & 70.0") in table
-    assert (r"PP(top 10\%) [\%] & 10.0 & -- & 10.0 & 10.0 & 25.0 & 7.1 & " r"20.0 & 30.0") in table
-    assert r"Publications [count] & 4 & -- & 4 & 4 & 7 & 1 & 6 & 8" in table
-    assert r"P(top 10\%) [count]" in table
-    assert r"P(top 5\%) [count]" in table
-    assert r"P(top 1\%) [count]" in table
-    assert r"Co-affiliation publication share [\%]" in table
-    assert "Mean coauthors per publication [-]" in table
-    assert "Domestic mobility (author affiliation) [years]" in table
-    assert "International mobility (author affiliation) [years]" in table
-    assert "First publication year [year]" in table
+    assert r"PP(top 10\%) (\%) & 10.0 & -- & 10.0 & 10.0 & 25.0 & 7.1 & 20.0 & 30.0" in table
+    assert r"Publications & 4 & -- & 4 & 4 & 7 & 1 & 6 & 8" in table
+    assert r"P(top 10\%) &" in table
+    assert r"P(top 5\%) &" in table
+    assert r"P(top 1\%) &" in table
+    assert r"Co-affiliation share (\%)" in table
+    assert "Mean coauthors per publication [-]" not in table
+    assert r"\textbf{Covariates}" in table
+    assert "Median coauthors & 1.0 & -- & 1.0 & 1.0 & 4.0 & 1.4 & 3.0 & 5.0" in table
+    assert r"Coauthor core size ($>50\%$) & 1.0 & -- & 1 & 1 & 3.0 & 1.4 & 2 & 4" in table
     assert (
-        r"\quad Full Prof. & \multicolumn{4}{l}{1 (100)} & " r"\multicolumn{4}{l}{1 (50)}" in table
+        r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{4}{l}{1 (100.0)}"
+        r" & \multicolumn{4}{l}{1 (50.0)}" in table
     )
-    assert r"\quad Ao. Prof. & \multicolumn{4}{l}{0 (0)} & " r"\multicolumn{4}{l}{1 (50)}" in table
+    assert "physics_share" not in table
+    assert "Domestic mobility (years)" in table
+    assert "International mobility (years)" in table
+    assert "First publication year &" in table
+    assert (
+        r"\quad Full Prof. & \multicolumn{4}{l}{1 (100.0)} & "
+        r"\multicolumn{4}{l}{1 (50.0)}" in table
+    )
+    assert r"\quad Ao.\ Prof. & \multicolumn{4}{l}{0 (0.0)} & \multicolumn{4}{l}{1 (50.0)}" in table
     assert r"\textit{Notes.}" in table
     assert (
-        "Continuous variables are summarized by mean, standard deviation (SD), minimum, and maximum"
+        "Numerical variables are summarized by mean, standard deviation (SD), minimum, and maximum"
         in table
     )
-    assert "mean weighted percentile rank (mwPR) is reported in percentile points" in table
-    # Target format puts absolute outcomes in the main variable sequence, with no source heading
-    # or extra prose about fractional sums.
-    assert r"\textbf{Absolute performance variables}" not in table
+    assert "mean weighted Hazen percentile rank (mwPR) is reported in percentile points" in table
+    assert r"\textbf{Relative citation-impact indicators}" in table
+    assert r"\textbf{Absolute publication-output indicators}" in table
+    assert "professor-specific median coauthor counts" in table
+    assert "a coauthor core size of zero indicates" in table.casefold()
     assert (
         "fractional counts obtained by summing the corresponding "
         "publication-level fractional indicators" in table

@@ -57,6 +57,7 @@ from acib.regression.presentation import (
     COAUTHOR_COVERAGE_LABEL,
     DOMESTIC_MOBILITY_LABEL,
     INTERNATIONAL_MOBILITY_LABEL,
+    MEDIAN_COAUTHORS_LABEL,
     VARIABLE_DEFINITIONS_NOTE,
 )
 
@@ -104,7 +105,7 @@ _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
     ),
     (
         MEDIAN_COAUTHORS_PER_PUBLICATION,
-        "Median coauthors",
+        MEDIAN_COAUTHORS_LABEL,
         MEDIAN_COAUTHORS_PER_PUBLICATION,
     ),
     (N_COAUTHORS_50, COAUTHOR_CORE_LABEL, N_COAUTHORS_50),
