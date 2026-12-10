@@ -40,8 +40,10 @@ from acib.mobility.constants import (
 )
 from acib.mobility.schemas import MobilityAuthorInbreedingOutputSchema
 from acib.name_disambiguation.constants import AUTHOR_IDS
+from acib.regression.authorship import decode_authorship_positions
 from acib.regression.constants import (
     ARTICLE_IMPACT_ID,
+    AUTHORSHIP_POSITIONS,
     CLASS_NAME,
     COAUTHORS_50_REACHABLE,
     DI1,
@@ -230,6 +232,7 @@ class ProfessorArticleOutputSchema(pa.DataFrameModel):
     sc_id: Series[Any] = pa.Field(alias=RESEARCHER_ID, nullable=False)
     title: Series[str] = pa.Field(alias=TITLE, nullable=False)
     is_inbred: Series[Any] = pa.Field(alias=IS_INBRED, nullable=False)
+    authorship_positions: Series[Any] | None = pa.Field(alias=AUTHORSHIP_POSITIONS, nullable=False)
 
     @pa.check(IS_INBRED)
     @classmethod
@@ -241,11 +244,29 @@ class ProfessorArticleOutputSchema(pa.DataFrameModel):
         """
         return values.map(lambda value: isinstance(value, (bool, np.bool_)))
 
+    @pa.check(AUTHORSHIP_POSITIONS)
+    @classmethod
+    def authorship_positions_are_valid(cls, values: pd.Series) -> pd.Series:
+        """Validate role lists in memory and JSON arrays in persisted artifacts.
+
+        :param values: Authorship roles for one researcher on each publication.
+        :return: Row-wise validity mask.
+        """
+        return values.map(_valid_authorship_positions)
+
     class Config:
         """Preserve impact, subject-area, and mobility columns as allowed extras."""
 
         strict = False
         coerce = False
+
+
+def _valid_authorship_positions(value: object) -> bool:
+    try:
+        decode_authorship_positions(value)
+    except ValueError:
+        return False
+    return True
 
 
 class RegressionCoefficientOutputSchema(pa.DataFrameModel):

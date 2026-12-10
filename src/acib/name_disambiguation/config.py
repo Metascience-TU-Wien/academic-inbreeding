@@ -100,6 +100,7 @@ class NameDisambiguationConfig:
     :param candidate_authors_file: Original candidate CSV with structured names and direct IDs.
     :param author_affiliations_file_path: Optional GeoPackage enabling author address evidence.
     :param candidate_authors_encoding: Encoding already configured for the original candidate CSV.
+    :param manual_review_sc_ids: Staff IDs excluded from automatic final selection.
     """
 
     matching_output: Path
@@ -119,6 +120,7 @@ class NameDisambiguationConfig:
     require_initial_only_anchor: bool = DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
     max_publication_gap_years: int = TEMPORAL_HARD_GAP_YEARS
     require_staff_asjc: bool = DEFAULT_REQUIRE_STAFF_ASJC
+    manual_review_sc_ids: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         """Enforce scoring and worker constraints.

@@ -15,7 +15,10 @@ from acib.name_disambiguation.service import select_final_author
 _FICTIONAL_AUTHOR = "9101"
 _OTHER_AUTHOR = "9102"
 _TARGET = "60022457"
+_FH_BURGENLAND_TARGET = "60022233"
 _OTHER_AFFILIATION = "90000099"
+_GRAZ_PSYCHOLOGY = "Institut für Psychologie"
+_BURGENLAND_ENERGY = "Dep. Energie & Umwelt"
 
 
 def _candidate(
@@ -130,6 +133,59 @@ def test_history_links_use_explicit_codes_without_parent_inference(
 
 
 @pytest.mark.parametrize(
+    ("university", "unit", "staff", "scopus", "target", "expected"),
+    [
+        ("FH Burgenland", _BURGENLAND_ENERGY, 2308, 3300, _FH_BURGENLAND_TARGET, True),
+        ("FH Burgenland", _BURGENLAND_ENERGY, 2300, 3300, _FH_BURGENLAND_TARGET, False),
+        ("FH Burgenland", _GRAZ_PSYCHOLOGY, 2308, 3300, _FH_BURGENLAND_TARGET, False),
+        ("Karl Franzens Uni Graz", _GRAZ_PSYCHOLOGY, 3200, 3308, _TARGET, True),
+        ("Karl Franzens Uni Graz", _GRAZ_PSYCHOLOGY, 3200, 1200, _TARGET, False),
+        ("Karl Franzens Uni Graz", _GRAZ_PSYCHOLOGY, 3300, 3200, _TARGET, False),
+        ("Karl Franzens Uni Graz", _GRAZ_PSYCHOLOGY, 2308, 3300, _TARGET, False),
+        (
+            "Karl Franzens Uni Graz",
+            "Institut für Wirtschaftspsychologie",
+            3200,
+            3300,
+            _TARGET,
+            False,
+        ),
+        ("Karl Franzens Uni Graz", "", 3200, 3300, _TARGET, False),
+        ("FH Burgenland", _GRAZ_PSYCHOLOGY, 3200, 3300, _FH_BURGENLAND_TARGET, False),
+    ],
+)
+def test_institutional_links_require_the_approved_scope_and_direction(
+    university: str, unit: str, staff: int, scopus: int, target: str, expected: bool
+) -> None:
+    """Only enable an approved Staff-to-Scopus-parent link for its institution and unit.
+
+    :param university: Institution providing the Staff affiliation.
+    :param unit: Department name in the Staff metadata.
+    :param staff: Staff ASJC code for the fictional researcher.
+    :param scopus: Scopus ASJC code from a fictional publication.
+    :param target: Institutional Scopus affiliation used by the identity checks.
+    :param expected: Whether the scoped link should enable selection.
+    """
+    candidate = _candidate(_FICTIONAL_AUTHOR, staff, current=target)
+    candidate["university_name"] = university
+    candidate["organization"] = json.dumps([{"type": "ordered", "value": ["Faculty", unit]}])
+    context = build_scoring_context(
+        article_author_df=pd.DataFrame([_paper([{"code": scopus}], slots=target)])
+    )
+    result, scores = select_final_author(
+        pd.DataFrame([candidate]), _clusters(_FICTIONAL_AUTHOR), "fictional-staff", context=context
+    )
+
+    assert result.inferred_asjc_codes == [staff]
+    assert result.selected_author_ids == ([_FICTIONAL_AUTHOR] if expected else [])
+    assert result.status == (
+        "assigned_by_specific_asjc_compatibility" if expected else "manual_selection_required"
+    )
+    assert scores.iloc[0]["asjc_compatibility_pairs"] == ([(staff, 3300)] if expected else [])
+    assert (scores.iloc[0]["asjc_compatibility_layer"] == "institutional_compatibility") == expected
+
+
+@pytest.mark.parametrize(
     ("given", "current", "slots", "span", "expected_rejection"),
     [
         ("E.", _TARGET, f"{_TARGET};", 70, "no_matching_first_given_name"),
@@ -139,7 +195,7 @@ def test_history_links_use_explicit_codes_without_parent_inference(
         ("Eva", _TARGET, f"{_TARGET};", 71, "publication_span_over_70_years"),
     ],
 )
-@pytest.mark.parametrize(("staff", "scopus"), [(1202, 3300), (2916, 1106)])
+@pytest.mark.parametrize(("staff", "scopus"), [(1202, 3300), (2916, 1106), (3200, 3300)])
 def test_reported_links_preserve_identity_and_temporal_safeguards(
     given: str,
     current: str,
@@ -160,6 +216,8 @@ def test_reported_links_preserve_identity_and_temporal_safeguards(
     :param scopus: Scopus ASJC code providing a specific fallback link.
     """
     authors = pd.DataFrame([_candidate(_FICTIONAL_AUTHOR, staff, given=given, current=current)])
+    if staff == 3200:
+        authors["organization"] = _GRAZ_PSYCHOLOGY
     papers = [
         _paper([{"code": scopus}], owners=f"{_FICTIONAL_AUTHOR};{_OTHER_AUTHOR}", slots=slots)
     ]
@@ -173,16 +231,27 @@ def test_reported_links_preserve_identity_and_temporal_safeguards(
     assert scores.iloc[0]["asjc_fallback_rejection_reason"] == expected_rejection
 
 
-@pytest.mark.parametrize(("other_code", "chosen"), [(1202, [_OTHER_AUTHOR]), (3312, [])])
+@pytest.mark.parametrize(
+    ("staff", "other_code", "chosen"),
+    [
+        (1202, 1202, [_OTHER_AUTHOR]),
+        (1202, 3312, []),
+        (3200, 3200, [_OTHER_AUTHOR]),
+        (3200, 3308, []),
+    ],
+)
 def test_new_links_never_override_regular_selection_or_break_fallback_ties(
-    other_code: int, chosen: list[str]
+    staff: int, other_code: int, chosen: list[str]
 ) -> None:
     """Keep regular precedence and require a unique fallback cluster.
 
+    :param staff: Staff ASJC code for the fictional researcher.
     :param other_code: Subject code of the second otherwise plausible cluster.
     :param chosen: Expected final selection.
     """
-    authors = pd.DataFrame([_candidate(aid, 1202) for aid in (_FICTIONAL_AUTHOR, _OTHER_AUTHOR)])
+    authors = pd.DataFrame([_candidate(aid, staff) for aid in (_FICTIONAL_AUTHOR, _OTHER_AUTHOR)])
+    if staff == 3200:
+        authors["organization"] = _GRAZ_PSYCHOLOGY
     context = build_scoring_context(
         article_author_df=pd.DataFrame(
             [

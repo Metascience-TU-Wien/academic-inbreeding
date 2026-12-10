@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pandas as pd
 
@@ -34,7 +34,10 @@ from acib.name_disambiguation.output import (
 )
 from acib.name_disambiguation.reporting import render_text_report
 from acib.name_disambiguation.results import NameDisambiguationResult
-from acib.name_disambiguation.service import disambiguate_batches
+from acib.name_disambiguation.service import (
+    cluster_subject_codes_by_cluster,
+    disambiguate_batches,
+)
 from acib.name_matching.constants import MATCH_PRIORITY
 from acib.name_matching.workflow import add_inferred_asjc_columns
 from acib.schemas.authors import DisambiguationAuthorSchema
@@ -124,6 +127,17 @@ def compute_name_disambiguation(
         require_staff_asjc=config.require_staff_asjc,
         max_workers=config.max_workers,
     )
+    for batch in batch_results:
+        if batch.sc_id in config.manual_review_sc_ids:
+            batch.final_selection = replace(
+                batch.final_selection,
+                status="manual_selection_required",
+                selected_cluster_id=None,
+                selected_disambiguated_cluster_id="",
+                selected_author_ids=[],
+                scopus_asjc_codes=cluster_subject_codes_by_cluster(batch.final_selection_scores),
+                reason="Staff record is explicitly held for manual review by the run configuration",
+            )
     return collect_name_disambiguation_result(batch_results)
 
 

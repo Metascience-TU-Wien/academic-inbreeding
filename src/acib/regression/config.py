@@ -16,6 +16,7 @@ from acib.regression.constants import (
     AIC_BIC_RANKED_FILENAME,
     ASJC_FIELD_SHARE_DIAGNOSTICS_FILENAME,
     AUTHOR_REGRESSION_INPUT_FILENAME,
+    AUTHORSHIP_MODEL_SAMPLE_DIAGNOSTICS_FILENAME,
     BEST_MODELS_BY_AIC_FILENAME,
     BEST_MODELS_BY_BIC_FILENAME,
     DEFAULT_REGRESSION_OUTCOME_METADATA,
@@ -37,6 +38,7 @@ from acib.regression.constants import (
     REGRESSION_INPUT_DIAGNOSTICS_FILENAME,
     ROBUSTNESS_COEFFICIENTS_FILENAME,
     ROBUSTNESS_FIT_STATISTICS_FILENAME,
+    SINGLE_FIRST_LAST_DIRECTORY_NAME,
 )
 
 RegressionModelType = Literal[
@@ -91,6 +93,16 @@ class RegressionOutputs:
     """
 
     directory: Path
+
+    @property
+    def single_first_last(self) -> RegressionOutputs:
+        """Return output paths for the optional authorship-restricted comparison."""
+        return RegressionOutputs(self.directory / SINGLE_FIRST_LAST_DIRECTORY_NAME)
+
+    @property
+    def authorship_model_sample_diagnostics(self) -> Path:
+        """Return the authorship comparison's model sample diagnostics path."""
+        return self.directory / AUTHORSHIP_MODEL_SAMPLE_DIAGNOSTICS_FILENAME
 
     @property
     def regression_input(self) -> Path:

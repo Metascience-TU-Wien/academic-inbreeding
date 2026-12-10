@@ -33,6 +33,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print fitted model summaries before writing outputs.",
     )
+    parser.add_argument(
+        "--single-first-last",
+        action="store_true",
+        help="Fit the supplementary authorship comparison without overwriting baseline outputs.",
+    )
     return parser
 
 
@@ -46,4 +51,5 @@ def main(argv: list[str] | None = None) -> None:
         config_path=args.config,
         validate_paths=args.validate_paths,
         print_model_summaries=args.print_model_summaries,
+        single_first_last=args.single_first_last,
     )

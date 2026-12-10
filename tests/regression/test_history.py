@@ -6,9 +6,11 @@ import pandas as pd
 import pytest
 from structlog.testing import capture_logs
 
+from acib.regression.constants import AUTHORSHIP_POSITIONS
 from acib.regression.input import (
     build_professor_article_input,
     build_regression_inputs,
+    merge_professor_article_data,
     prepare_author_articles,
 )
 
@@ -75,6 +77,17 @@ def test_history_reaches_career_year_and_coauthors_without_double_counting() -> 
         2: {"fictional-old", "fictional-shared", "fictional-third"},
     }
     assert pairs.loc[pairs["eid"].eq("fictional-old"), "author_ids"].tolist() == ["4103", "4202"]
+    assert pairs.set_index(["sc_id", "eid"])[AUTHORSHIP_POSITIONS].to_dict() == {
+        (1, "fictional-old"): ["first"],
+        (2, "fictional-old"): ["last"],
+        (1, "fictional-shared"): ["first", "middle"],
+        (2, "fictional-shared"): ["last"],
+        (1, "fictional-third"): ["first"],
+        (2, "fictional-third"): ["last"],
+        (1, "fictional-solo"): ["single"],
+        (1, "fictional-editorial"): ["single"],
+    }
+    assert AUTHORSHIP_POSITIONS not in result.regression_input
     focal = result.regression_input.set_index("sc_id").loc[1]
     assert focal["first_year"] == 2001
     assert focal["n_public_impact"] == 5
@@ -86,6 +99,79 @@ def test_history_reaches_career_year_and_coauthors_without_double_counting() -> 
     assert focal["chem_share"] == 0.5
     pd.testing.assert_frame_equal(articles, original_articles)
     pd.testing.assert_frame_equal(authors, original_authors)
+
+
+@pytest.mark.parametrize("with_unmatched", [False, True])
+def test_publication_join_preserves_order_first_duplicate_and_dtypes(with_unmatched: bool) -> None:
+    """Keep distinct researchers on a shared paper and honor legacy left-join dtypes."""
+    authors = pd.DataFrame(
+        {
+            "author_ids": ["11", "11", "22"],
+            "sc_id": [2, 1, 3],
+            "is_inbreeding_proxy": [True, False, True],
+        }
+    )
+    rows = [
+        ("paper-z", "11", "first-record"),
+        ("paper-a", "22;11", "shared-record"),
+        ("paper-z", "11", "duplicate-record"),
+    ]
+    if with_unmatched:
+        rows.insert(1, ("unmatched-one", "33", "unmatched"))
+        rows.append(("unmatched-two", "44", "unmatched"))
+    articles = prepare_author_articles(
+        author_articles=pd.DataFrame(rows, columns=["eid", "author_ids", "doi"])
+    )
+    result = merge_professor_article_data(author_articles=articles, authors=authors)
+
+    expected = pd.DataFrame(
+        {
+            "eid": ["paper-z", "paper-z", "paper-a", "paper-a", "paper-a"],
+            "sc_id": pd.Series([2, 1, 3, 2, 1], dtype="float64" if with_unmatched else "int64"),
+            "is_inbred": pd.Series(
+                [True, False, True, True, False], dtype="object" if with_unmatched else "bool"
+            ),
+            "doi": ["first-record", "first-record", *["shared-record"] * 3],
+            AUTHORSHIP_POSITIONS: [["single"], ["single"], ["first"], ["last"], ["last"]],
+        }
+    )
+    pd.testing.assert_frame_equal(result.loc[:, expected.columns], expected, check_exact=True)
+
+
+def test_publication_join_with_no_matching_slots_keeps_empty_schema() -> None:
+    """Keep the original column contract even when all candidate IDs are absent."""
+    authors = pd.DataFrame({"author_ids": ["11"], "sc_id": [1], "is_inbreeding_proxy": [True]})
+    articles = prepare_author_articles(
+        author_articles=pd.DataFrame({"eid": ["paper-a", "paper-b"], "author_ids": ["22", "33"]})
+    )
+    result = merge_professor_article_data(author_articles=articles, authors=authors)
+
+    assert result.empty
+    assert {"sc_id", "eid", "is_inbred", AUTHORSHIP_POSITIONS}.issubset(result.columns)
+    assert result["sc_id"].dtype == "float64"
+
+
+@pytest.mark.parametrize(
+    ("author_ids", "expected"),
+    [
+        ("4101;", ["first"]),
+        (";4101;", ["middle"]),
+        (";4101", ["last"]),
+        (["4104", None, "4101"], ["first", "last"]),
+        ({"4101", "4104"}, []),
+    ],
+)
+def test_position_evidence_does_not_change_legacy_article_matching(
+    author_ids: str | list[str | None] | set[str], expected: list[str]
+) -> None:
+    """Preserve empty ordered slots and abstain for unordered inputs."""
+    articles = _articles().iloc[[0]].assign(author_ids=[author_ids])
+    result = build_professor_article_input(
+        author_articles=articles, authors=_proxy().iloc[[0]], min_publications=0
+    )
+
+    assert result["eid"].tolist() == ["fictional-old"]
+    assert result[AUTHORSHIP_POSITIONS].tolist() == [expected]
 
 
 def test_remap_keeps_authorship_slot_order_and_the_original_affiliation_field() -> None:

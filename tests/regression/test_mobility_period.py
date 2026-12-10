@@ -200,6 +200,7 @@ def test_m9_period_writes_separate_results_with_mobility_label_and_note(
     config = RegressionSuiteConfig(
         dependent_variables=("hazen_perc_med",),
         model_specs=(
+            RegressionModelSpec("m1", ("academic_age",)),
             RegressionModelSpec(
                 "m9",
                 ("n_author_away_years_domestic", "n_author_away_years_abroad"),
@@ -235,15 +236,15 @@ def test_m9_period_writes_separate_results_with_mobility_label_and_note(
         "n_author_away_years_abroad_period",
     }
     latex = outputs.model9_period_latex.read_text()
-    assert "International mobility period (author affiliation)" in latex
+    assert "International mobility period" in latex
     assert "n_author_away_years_abroad_period" in outputs.model9_period_formulas.read_text()
     assert "infer intervening years" in latex
     assert "beyond observed endpoints" in latex
     latex_tables = result.latex_tables_for_data(data=data)
     reference_latex = latex_tables["research_performance_m9.tex"]
-    assert "Domestic mobility (author affiliation)" in reference_latex
-    assert "International mobility (author affiliation)" in reference_latex
+    assert "Domestic mobility" in reference_latex
+    assert "International mobility" in reference_latex
     comparison_latex = latex_tables["model_comparison_hazen_perc_med.tex"]
-    assert "Domestic mobility period (author affiliation)" in comparison_latex
-    assert "International mobility period (author affiliation)" in comparison_latex
+    assert "M9_PERIOD" not in comparison_latex
+    assert "mobility period" not in comparison_latex
     assert np.isfinite(pd.read_csv(outputs.model9_period_fit_statistics)["aic"]).all()

@@ -8,7 +8,22 @@ import numpy as np
 import pandas as pd
 
 from acib.constants import IS_INBRED, PRIMARY_FIELD, TITLE
-from acib.regression.constants import LOG1P_N_COAUTHORS_50, N_COAUTHORS_50
+from acib.mobility.constants import MEDIAN_COAUTHORS_PER_PUBLICATION
+from acib.regression.constants import (
+    LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
+    LOG1P_N_COAUTHORS_50,
+    N_COAUTHORS_50,
+)
+
+
+def log1p_median_coauthors(values: pd.Series) -> pd.Series:
+    """Transform observed median coauthor counts without changing the source values.
+
+    :param values: Professor-level median coauthor counts.
+    :return: Natural logarithms of one plus each count, missing for invalid counts.
+    """
+    counts = pd.to_numeric(values, errors="coerce")
+    return np.log1p(counts.where(counts.ge(0) & np.isfinite(counts)))
 
 
 def prepare_regression_data(
@@ -27,6 +42,10 @@ def prepare_regression_data(
     result.loc[:, numeric_columns] = result.loc[:, numeric_columns].replace(
         [np.inf, -np.inf], np.nan
     )
+    if MEDIAN_COAUTHORS_PER_PUBLICATION in result:
+        result[LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION] = log1p_median_coauthors(
+            result[MEDIAN_COAUTHORS_PER_PUBLICATION]
+        )
     if N_COAUTHORS_50 in result:
         result[LOG1P_N_COAUTHORS_50] = np.log1p(
             pd.to_numeric(result[N_COAUTHORS_50], errors="coerce")

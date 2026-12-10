@@ -118,6 +118,7 @@ from .parsing import (
 from .picker_compatibility import (
     REPORTED_COMPATIBILITY_STAFF_CODES,
     has_own_target_publication,
+    institutional_compatibility_links,
     matching_first_names,
     reported_compatibility_pairs,
     specific_compatibility_pairs,
@@ -680,6 +681,7 @@ def _specific_fallback(
     }
     compatible = []
     staff = set(staff_codes)
+    institutional_links = institutional_compatibility_links(authors, staff)
     reported_profile_codes = (
         _reported_profile_codes(authors) if staff & REPORTED_COMPATIBILITY_STAFF_CODES else None
     )
@@ -702,10 +704,15 @@ def _specific_fallback(
                     ).values():
                         reported_codes.update(triplet_codes)
             pairs = sorted(set(pairs + reported_compatibility_pairs(staff, reported_codes)))
-        if not pairs:
+        scoped_pairs = [
+            pair for pair in institutional_links if pair[1] in row[CLUSTER_SUBJECT_CODES]
+        ]
+        if not pairs and not scoped_pairs:
             continue
-        scores.at[row_id, _COMPATIBILITY_LAYER] = "specific_compatibility"
-        scores.at[row_id, _COMPATIBILITY_PAIRS] = pairs
+        scores.at[row_id, _COMPATIBILITY_LAYER] = (
+            "institutional_compatibility" if scoped_pairs else "specific_compatibility"
+        )
+        scores.at[row_id, _COMPATIBILITY_PAIRS] = sorted(set(pairs + scoped_pairs))
         if row[GENDER_COMPATIBLE]:
             compatible.append(row_id)
         else:

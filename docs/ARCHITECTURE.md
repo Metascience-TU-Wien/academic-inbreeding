@@ -105,6 +105,44 @@ Regression variables. Missing or unlisted subtype values are excluded from
 those three calculations; rebuilding Regression input requires the `subtype`
 column. Existing Regression artifacts reused without rebuilding are unchanged.
 
+New professor-article builds include an `authorship_positions` column. It
+records the selected researcher's `single`, `first`, `middle`, and `last`
+roles as a JSON list in the existing professor-article artifact. Positions
+come from the full, ordered publication author list after the existing
+`selected_history` remapping; alias replacement preserves author slots.
+Only one slot on the entire paper qualifies as `single`. If a paper credits
+multiple IDs from the selected cluster, all matching roles on the retained
+article record are listed, and the researcher-publication row still appears
+once. An unordered author collection supplies no position evidence. This
+column is optional for older artifacts and does not change standard regression
+outcomes.
+
+The explicit `regression-analysis --single-first-last` comparison keeps the
+standard regression input cohort and its full-history explanatory variables.
+It replaces only `n_public`, mwPR, the three relative and three absolute top
+percentile outcomes. A researcher-paper pair qualifies once if any of its
+recorded roles is `single`, `first`, or `last`. Counts include qualifying
+papers without citation indicators; impact uses the existing eligibility
+filter and formulas. No qualifying papers means zero Publications and
+absolute P(top) but missing mwPR and PP(top). If there are qualifying papers
+but an indicator is unavailable, the respective impact outcome is missing.
+The existing minimum publication threshold still applies to the baseline,
+not the restricted count. Missing responses are excluded per model.
+
+The comparison uses the same sources and model specifications as standard
+regression. It either rebuilds inputs in memory or reads the existing
+regression input and role-annotated professor-article artifact from the same
+baseline build. In reuse mode, a missing or legacy article artifact without
+roles requires a rebuild; existence does not establish freshness or confirm
+that two reused artifacts came from the same build. The variant writes its
+inputs, diagnostics, models and available reports to the fixed
+`single_first_last/` subdirectory of `[regression.outputs].directory`. No
+baseline artifact is overwritten, and downstream stages continue to use
+the canonical baseline output. `model_sample_diagnostics.csv` reports
+title exclusions, missing responses, other exclusions and fitted sample
+sizes for every configured model and outcome. ASJC diagnostics describe the
+unchanged full-history shares when available.
+
 ## Dependency-Aware Pipeline Configuration
 
 This section is the authoritative target architecture for pipeline paths and
@@ -145,6 +183,15 @@ manual review, even for one candidate with a current target affiliation.
 Set it to `false` explicitly to replay the prior policy, which still requires
 a current target affiliation when staff ASJC is absent. This setting does
 not belong in the pair-scoring profile and changes no paths or dependencies.
+
+The optional `manual_review_sc_ids` setting in the same picker table lists
+positive integer Staff IDs that must not receive an automatic final selection.
+It defaults to an empty list. Matching records retain their candidates, pair
+decisions, clusters, and picker diagnostics, but their final selection uses
+the existing `manual_selection_required` status and carries no selected
+cluster or Scopus IDs. This is a run-specific hold, not a Scopus-ID blacklist
+or a cluster-scoring rule. Changing the setting does not invalidate existing
+artifacts automatically.
 
 External inputs and generated artifacts have different location rules. Dataset
 paths are user-configured under `[data]`; they may be relative or absolute and
