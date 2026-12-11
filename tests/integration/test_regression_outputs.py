@@ -190,8 +190,9 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("rebuild", [True, False])
+@pytest.mark.parametrize("log10", [True, False])
 def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
-    tmp_path: Path, rebuild: bool
+    tmp_path: Path, rebuild: bool, log10: bool
 ) -> None:
     """Same controls and formulas; separately persisted responses and fitted sample sizes."""
     write_build_inputs(tmp_path)
@@ -212,6 +213,7 @@ def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
         article_impact_file_path=impact_path,
         dependent_variables={"n_public": "ols", "hazen_perc_med": "ols", "P_top10": "ols"},
         drop_missing=False,
+        transformations={"P_top10": "log10"} if log10 else {},
     )
     base_result = run_regression_suite(config)
     outputs = config.outputs
@@ -231,6 +233,11 @@ def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
     assert actual["hazen_perc_med"].isna().tolist() == [True, True, False, False, False, False]
     assert actual.loc[0, "P_top10"] == 0
     assert pd.isna(actual.loc[1, "P_top10"])
+    model = variant_result.models[("P_top10", "custom")]
+    expected = actual["P_top10"].dropna()
+    if log10:
+        expected = np.log10(1 + expected)
+    np.testing.assert_allclose(model.fit.model.endog, expected)
     assert variant.asjc_field_share_diagnostics.read_bytes() == (
         outputs.asjc_field_share_diagnostics.read_bytes()
     )
@@ -327,7 +334,9 @@ def test_explicit_regression_builder_consumes_mobility_history(
         .replace("rebuild_input = false", "rebuild_input = true")
         .replace("print_model_summaries = true", "print_model_summaries = false")
         .replace('n_public = "nb"', 'n_public = "ols"')
-        + '\n[[regression.model_specs]]\nmodel_id = "custom"\nterms = ["1"]\n',
+        + '\n[regression.transformations]\nmedian_coauthors_per_publication = "log10"\n'
+        + '\n[[regression.model_specs]]\nmodel_id = "custom"\n'
+        + 'terms = ["median_coauthors_per_publication"]\n',
         encoding="utf-8",
     )
     variant_argv = ["--config", str(variant_config), "--validate-paths", "--single-first-last"]
@@ -359,6 +368,10 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert not regression_config.outputs.regression_input.exists()
     assert not regression_config.outputs.professor_article_input.exists()
     variant_output = regression_config.outputs.single_first_last
+    assert "log10_1p_median_coauthors_per_publication" in variant_output.model_formulas.read_text()
+    variant_input = pd.read_csv(variant_output.regression_input)
+    assert "median_coauthors_per_publication" in variant_input
+    assert "log10_1p_median_coauthors_per_publication" not in variant_input
     variant_articles = pd.read_parquet(variant_output.professor_article_input)
     variant_pair = variant_articles[variant_articles["eid"].isin(extra["eid"])]
     assert variant_pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]

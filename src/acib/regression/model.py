@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,6 +22,7 @@ from acib.regression.models import (
     format_regression_summary,
 )
 from acib.regression.specs import RegressionModelSpec
+from acib.regression.transformations import log10_label
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,7 @@ class FittedRegressionModel:
     :param inflation_formula: Optional zero-inflation formula.
     :param field_share_reference: Omitted field-share reference.
     :param share_control_type: Label for the share-control scheme.
+    :param transformations: Configured transformations keyed by original column.
     """
 
     dependent_variable: str
@@ -49,6 +52,7 @@ class FittedRegressionModel:
     inflation_formula: str | None = None
     field_share_reference: str | None = None
     share_control_type: str | None = None
+    transformations: Mapping[str, str] = field(default_factory=dict)
     _cached_marginal_effects: list[dict[str, Any]] | None = field(
         default=None, init=False, repr=False, compare=False
     )
@@ -57,6 +61,18 @@ class FittedRegressionModel:
     def model_id(self) -> str:
         """Return the stable model-specification identifier."""
         return self.spec.model_id
+
+    @property
+    def response_column(self) -> str:
+        """Return the actual response column used by the fitted formula."""
+        return self.formula.split("~", maxsplit=1)[0].strip()
+
+    @property
+    def outcome_transformation(self) -> str:
+        """Report the response transformation used in estimation or preparation."""
+        if log10_label(self.response_column) is not None:
+            return "log10(1 + x)"
+        return str(self.fit.model._acib_outcome_transformation)
 
     @property
     def coefficients(self) -> pd.DataFrame:
@@ -68,7 +84,7 @@ class FittedRegressionModel:
         result["effect_units"] = self._coefficient_units
         result["model_type"] = self.model_type
         result["covariance_estimator"] = self.fit.model._acib_covariance_estimator
-        result["outcome_transformation"] = self.fit.model._acib_outcome_transformation
+        result["outcome_transformation"] = self.outcome_transformation
         if self.model_type in {"frac", "ppml", "nb"}:
             effects = pd.DataFrame(self.marginal_effects())
             if not effects.empty:
@@ -80,6 +96,8 @@ class FittedRegressionModel:
         """Return the scale on which fitted parameters are expressed."""
         if self.model_type in {"frac", "ppml", "nb", "pr", "zinb"}:
             return "link_scale"
+        if self.response_column != self.dependent_variable:
+            return "log10_outcome_units"
         if self.dependent_variable == "hazen_perc_med":
             return "percentile_points"
         if self.dependent_variable.startswith("pp_top_"):
@@ -95,7 +113,7 @@ class FittedRegressionModel:
             return []
         if self._cached_marginal_effects is not None:
             return self._cached_marginal_effects
-        outcome = self.dependent_variable
+        outcome = self.response_column
         predictors = [
             column for column in required_columns_from_formula(self.formula) if column != outcome
         ]
@@ -204,13 +222,15 @@ class FittedRegressionModel:
             "effect_type": "AME",
             "effect_units": self._ame_units,
             "covariance_estimator": self.fit.model._acib_covariance_estimator,
-            "outcome_transformation": self.fit.model._acib_outcome_transformation,
+            "outcome_transformation": self.outcome_transformation,
             "predictor": variable,
             "contrast": contrast,
         }
 
     @property
     def _ame_units(self) -> str:
+        if self.response_column != self.dependent_variable:
+            return "log10_outcome_units"
         if self.dependent_variable == "hazen_perc_med":
             return "percentile_points"
         if self.dependent_variable.startswith("pp_top_"):
@@ -419,7 +439,7 @@ class FittedRegressionModel:
                 "share_control_type": self.share_control_type,
                 "model_type": self.model_type,
                 "covariance_estimator": self.fit.model._acib_covariance_estimator,
-                "outcome_transformation": self.fit.model._acib_outcome_transformation,
+                "outcome_transformation": self.outcome_transformation,
                 "reporting_scale": self.fit.model._acib_reporting_scale,
                 "inflation_formula": self.inflation_formula,
             }

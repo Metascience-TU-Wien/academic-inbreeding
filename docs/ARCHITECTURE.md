@@ -279,6 +279,15 @@ regression stage does not read them from downstream statistical-matching
 configuration. Downstream stages reference the producer's derived properties;
 no regression path is duplicated in statistical-matching configuration.
 
+The optional `[regression.transformations]` table selects transformations by
+original regression input column name, for example `pp_top_10 = "log10"`.
+`log10` means `log10(1 + x)` on the input column's original scale. The table
+does not select estimators, change input paths, or modify producer artifacts.
+The regression suite derives separate analysis columns and uses them only
+where the selected outcome or predictor occurs in a formula. Unlisted
+variables keep their existing treatment. Descriptive statistics and
+statistical matching continue to use original input values.
+
 Canonical ownership is illustrated by these declarations:
 
 ```toml

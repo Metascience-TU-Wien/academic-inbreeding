@@ -54,8 +54,40 @@ directory = "data/test-regression"
     )
     assert config.outputs.plots_dir == PROJECT_ROOT / "data/test-regression/plots"
     assert config.dependent_variables == {"pp_top_10": "olshc3"}
+    assert config.transformations == {}
     assert "statistical_matching" not in config_file.read_text(encoding="utf-8")
     assert "mobility_impact" not in config_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("column", "method", "valid"),
+    [("pp_top_10", "log10", True), ("n_public", "log10", False), ("pp_top_10", "ln", False)],
+)
+def test_config_accepts_only_registered_column_transformation_pairs(
+    tmp_path: Path, column: str, method: str, valid: bool
+) -> None:
+    """Load per-column opt-ins and reject unsupported keys and methods."""
+    config_file = tmp_path / "pipeline.toml"
+    config_file.write_text(
+        f"""[data]
+article_author_file_path = "data/fictional/articles.parquet"
+
+[mobility.outputs]
+directory = "data/fictional/mobility"
+
+[regression.outputs]
+directory = "data/fictional/regression"
+
+[regression.transformations]
+{column} = "{method}"
+""",
+        encoding="utf-8",
+    )
+    if not valid:
+        with pytest.raises(ValueError, match="Unsupported regression transformation"):
+            load_regression_config(config_file)
+        return
+    assert load_regression_config(config_file).transformations == {column: method}
 
 
 @pytest.mark.parametrize("estimator", ("huberfrac", "huberppml", "nbppml"))

@@ -31,10 +31,8 @@ from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
     COAUTHORS_50_REACHABLE,
     IMPACT_PUBLICATION_YEAR_RANGE,
-    LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_COAUTHORS_50,
 )
-from acib.regression.data import log1p_median_coauthors
 from acib.regression.model import FittedRegressionModel
 from acib.regression.presentation import (
     COAFFILIATION_SHARE_LABEL,
@@ -42,8 +40,7 @@ from acib.regression.presentation import (
     COAUTHOR_COVERAGE_LABEL,
     DOMESTIC_MOBILITY_LABEL,
     INTERNATIONAL_MOBILITY_LABEL,
-    LOG1P_MEDIAN_COAUTHORS_LABEL,
-    LOG1P_MEDIAN_COAUTHORS_NOTE,
+    MEDIAN_COAUTHORS_LABEL,
     VARIABLE_DEFINITIONS_NOTE,
 )
 
@@ -83,8 +80,8 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
         1,
     ),
     ContinuousVariable(
-        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
-        LOG1P_MEDIAN_COAUTHORS_LABEL,
+        MEDIAN_COAUTHORS_PER_PUBLICATION,
+        MEDIAN_COAUTHORS_LABEL,
     ),
     ContinuousVariable(N_COAUTHORS_50, COAUTHOR_CORE_LABEL, digits=0, mean_sd_digits=1),
     ContinuousVariable(
@@ -158,13 +155,6 @@ def descriptive_statistics_latex_table(
         model_id=model_id,
         absolute_performance_outcomes=absolute_performance_outcomes,
     )
-    if (
-        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION not in sample
-        and MEDIAN_COAUTHORS_PER_PUBLICATION in sample
-    ):
-        sample[LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION] = log1p_median_coauthors(
-            sample[MEDIAN_COAUTHORS_PER_PUBLICATION]
-        )
     non_inbred, inbred = group_sample(sample, False), group_sample(sample, True)
     lines = [
         r"\begin{table}[htbp]",
@@ -331,8 +321,6 @@ def _descriptive_notes(sample: pd.DataFrame) -> list[str]:
             r"P(top 10\%), P(top 5\%), and P(top 1\%) are fractional counts obtained by "
             "summing the corresponding publication-level fractional indicators."
         )
-    if LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION in sample:
-        note_parts.append(LOG1P_MEDIAN_COAUTHORS_NOTE)
     if N_COAUTHORS_50 in sample:
         note_parts.append(
             "A coauthor core size of zero indicates that majority coverage is unattainable."

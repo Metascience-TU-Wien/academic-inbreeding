@@ -41,10 +41,13 @@ from acib.regression.constants import (
     ACADEMIC_AGE_SQUARED_MODEL_TERM,
     ACADEMIC_TITLE_MODEL_TERM,
     COAUTHORS_50_REACHABLE,
+    DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
     FIRST_YEAR,
     INBREEDING_COEFFICIENT_TERM,
     INBREEDING_MODEL_TERM,
+    INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
     LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
+    MOBILITY_RATIO_TERMS,
     N_COAUTHORS_50,
     OUTCOME_DISPLAY_LABELS,
 )
@@ -64,6 +67,7 @@ from acib.regression.presentation import (
     MEDIAN_COAUTHORS_LABEL,
     VARIABLE_DEFINITIONS_NOTE,
 )
+from acib.regression.transformations import LOG10_NOTE, log10_label, transform_formula
 
 RESEARCH_PERFORMANCE_OUTCOMES: tuple[str, ...] = (
     HAZEN_PERCENTILE,
@@ -80,6 +84,7 @@ TITLE_ORDER: tuple[str, ...] = (
     "FH-Prof.",
 )
 LATEX_ROW_END = r"\\"
+_MISSING_NUMERIC_CELL = "{--}"
 MODEL_COMPARISON_MODEL_IDS: tuple[str, ...] = tuple(f"m{index}" for index in range(1, 11))
 _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
     (INBREEDING_MODEL_TERM, ACADEMIC_INBREEDING_LABEL, INBREEDING_COEFFICIENT_TERM),
@@ -92,6 +97,16 @@ _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
     (N_AWAY_YEARS_ABROAD_PERIOD, INTERNATIONAL_MOBILITY_LABEL, N_AWAY_YEARS_ABROAD_PERIOD),
     (N_AUTHOR_AWAY_YEARS_DOMESTIC, DOMESTIC_MOBILITY_LABEL, N_AUTHOR_AWAY_YEARS_DOMESTIC),
     (N_AUTHOR_AWAY_YEARS_ABROAD, INTERNATIONAL_MOBILITY_LABEL, N_AUTHOR_AWAY_YEARS_ABROAD),
+    (
+        DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
+        f"{DOMESTIC_MOBILITY_LABEL} ratio",
+        DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
+    ),
+    (
+        INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
+        f"{INTERNATIONAL_MOBILITY_LABEL} ratio",
+        INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
+    ),
     (
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
         f"{DOMESTIC_MOBILITY_LABEL} period",
@@ -144,6 +159,7 @@ class LatexCoefficient:
     estimate: float
     std_error: float
     p_value: float
+    digits: int = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,9 +169,40 @@ class LatexModelColumn:
 
     @property
     def scale(self) -> float:
+        if self.transformed_outcome_label is not None:
+            return 1.0
         return 100.0 if self.dependent_variable in PERCENTAGE_POINT_OUTCOMES else 1.0
 
+    @property
+    def digits(self) -> int:
+        """Use additional decimal places for effects on the log10 outcome scale."""
+        return 4 if self.transformed_outcome_label else 2
+
+    @property
+    def transformed_outcome_label(self) -> str | None:
+        """Return the response label only when the fitted response uses log10."""
+        return log10_label(self.model.response_column)
+
+    def predictor_label(self, term: str, original_label: str) -> str:
+        """Label the predictor on the scale actually used by this model.
+
+        :param term: Predictor term in the original specification.
+        :param original_label: Label to retain when there is no log10 transformation.
+        :return: Label for the fitted predictor.
+        """
+        fitted_term = transform_formula(term, self.model.transformations)
+        if label := log10_label(fitted_term):
+            return label
+        if fitted_term != term:
+            labels = [
+                log10_label(token) or latex_escape(token.replace("_", " "))
+                for token in required_columns_from_formula(fitted_term)
+            ]
+            return r" $\times$ ".join(labels)
+        return original_label
+
     def term(self, term_name: str) -> LatexCoefficient | None:
+        term_name = transform_formula(term_name, self.model.transformations)
         if self.model.model_type in {"frac", "ppml", "nb"}:
             row = self.model.reportable_effect(term_name)
             if row is None:
@@ -164,6 +211,7 @@ class LatexModelColumn:
                 estimate=float(row["estimate"]),
                 std_error=float(row["std_error"]),
                 p_value=float(row["p_value"]),
+                digits=self.digits,
             )
         fit = self.model.fit
         if term_name not in fit.params.index:
@@ -172,6 +220,7 @@ class LatexModelColumn:
             estimate=float(fit.params[term_name]) * self.scale,
             std_error=float(fit.bse[term_name]) * self.scale,
             p_value=float(fit.pvalues[term_name]),
+            digits=self.digits,
         )
 
     def title_contrast(
@@ -192,15 +241,17 @@ class LatexModelColumn:
                 estimate=float(row["estimate"]),
                 std_error=float(row["std_error"]),
                 p_value=float(row["p_value"]),
+                digits=self.digits,
             )
         weights = title_contrast_weights(self.model.fit, title=title, reference=reference)
         if not np.any(weights):
-            return LatexCoefficient(estimate=0.0, std_error=0.0, p_value=1.0)
+            return LatexCoefficient(estimate=0.0, std_error=0.0, p_value=1.0, digits=self.digits)
         test = self.model.fit.t_test(weights)
         return LatexCoefficient(
             estimate=float(np.ravel(test.effect)[0]) * self.scale,
             std_error=float(np.ravel(test.sd)[0]) * self.scale,
             p_value=float(np.ravel(test.pvalue)[0]),
+            digits=self.digits,
         )
 
 
@@ -261,6 +312,7 @@ def performance_latex_table(
         outcomes=outcomes,
         performance_type=performance_type,
         sample_sizes=tuple(int(column.model.fit.nobs) for column in columns),
+        effect_digits=tuple(column.digits for column in columns),
     )
     lines.extend(
         outcome_header(
@@ -310,6 +362,7 @@ def performance_latex_table(
                 N_AWAY_YEARS_ABROAD,
                 N_AUTHOR_AWAY_YEARS_DOMESTIC,
                 N_AUTHOR_AWAY_YEARS_ABROAD,
+                *MOBILITY_RATIO_TERMS,
                 N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
                 N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
                 N_AWAY_YEARS_DOMESTIC_PERIOD,
@@ -389,7 +442,10 @@ def model10_without_international_mobility_latex_table(
         r"\begin{tabular}{",
         "@{}",
         "l",
-        *["S[table-format=-2.2,table-space-text-post={***}]" for _ in outcomes],
+        *[
+            f"S[table-format=-2.{column.digits},table-space-text-post={{***}}]"
+            for column in columns
+        ],
         "@{}",
         "}",
         "",
@@ -415,8 +471,12 @@ def model10_without_international_mobility_latex_table(
             [
                 "{}",
                 *[
-                    model10_outcome_header_cell(outcome, aliases=outcome_aliases)
-                    for outcome in outcomes
+                    model10_outcome_header_cell(
+                        column.dependent_variable,
+                        aliases=outcome_aliases,
+                        transformed_label=column.transformed_outcome_label,
+                    )
+                    for column in columns
                 ],
             ]
         ),
@@ -455,7 +515,10 @@ def model10_without_international_mobility_latex_table(
             latex_row(
                 [
                     "Observations",
-                    *[latex_integer(sample_size) for sample_size in sample_sizes],
+                    *[
+                        rf"\multicolumn{{1}}{{c}}{{{latex_integer(sample_size)}}}"
+                        for sample_size in sample_sizes
+                    ],
                 ]
             )
         )
@@ -493,7 +556,9 @@ def model10_without_international_mobility_latex_table(
 
 
 def format_model10_estimate(coefficient: LatexCoefficient | None) -> str:
-    return f"{coefficient.estimate:.2f}" if coefficient is not None else "--"
+    if coefficient is None:
+        return _MISSING_NUMERIC_CELL
+    return _format_numeric_cell(coefficient.estimate, coefficient.digits)
 
 
 def model10_without_international_mobility_note(
@@ -514,7 +579,7 @@ def model10_without_international_mobility_note(
         models_by_outcome[outcome].model_type == ("nb" if outcome == N_PUBLIC else "olshc3")
         for outcome in outcomes
     )
-    if not canonical_model_10:
+    if not canonical_model_10 or any(column.transformed_outcome_label for column in columns):
         return performance_table_note(
             columns=columns,
             outcomes=outcomes,
@@ -547,17 +612,19 @@ def model10_without_international_mobility_note(
         r"it has the largest overall publication share. All models include the explanatory "
         r"variables of the full specification except international mobility. Significance "
         r"levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
-        f"{_log1p_median_coauthors_note(columns)}{VARIABLE_DEFINITIONS_NOTE}"
+        f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE}"
     )
 
 
 def format_model10_standard_error(coefficient: LatexCoefficient | None) -> str:
-    return f"{coefficient.std_error:.2f}" if coefficient is not None else "--"
+    if coefficient is None:
+        return _MISSING_NUMERIC_CELL
+    return _format_numeric_cell(coefficient.std_error, coefficient.digits)
 
 
 def format_model10_p_value(coefficient: LatexCoefficient | None) -> str:
-    if coefficient is None:
-        return "--"
+    if coefficient is None or not np.isfinite(coefficient.p_value):
+        return _MISSING_NUMERIC_CELL
     value = coefficient.p_value
     stars = significance_code(value)
     if stars == ".":
@@ -569,8 +636,9 @@ def model10_outcome_header_cell(
     outcome: str,
     *,
     aliases: Mapping[str, str] | None = None,
+    transformed_label: str | None = None,
 ) -> str:
-    label = outcome_label(outcome, aliases)
+    label = transformed_label or outcome_label(outcome, aliases)
     return rf"\multicolumn{{1}}{{c}}{{\textbf{{{label}}}}}"
 
 
@@ -652,15 +720,15 @@ def absolute_top_percentile_latex_table(
         r"\begin{tabular}{",
         "@{}",
         "l",
-        "S[table-format=-3.2]",
-        "S[table-format=2.2]",
-        "S[table-format=1.3,table-space-text-post={***}]",
-        "S[table-format=-3.2]",
-        "S[table-format=2.2]",
-        "S[table-format=1.3,table-space-text-post={***}]",
-        "S[table-format=-3.2]",
-        "S[table-format=2.2]",
-        "S[table-format=1.3,table-space-text-post={***}]",
+        *[
+            field
+            for column in columns
+            for field in (
+                f"S[table-format=-3.{column.digits}]",
+                f"S[table-format=2.{column.digits}]",
+                "S[table-format=1.3,table-space-text-post={***}]",
+            )
+        ],
         "@{}",
         "}",
         r"\toprule",
@@ -706,6 +774,7 @@ def absolute_top_percentile_latex_table(
                 N_AWAY_YEARS_ABROAD,
                 N_AUTHOR_AWAY_YEARS_DOMESTIC,
                 N_AUTHOR_AWAY_YEARS_ABROAD,
+                *MOBILITY_RATIO_TERMS,
                 N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
                 N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
                 FIRST_YEAR,
@@ -748,7 +817,9 @@ def absolute_top_percentile_outcome_header(
     outcome_aliases: Mapping[str, str] | None = None,
 ) -> str:
     labels = [
-        outcome_label(outcome, outcome_aliases) for outcome in ABSOLUTE_TOP_PERCENTILE_OUTCOMES
+        column.transformed_outcome_label
+        or outcome_label(column.dependent_variable, outcome_aliases)
+        for column in columns
     ]
     groups = [rf"\multicolumn{{3}}{{c}}{{\textbf{{{label}}}}}" for label in labels]
     header = latex_row(["{}", *groups])
@@ -895,6 +966,7 @@ def table_preamble(
     outcomes: tuple[str, ...] = RESEARCH_PERFORMANCE_OUTCOMES,
     performance_type: str = "relative",
     sample_sizes: tuple[int, ...] | None = None,
+    effect_digits: tuple[int, ...] | None = None,
 ) -> list[str]:
     label_prefix = (
         "research_performance" if performance_type == "relative" else "absolute_performance"
@@ -904,14 +976,13 @@ def table_preamble(
         if performance_type == "relative"
         else "absolute research performance"
     )
-    estimate_format = "-2.2" if performance_type == "absolute" else "-1.2"
-    standard_error_format = "2.2" if performance_type == "absolute" else "1.2"
+    integer_digits = 2 if performance_type == "absolute" else 1
     columns = [
         value
-        for _ in outcomes
+        for digits in effect_digits or (2,) * len(outcomes)
         for value in (
-            f"S[table-format={estimate_format}]",
-            f"S[table-format={standard_error_format}]",
+            f"S[table-format=-{integer_digits}.{digits}]",
+            f"S[table-format={integer_digits}.{digits}]",
             "S[table-format=1.2,table-space-text-post={***}]",
         )
     ]
@@ -971,7 +1042,11 @@ def outcome_header(
         [
             "{}",
             *[
-                outcome_header_cell(outcome, outcome_aliases=outcome_aliases)
+                outcome_header_cell(
+                    outcome,
+                    outcome_aliases=outcome_aliases,
+                    transformed_label=log10_label(models[(outcome, model_id)].response_column),
+                )
                 for outcome in outcomes
             ],
         ]
@@ -999,8 +1074,9 @@ def outcome_header_cell(
     outcome: str,
     *,
     outcome_aliases: Mapping[str, str] | None = None,
+    transformed_label: str | None = None,
 ) -> str:
-    label = outcome_label(outcome, outcome_aliases)
+    label = transformed_label or outcome_label(outcome, outcome_aliases)
     return rf"\multicolumn{{3}}{{c}}{{\textbf{{{label}}}}}"
 
 
@@ -1009,6 +1085,21 @@ def coefficient_row(label: str, columns: list[LatexModelColumn], *, term_name: s
     for column in columns:
         cells.extend(format_coefficient_cells(column.term(term_name)))
     return latex_row(cells)
+
+
+def _scaled_predictor_rows(
+    label: str,
+    columns: list[LatexModelColumn],
+    terms: list[str | None],
+) -> dict[str, list[LatexCoefficient | None]]:
+    """Split coefficients when models use different scales for a display row."""
+    rows: dict[str, list[LatexCoefficient | None]] = {}
+    for index, (column, term) in enumerate(zip(columns, terms, strict=True)):
+        if term is None:
+            continue
+        scaled_label = column.predictor_label(term, label)
+        rows.setdefault(scaled_label, [None] * len(columns))[index] = column.term(term)
+    return rows
 
 
 def _model_uses_term(model: FittedRegressionModel, formula_term: str) -> bool:
@@ -1039,7 +1130,15 @@ def active_coefficient_rows(
         if not any(_model_uses_term(column.model, formula_term) for column in columns):
             continue
         label, coefficient_term = _displayed_term_label(formula_term)
-        rows.extend([coefficient_row(label, columns, term_name=coefficient_term), ""])
+        terms = [
+            coefficient_term if _model_uses_term(column.model, formula_term) else None
+            for column in columns
+        ]
+        for scaled_label, values in _scaled_predictor_rows(label, columns, terms).items():
+            cells = [scaled_label]
+            for value in values:
+                cells.extend(format_coefficient_cells(value))
+            rows.extend([latex_row(cells), ""])
     return rows
 
 
@@ -1084,12 +1183,15 @@ def additional_coefficient_rows(columns: list[LatexModelColumn]) -> list[str]:
         coefficient_names = _coefficient_names_for_formula_term(columns, formula_term)
         for coefficient_name in coefficient_names:
             label = _fallback_term_label(formula_term, coefficient_name)
-            rows.extend(
-                [
-                    coefficient_row(label, columns, term_name=coefficient_name),
-                    "",
-                ]
-            )
+            terms = [
+                coefficient_name if _model_uses_term(column.model, formula_term) else None
+                for column in columns
+            ]
+            for scaled_label, values in _scaled_predictor_rows(label, columns, terms).items():
+                cells = [scaled_label]
+                for value in values:
+                    cells.extend(format_coefficient_cells(value))
+                rows.extend([latex_row(cells), ""])
     return rows
 
 
@@ -1120,11 +1222,12 @@ def append_additional_comparison_rows(
             continue
         for coefficient_name in _coefficient_names_for_formula_term(columns, formula_term):
             label = _fallback_term_label(formula_term, coefficient_name)
-            append_comparison_coefficient_rows(
+            append_active_comparison_coefficient_row(
                 lines,
                 label,
                 columns,
-                term_name=coefficient_name,
+                formula_term=formula_term,
+                coefficient_term=coefficient_name,
             )
 
 
@@ -1142,7 +1245,8 @@ def _coefficient_names_for_formula_term(
     categorical_prefix = f"{formula_term}[" if formula_term.startswith("C(") else None
     for column in columns:
         parameters = column.model.fit.params
-        if formula_term in parameters.index and formula_term not in names:
+        fitted_term = transform_formula(formula_term, column.model.transformations)
+        if fitted_term in parameters.index and formula_term not in names:
             names.append(formula_term)
         elif categorical_prefix is not None:
             names.extend(
@@ -1460,6 +1564,21 @@ def table_units_note(columns: list[LatexModelColumn], *, performance_type: str) 
     :param performance_type: Relative or absolute performance table.
     :return: Outcome-specific effect-unit explanation.
     """
+    transformed_columns = [column for column in columns if column.transformed_outcome_label]
+    if transformed_columns:
+        raw_columns = [column for column in columns if not column.transformed_outcome_label]
+        notes = [table_units_note(raw_columns, performance_type=performance_type)]
+        if any(column.model.model_type not in {"pr", "zinb"} for column in transformed_columns):
+            notes.append(
+                "Reported effects for log-transformed outcomes are in transformed outcome units "
+                "(not percentage points or publication counts). "
+            )
+        if any(column.model.model_type in {"pr", "zinb"} for column in transformed_columns):
+            notes.append(
+                "Poisson and ZINB count coefficients use a log link for the mean of the "
+                "transformed response. ZINB inflation coefficients are on the logit scale. "
+            )
+        return "".join(notes)
     model_by_outcome = {column.dependent_variable: column.model.model_type for column in columns}
     if performance_type == "mixed":
         relative_outcomes = {
@@ -1531,15 +1650,36 @@ def table_units_note(columns: list[LatexModelColumn], *, performance_type: str) 
     return "; ".join(units) + (". " if units else "")
 
 
-def _log1p_median_coauthors_note(columns: list[LatexModelColumn]) -> str:
-    """Return a definition only if a displayed model uses the transformed median."""
-    if any(
-        LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION
-        in required_columns_from_formula(column.model.formula)
+def _transformation_note(columns: list[LatexModelColumn]) -> str:
+    """Describe transformations that are present in the displayed fitted formulas."""
+    identifiers = {
+        term
         for column in columns
-    ):
-        return f"{LOG1P_MEDIAN_COAUTHORS_NOTE} "
-    return ""
+        for formula in (column.model.formula, column.model.inflation_formula or "")
+        for term in required_columns_from_formula(formula)
+    }
+    note = (
+        f"{LOG1P_MEDIAN_COAUTHORS_NOTE} "
+        if LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION in identifiers
+        else ""
+    )
+    if any(log10_label(term) for term in identifiers):
+        note += LOG10_NOTE
+        if any(
+            column.model.model_type in {"nb", "frac", "ppml"}
+            and any(
+                log10_label(term) and term != column.model.response_column for term in identifiers
+            )
+            for column in columns
+        ):
+            note += "Derivatives for log-transformed predictors use the transformed scale. "
+    if identifiers.intersection(MOBILITY_RATIO_TERMS):
+        note += (
+            "Mobility ratios divide observed author-affiliation mobility years by "
+            "academic age plus one. The underlying counts are not restricted to the "
+            "research publication window, so ratios can exceed one and are not capped. "
+        )
+    return note
 
 
 def table_context_note(columns: list[LatexModelColumn]) -> str:
@@ -1568,7 +1708,7 @@ def table_context_note(columns: list[LatexModelColumn]) -> str:
             "Where included, research-field composition is represented by fractional publication "
             "shares across broad domains of the All Science Journal Classification (ASJC)."
         )
-    return (" ".join(notes) + " " if notes else "") + _log1p_median_coauthors_note(columns)
+    return (" ".join(notes) + " " if notes else "") + _transformation_note(columns)
 
 
 def performance_table_note(
@@ -1591,7 +1731,9 @@ def performance_table_note(
     :return: Complete table-note paragraph.
     """
     model_types = {column.model.model_type for column in columns}
-    if is_nb_publications_with_ols_percentile_counts(columns, performance_type):
+    if not any(
+        column.transformed_outcome_label for column in columns
+    ) and is_nb_publications_with_ols_percentile_counts(columns, performance_type):
         return negative_binomial_publication_note(columns)
     note = table_estimator_note(columns, has_p_column=has_p_column)
     dependent_variable_description = outcome_description(
@@ -1999,15 +2141,21 @@ def latex_row(cells: list[str]) -> str:
 
 def format_coefficient_cells(coefficient: LatexCoefficient | None) -> list[str]:
     if coefficient is None:
-        return ["--", "--", "--"]
+        return [_MISSING_NUMERIC_CELL] * 3
     return [
-        f"{coefficient.estimate:.2f}",
-        f"{coefficient.std_error:.2f}",
+        _format_numeric_cell(coefficient.estimate, coefficient.digits),
+        _format_numeric_cell(coefficient.std_error, coefficient.digits),
         format_p_value_cell(coefficient.p_value),
     ]
 
 
+def _format_numeric_cell(value: float, digits: int) -> str:
+    return f"{value:.{digits}f}" if np.isfinite(value) else _MISSING_NUMERIC_CELL
+
+
 def format_p_value_cell(value: float) -> str:
+    if not np.isfinite(value):
+        return _MISSING_NUMERIC_CELL
     formatted = f"{value:.2f}"
     stars = significance_code(value)
     if stars == ".":
@@ -2074,8 +2222,14 @@ def renderable_model_comparison_outcomes(
     )
 
 
-def split_decimal(value: float) -> tuple[str, str]:
-    formatted = f"{value:.2f}"
+def split_decimal(value: float, *, digits: int = 2) -> tuple[str, str]:
+    """Split a value at the decimal point for the comparison table's alignment.
+
+    :param value: Number to format.
+    :param digits: Number of decimal places.
+    :return: Whole and fractional strings.
+    """
+    formatted = f"{value:.{digits}f}"
     whole, decimal = formatted.split(".", maxsplit=1)
     return whole, decimal
 
@@ -2094,8 +2248,11 @@ def model_comparison_preamble(
     model_ids: tuple[str, ...],
     sample_size: int | None = None,
     outcome_aliases: Mapping[str, str] | None = None,
+    transformed_label: str | None = None,
+    has_transformed_predictors: bool = False,
 ) -> list[str]:
-    label = outcome_label(dependent_variable, outcome_aliases)
+    label = transformed_label or outcome_label(dependent_variable, outcome_aliases)
+    predictor_width = "5.2cm" if has_transformed_predictors else "2.8cm"
     sample_note = f" (\\(n={latex_integer(sample_size)}\\))" if sample_size is not None else ""
     return [
         r"\providecommand{\coef}[3]{#1 & .#2\textsuperscript{#3}}",
@@ -2116,7 +2273,7 @@ def model_comparison_preamble(
         r"\renewcommand{\arraystretch}{1.12}",
         r"\setlength{\tabcolsep}{3pt}",
         r"\resizebox{\textwidth}{!}{%",
-        rf"\begin{{tabular}}{{@{{}}p{{2.8cm}}*{{{len(model_ids)}}}{{r@{{}}l}}@{{}}}}",
+        rf"\begin{{tabular}}{{@{{}}p{{{predictor_width}}}*{{{len(model_ids)}}}{{r@{{}}l}}@{{}}}}",
         r"\toprule",
         model_comparison_header(model_ids),
     ]
@@ -2173,14 +2330,12 @@ def append_active_comparison_coefficient_row(
     :param formula_term: Formula term controlling row inclusion.
     :param coefficient_term: Fitted term name, if different from the formula term.
     """
-    if not any(_model_uses_term(column.model, formula_term) for column in columns):
-        return
-    append_comparison_coefficient_rows(
-        lines,
-        label,
-        columns,
-        term_name=coefficient_term or formula_term,
-    )
+    terms = [
+        (coefficient_term or formula_term) if _model_uses_term(column.model, formula_term) else None
+        for column in columns
+    ]
+    for scaled_label, values in _scaled_predictor_rows(label, columns, terms).items():
+        append_comparison_rows(lines, scaled_label, values)
 
 
 def _append_comparison_mobility_row(
@@ -2203,20 +2358,18 @@ def _append_comparison_mobility_row(
     publication_used = [_model_uses_term(column.model, publication_term) for column in columns]
     author_used = [_model_uses_term(column.model, author_term) for column in columns]
     if any(pub and author for pub, author in zip(publication_used, author_used, strict=True)):
-        append_comparison_coefficient_rows(
-            lines, f"Publication-based {label.lower()}", columns, term_name=publication_term
+        append_active_comparison_coefficient_row(
+            lines, f"Publication-based {label.lower()}", columns, formula_term=publication_term
         )
-        append_comparison_coefficient_rows(lines, label, columns, term_name=author_term)
+        append_active_comparison_coefficient_row(lines, label, columns, formula_term=author_term)
         return ()
     if any(publication_used) or any(author_used):
-        append_comparison_rows(
-            lines,
-            label,
-            [
-                column.term(author_term if author else publication_term) if author or pub else None
-                for column, pub, author in zip(columns, publication_used, author_used, strict=True)
-            ],
-        )
+        terms = [
+            author_term if author else publication_term if pub else None
+            for pub, author in zip(publication_used, author_used, strict=True)
+        ]
+        for scaled_label, values in _scaled_predictor_rows(label, columns, terms).items():
+            append_comparison_rows(lines, scaled_label, values)
     if not any(publication_used):
         return ()
     return tuple(
@@ -2257,7 +2410,7 @@ def format_comparison_estimate(coefficient: LatexCoefficient | None) -> str:
     stars = significance_code(coefficient.p_value)
     if stars == ".":
         stars = ""
-    whole, decimal = split_decimal(coefficient.estimate)
+    whole, decimal = split_decimal(coefficient.estimate, digits=coefficient.digits)
     return (
         rf"\coef{{{whole}}}{{{decimal}}}{{{stars}}}"
         if stars
@@ -2268,7 +2421,7 @@ def format_comparison_estimate(coefficient: LatexCoefficient | None) -> str:
 def format_comparison_std_error(coefficient: LatexCoefficient | None) -> str:
     if coefficient is None:
         return r"\na"
-    whole, decimal = split_decimal(coefficient.std_error)
+    whole, decimal = split_decimal(coefficient.std_error, digits=coefficient.digits)
     return rf"\se{{{whole}}}{{{decimal}}}"
 
 
@@ -2343,11 +2496,16 @@ def model_comparison_postamble(
         if dependent_variable == HAZEN_PERCENTILE or dependent_variable in PERCENTAGE_POINT_OUTCOMES
         else "absolute"
     )
-    requested_ols_note = dependent_variable in {
-        HAZEN_PERCENTILE,
-        *PERCENTAGE_POINT_OUTCOMES,
-        *ABSOLUTE_TOP_PERCENTILE_OUTCOMES,
-    } and is_hc3_ols_comparison(columns)
+    requested_ols_note = (
+        dependent_variable
+        in {
+            HAZEN_PERCENTILE,
+            *PERCENTAGE_POINT_OUTCOMES,
+            *ABSOLUTE_TOP_PERCENTILE_OUTCOMES,
+        }
+        and is_hc3_ols_comparison(columns)
+        and not any(column.transformed_outcome_label for column in columns)
+    )
     requested_nb_note = dependent_variable == N_PUBLIC and is_nb_comparison(columns)
     if requested_ols_note:
         notes = model_comparison_relative_ols_note(
@@ -2448,7 +2606,7 @@ def model_comparison_n_public_nb_note(columns: list[LatexModelColumn]) -> str:
         r"across 27 major fields of the All Science Journal Classification (ASJC), with "
         r"Medicine as the reference field because it has the largest overall publication share. "
         r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
-        f"{_log1p_median_coauthors_note(columns)}{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
+        f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
         r"denote different regression specifications. Dashes indicate terms omitted from a "
         r"specification. AIC denotes the Akaike information criterion; BIC denotes the "
         r"Bayesian information criterion. Lower AIC and BIC indicate a preferable balance "
@@ -2520,7 +2678,7 @@ def model_comparison_relative_ols_note(
         r"Classification (ASJC), with Medicine as the reference field because it has the "
         r"largest overall publication share. Significance levels: $^{*}p<0.05$, "
         r"$^{**}p<0.01$, $^{***}p<0.001$. "
-        f"{_log1p_median_coauthors_note(columns)}{VARIABLE_DEFINITIONS_NOTE} "
+        f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE} "
         f"{spec_description} denote different regression "
         r"specifications. Dashes indicate terms omitted from a specification. "
         + r"AIC denotes the Akaike information criterion; BIC denotes the Bayesian information "
@@ -2549,6 +2707,12 @@ def model_comparison_latex_table(
         model_ids=model_ids,
         sample_size=int(columns[0].model.fit.nobs) if columns else None,
         outcome_aliases=outcome_aliases,
+        transformed_label=columns[0].transformed_outcome_label if columns else None,
+        has_transformed_predictors=any(
+            log10_label(term) and term != column.model.response_column
+            for column in columns
+            for term in required_columns_from_formula(column.model.formula)
+        ),
     )
     if any(column.model.model_type in {"frac", "ppml", "nb"} for column in columns) or (
         dependent_variable
@@ -2618,6 +2782,7 @@ def model_comparison_latex_table(
     for formula_term in (
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
         N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
+        *MOBILITY_RATIO_TERMS,
         COAFFILIATION_PUBLICATION_SHARE,
         MEDIAN_COAUTHORS_PER_PUBLICATION,
         LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,

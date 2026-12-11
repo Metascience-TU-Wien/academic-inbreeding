@@ -40,6 +40,7 @@ from acib.regression.constants import (
     ROBUSTNESS_FIT_STATISTICS_FILENAME,
     SINGLE_FIRST_LAST_DIRECTORY_NAME,
 )
+from acib.regression.transformations import validate_transformations
 
 RegressionModelType = Literal[
     "ols",
@@ -269,6 +270,7 @@ class RegressionConfig:
     :param dependent_variables: Outcome names and their estimator families.
     :param outcome_metadata: Outcome groupings and report labels owned by regression.
     :param model_specs: Optional ordered model terms; defaults to the source's ten models.
+    :param transformations: Opt-in transformation names by original regression column.
     :param zinb_inflation_formulas: Optional ZINB inflation formulas by outcome.
     :param zinb_regularization: Regularization strength used to initialize the inflation model.
     :param zinb_fit_method: ZINB optimizer method.
@@ -301,6 +303,7 @@ class RegressionConfig:
         }
     )
     model_specs: tuple[RegressionModelConfig, ...] | None = None
+    transformations: Mapping[str, str] = field(default_factory=dict)
     zinb_inflation_formulas: Mapping[str, str] = field(default_factory=dict)
     zinb_regularization: float = 3.0
     zinb_fit_method: str = "bfgs"
@@ -322,6 +325,7 @@ class RegressionConfig:
 
         :raises ValueError: If model options or outputs are invalid.
         """
+        validate_transformations(self.transformations)
         if self.min_publications < 1:
             raise ValueError("min_publications must be at least one")
         if self.min_first_year is not None and self.min_first_year < 0:

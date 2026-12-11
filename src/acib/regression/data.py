@@ -4,16 +4,33 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
-from acib.constants import IS_INBRED, PRIMARY_FIELD, TITLE
-from acib.mobility.constants import MEDIAN_COAUTHORS_PER_PUBLICATION
+from acib.constants import ACADEMIC_AGE, IS_INBRED, PRIMARY_FIELD, TITLE
+from acib.mobility.constants import (
+    MEDIAN_COAUTHORS_PER_PUBLICATION,
+    N_AUTHOR_AWAY_YEARS_ABROAD,
+    N_AUTHOR_AWAY_YEARS_DOMESTIC,
+)
 from acib.regression.constants import (
+    DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
+    INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
     LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     LOG1P_N_COAUTHORS_50,
     N_COAUTHORS_50,
 )
+from acib.regression.transformations import (
+    add_transformed_columns,
+    validate_transformations,
+)
+
+_MOBILITY_RATIO_NUMERATORS = {
+    DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR: N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR: N_AUTHOR_AWAY_YEARS_ABROAD,
+}
 
 
 def log1p_median_coauthors(values: pd.Series) -> pd.Series:
@@ -30,23 +47,30 @@ def prepare_regression_data(
     data: pd.DataFrame,
     *,
     exclude_titles: tuple[str, ...] = (),
+    transformations: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
     """Normalize regression input columns before formula fitting.
 
     :param data: Raw regression input data.
     :param exclude_titles: Title classes removed from the regression sample.
+    :param transformations: Optional transformations keyed by original input column.
     :return: Data prepared for statsmodels formula fitting.
     """
     result = data.copy()
+    if transformations:
+        validate_transformations(transformations)
+        add_transformed_columns(result, transformations)
     numeric_columns = result.select_dtypes(include=[np.number]).columns
     result.loc[:, numeric_columns] = result.loc[:, numeric_columns].replace(
         [np.inf, -np.inf], np.nan
     )
-    if MEDIAN_COAUTHORS_PER_PUBLICATION in result:
+    if MEDIAN_COAUTHORS_PER_PUBLICATION in result and MEDIAN_COAUTHORS_PER_PUBLICATION not in (
+        transformations or {}
+    ):
         result[LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION] = log1p_median_coauthors(
             result[MEDIAN_COAUTHORS_PER_PUBLICATION]
         )
-    if N_COAUTHORS_50 in result:
+    if N_COAUTHORS_50 in result and N_COAUTHORS_50 not in (transformations or {}):
         result[LOG1P_N_COAUTHORS_50] = np.log1p(
             pd.to_numeric(result[N_COAUTHORS_50], errors="coerce")
         )
@@ -67,13 +91,33 @@ def model_frame(data: pd.DataFrame, *, formula: str, drop_missing: bool) -> pd.D
     :param formula: Statsmodels formula used to identify required columns.
     :param drop_missing: Whether to drop rows with missing formula-column values.
     :return: Model-specific data frame containing only formula columns.
+    :raises KeyError: If a formula column or required ratio input is missing.
+    :raises ValueError: If a ratio input contains invalid observed values.
     """
     columns = required_columns_from_formula(formula)
-    missing = sorted(column for column in columns if column not in data.columns)
+    ratio_terms = [column for column in columns if column in _MOBILITY_RATIO_NUMERATORS]
+    source_columns = [column for column in columns if column not in _MOBILITY_RATIO_NUMERATORS]
+    missing = [column for column in source_columns if column not in data]
     if missing:
         raise KeyError(f"Missing regression input column(s) for formula {formula!r}: {missing}")
-    frame = data.loc[:, columns].copy()
+    frame = data.loc[:, source_columns].copy()
+    if ratio_terms:
+        age = _mobility_ratio_input(data, ACADEMIC_AGE)
+        for term in ratio_terms:
+            years = _mobility_ratio_input(data, _MOBILITY_RATIO_NUMERATORS[term])
+            frame[term] = years / (age + 1)
+        frame = frame.loc[:, columns]
     return frame.dropna() if drop_missing else frame
+
+
+def _mobility_ratio_input(data: pd.DataFrame, column: str) -> pd.Series:
+    """Validate an original count or duration without truncating ratios above one."""
+    raw = data[column]
+    values = pd.to_numeric(raw, errors="coerce").astype(float)
+    invalid = raw.notna() & (~np.isfinite(values) | values.lt(0))
+    if invalid.any():
+        raise ValueError(f"Mobility ratios require nonnegative finite {column!r} values.")
+    return values
 
 
 def required_columns_from_formula(formula: str) -> list[str]:

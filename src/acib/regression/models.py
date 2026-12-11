@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -30,6 +31,7 @@ from acib.regression.data import (
     required_columns_from_formula,
 )
 from acib.regression.specs import RegressionModelSpec, regression_model_specs
+from acib.regression.transformations import transform_formula
 
 __all__ = [
     "RegressionModelSpec",
@@ -132,6 +134,7 @@ def fit_regression_models(
     zinb_inflation_formulas: dict[str, str] | None = None,
     mle_failure_policy: str = "error",
     mle_gradient_tolerance: float = 1e-4,
+    transformations: Mapping[str, str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, str]]:
     """
     Fit configured regression model families and collect model outputs.
@@ -146,19 +149,26 @@ def fit_regression_models(
     :param zinb_inflation_formulas: Optional ZINB inflation RHS by dependent variable.
     :param mle_failure_policy: ``error`` to reject failed MLE fits or ``warn`` to retain them.
     :param mle_gradient_tolerance: Maximum acceptable per-observation score infinity norm.
+    :param transformations: Optional transformations keyed by original input column.
     :return: Coefficient table, fit-statistics table, and fitted formula mapping.
     """
     dependent_variables = dependent_variables or DEFAULT_DEPENDENT_VARIABLES
     coefficient_rows: list[dict[str, Any]] = []
     fit_rows: list[dict[str, Any]] = []
     formulas: dict[str, str] = {}
-    prepared = prepare_regression_data(data)
+    configured_transformations = transformations or {}
+    prepared = prepare_regression_data(data, transformations=configured_transformations)
     model_specs = model_specs or regression_model_specs()
     for dependent_variable in dependent_variables:
         outcome_model_type = (model_types or {}).get(dependent_variable, model_type)
-        inflation_formula = (zinb_inflation_formulas or {}).get(dependent_variable, "1")
+        inflation_formula = transform_formula(
+            (zinb_inflation_formulas or {}).get(dependent_variable, "1"),
+            configured_transformations,
+        )
         for spec in model_specs:
-            formula = spec.formula(dependent_variable, data=prepared)
+            formula = transform_formula(
+                spec.formula(dependent_variable, data=prepared), configured_transformations
+            )
             formulas[f"{dependent_variable}_{spec.model_id}"] = formula
             model_data = model_frame(prepared, formula=formula, drop_missing=drop_missing)
             if outcome_model_type == "zinb":
@@ -215,10 +225,13 @@ def fit_regression_models(
                 mle_diagnostics=diagnostics,
                 model_type=outcome_model_type,
                 inflation_formula=(inflation_formula if outcome_model_type == "zinb" else None),
+                transformations=configured_transformations,
             )
             coefficient_rows.extend(fitted_model.coefficients.to_dict(orient="records"))
             fit_row = fit_row_from_fit(fit, dependent_variable, spec.model_id, formula)
             fit_row["model_type"] = outcome_model_type
+            if configured_transformations:
+                fit_row["outcome_transformation"] = fitted_model.outcome_transformation
             fit_row["inflation_formula"] = (
                 inflation_formula if outcome_model_type == "zinb" else None
             )
@@ -815,7 +828,8 @@ def format_regression_summary(
             f"Dependent variable: {dependent_variable} | Model: {model_id} ({model_type})\n"
             f"Formula: {formula}{extra}\n\n{fitted_summary}"
         )
-    dependent = pd.to_numeric(data[dependent_variable], errors="coerce")
+    response = formula.split("~", maxsplit=1)[0].strip()
+    dependent = pd.to_numeric(data[response], errors="coerce")
     average_predictions = average_predictions_for_binary_indicator(
         fit=fit,
         data=data,

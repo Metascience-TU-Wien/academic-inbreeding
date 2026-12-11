@@ -1209,7 +1209,11 @@ def test_latex_performance_template_uses_requested_captions_and_robust_se_header
         ("hazen_perc_med",),
         models=cast(
             Any,
-            {("hazen_perc_med", "m9"): SimpleNamespace(model_type="olshc3")},
+            {
+                ("hazen_perc_med", "m9"): SimpleNamespace(
+                    model_type="olshc3", response_column="hazen_perc_med"
+                )
+            },
         ),
         model_id="m9",
     )
@@ -1236,6 +1240,8 @@ def test_absolute_performance_note_distinguishes_nb_ames_from_ols_coefficients()
                 SimpleNamespace(
                     model_type="nb" if outcome == "n_public" else "olshc3",
                     formula="outcome ~ title + academic_age",
+                    response_column=outcome,
+                    inflation_formula=None,
                     share_control_type="detailed_asjc_shares",
                     fit=SimpleNamespace(cov_type="HC3"),
                 ),
@@ -1613,10 +1619,7 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
     assert r"Co-affiliation share (\%)" in table
     assert "Mean coauthors per publication [-]" not in table
     assert r"\textbf{Covariates}" in table
-    assert (
-        r"$\ln(1+\text{Median coauthors})$ & 0.69 & -- & 0.69 & 0.69"
-        r" & 1.59 & 0.29 & 1.39 & 1.79" in table
-    )
+    assert "Median coauthors & 1.00 & -- & 1.00 & 1.00 & 4.00 & 1.41 & 3.00 & 5.00" in table
     assert r"Coauthor core size ($>50\%$) & 1.0 & -- & 1 & 1 & 3.0 & 1.4 & 2 & 4" in table
     assert (
         r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{4}{l}{1 (100.0)}"
@@ -1639,7 +1642,7 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
     assert "mean weighted Hazen percentile rank (mwPR) is reported in percentile points" in table
     assert r"\textbf{Relative citation-impact indicators}" in table
     assert r"\textbf{Absolute publication-output indicators}" in table
-    assert "calculated before log transformation" in table
+    assert "log transformation" not in table
     assert "a coauthor core size of zero indicates" in table.casefold()
     assert (
         "fractional counts obtained by summing the corresponding "
@@ -1898,7 +1901,10 @@ def test_mixed_estimator_performance_table_labels_each_outcome_correctly() -> No
     assert "Fraction uses fractional logit (AMEs)" in table
 
 
-def test_source_model10_full_specification_table_and_note_are_renderable() -> None:
+@pytest.mark.parametrize("vary_sample_sizes", [False, True])
+def test_source_model10_full_specification_table_and_note_are_renderable(
+    vary_sample_sizes: bool,
+) -> None:
     count = 400
     age = np.arange(count, dtype=float) + 1
     inbred = np.arange(count) % 2 == 0
@@ -1929,6 +1935,8 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
             "title": ["Ao. Prof.", "Full Prof."] * (count // 2),
         }
     )
+    if vary_sample_sizes:
+        data.loc[0, "pp_top_10"] = np.nan
     result = RegressionSuite(
         data=data,
         config=RegressionSuiteConfig(
@@ -1958,7 +1966,11 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
     assert table.count(r"\multicolumn{1}{c}{NB}") == 1
     assert table.count(r"\multicolumn{1}{c}{Coef.}") == len(outcomes) - 1
     assert table.count(r"\multicolumn{1}{c}{AME}") == 1
-    assert r"\(n=400\)" in table
+    if vary_sample_sizes:
+        assert r"\(n=399\)–\(n=400\)" in table
+        assert r"\multicolumn{1}{c}{399}" in table
+    else:
+        assert r"\(n=400\)" in table
     assert "AMEs for Publications represent changes in the expected" in table
     assert "AMEs are average derivatives for continuous predictors" in table
     assert "average discrete differences for categorical predictors" in table

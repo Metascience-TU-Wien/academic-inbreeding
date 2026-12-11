@@ -120,6 +120,12 @@ N_COAUTHORS_50 = "n_coauthors_50"
 COAUTHORS_50_REACHABLE = "coauthors_50_reachable"
 LOG1P_N_COAUTHORS_50 = "log1p_n_coauthors_50"
 LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION = "log1p_median_coauthors_per_publication"
+DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR = "domestic_mobility_per_inclusive_year"
+INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR = "international_mobility_per_inclusive_year"
+MOBILITY_RATIO_TERMS = (
+    DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
+    INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
+)
 
 REGRESSION_TITLE_EXCLUSIONS: tuple[str, ...] = ()
 

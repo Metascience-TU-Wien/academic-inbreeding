@@ -693,6 +693,7 @@ def load_regression_config(path: str | Path) -> RegressionConfig:
             + ", ".join(sorted(missing_metadata))
         )
     model_specs = _load_regression_model_specs(section)
+    transformations = _table(section, "transformations", required=False)
     inflation_formulas = section.get("zinb_inflation_formulas", {})
     if not isinstance(inflation_formulas, dict) or any(
         not isinstance(key, str) or not isinstance(value, str)
@@ -727,6 +728,7 @@ def load_regression_config(path: str | Path) -> RegressionConfig:
         dependent_variables=dependent_variables,
         outcome_metadata=outcome_metadata,
         model_specs=model_specs,
+        transformations=dict(transformations),
         zinb_inflation_formulas=dict(inflation_formulas),
         zinb_regularization=_nonnegative_number(section, "zinb_regularization", 3.0),
         zinb_fit_method=_nonempty_string(section, "zinb_fit_method", "bfgs"),

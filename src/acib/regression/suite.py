@@ -47,6 +47,7 @@ from acib.regression.tables import (
     inbreeding_discipline_spec_comparison,
     ranked_aic_bic_table,
 )
+from acib.regression.transformations import transform_formula
 
 _logger = structlog.getLogger(__name__)
 
@@ -451,7 +452,9 @@ class RegressionSuite:
         :param config: Analysis-domain settings.
         """
         self.config = config
-        self.data = prepare_regression_data(data, exclude_titles=config.exclude_titles)
+        self.data = prepare_regression_data(
+            data, exclude_titles=config.exclude_titles, transformations=config.transformations
+        )
 
     def fit(self, *, drop_missing_outcomes: bool = False) -> RegressionSuiteResult:
         """Fit each outcome/specification pair in configured order.
@@ -499,14 +502,19 @@ class RegressionSuite:
         :param drop_missing_outcome: Whether to remove rows without a response before fitting.
         :return: Fitted model, or no result if there are no usable rows.
         """
-        formula = spec.formula(dependent_variable, data=self.data)
+        transformations = self.config.transformations
+        formula = transform_formula(
+            spec.formula(dependent_variable, data=self.data), transformations
+        )
+        response = formula.split("~", maxsplit=1)[0].strip()
         data = (
-            self.data.dropna(subset=[dependent_variable])
+            self.data.dropna(subset=[response])
             if drop_missing_outcome and not self.config.drop_missing
             else self.data
         )
         frame = model_frame(data, formula=formula, drop_missing=self.config.drop_missing)
         if model_type == "zinb":
+            inflation_formula = transform_formula(inflation_formula, transformations)
             columns = required_columns_from_formula(inflation_formula)
             missing = sorted(column for column in columns if column not in self.data)
             if missing:
@@ -557,4 +565,5 @@ class RegressionSuite:
             inflation_formula=inflation_formula if model_type == "zinb" else None,
             field_share_reference=spec.field_share_reference(data=self.data),
             share_control_type=spec.share_control_type(),
+            transformations=transformations,
         )
