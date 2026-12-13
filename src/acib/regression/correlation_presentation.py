@@ -25,7 +25,7 @@ from acib.regression.constants import (
     LOG1P_N_COAUTHORS_50,
 )
 from acib.regression.fields import ASJC_FIELD_NAMES, ASJC_MAJOR_FIELDS
-from acib.regression.latex import latex_field_label, latex_row
+from acib.regression.latex import latex_field_label, latex_integer, latex_row
 from acib.regression.plots.style import BACKGROUND_COLOR
 from acib.regression.presentation import (
     ACADEMIC_INBREEDING_LABEL,
@@ -38,6 +38,14 @@ from acib.regression.presentation import (
 )
 from acib.regression.transformations import log10_label
 
+_COMPACT_PEARSON_NOTE = (
+    r"Reported are unweighted, bivariate Pearson correlation coefficients \citep{Schober2018}, "
+    r"calculated using the same analytical sample and variable definitions as in the fully "
+    r"adjusted regression models. Co-affiliation share, median coauthors, and coauthor core size "
+    r"are transformed using $\log_{10}[1+x]$, without rescaling. All other variables are "
+    r"untransformed. Academic inbreeding and coauthor majority coverage are binary indicators "
+    r"coded as 0 or 1. Academic-title indicators and ASJC field shares are omitted from this table."
+)
 _COMPACT_NOTE = (
     "Reported are pairwise {method} correlation coefficients calculated using the analytical "
     "sample and variable transformations of the comprehensive regression specification (M9). "
@@ -123,6 +131,14 @@ def correlation_latex(
         if compact
         else _EXTENDED_NOTE.format(title=title_reference, field=latex_field_label(field_reference))
     )
+    if compact and method == "Pearson":
+        caption = (
+            "Pearson correlations among selected predictors used in the regression analyses "
+            rf"(\(n={latex_integer(observations)}\))"
+        )
+        note = _COMPACT_PEARSON_NOTE
+        if matrix.isna().to_numpy().any():
+            note += " A dash denotes an undefined correlation."
     columns = matrix.columns.tolist()
     panels = []
     for start in range(0, len(columns), _PANEL_COLUMNS):

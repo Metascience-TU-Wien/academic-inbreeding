@@ -181,7 +181,41 @@ def test_supplement_uses_canonical_input_and_preserves_baseline(
     assert set(effects.query("dependent_variable == 'n_public'").term) == {"AME[is_inbred]"}
     table = (supplement.latex_dir / "single_adjustment.tex").read_text(encoding="utf-8")
     assert r"\textbf{log\textsubscript{10}[1 + PP(top 10\%)]}" in table
-    assert len(list(supplement.latex_dir.glob("*.tex"))) == 3
+    assert {path.name for path in supplement.latex_dir.glob("*.tex")} == {
+        "attenuation.tex",
+        "leave_one_out.tex",
+        "single_adjustment.tex",
+        "single_covariate_attenuation.tex",
+    }
+    manuscript = (supplement.latex_dir / "single_covariate_attenuation.tex").read_text(
+        encoding="utf-8"
+    )
+    assert r"\label{tab:single_covariate_attenuation}" in manuscript
+    assert r"\cmidrule(lr){2-9}\cmidrule(lr){11-18}" in manuscript
+    assert r"@{}p{1.05cm}@{}" in manuscript
+    assert manuscript.count(r"\addlinespace[8pt]") == 1
+    assert manuscript.count(r"\addlinespace[4pt]") == 8
+    assert (
+        r"\shortstack[c]{\textbf{log\textsubscript{10}[1 +}\\\textbf{PP(top 10\%)]}}" in manuscript
+    )
+    assert r"\multirow{3}{3.8cm}{Academic age (mobility window)}" in manuscript
+    assert r"$\log_{10}[1+{}$ Co-affiliation share$]$" in manuscript
+    assert r"\multirow{3}{3.8cm}{International mobility share}" in manuscript
+    assert r"\textbf{International mobility share}" not in manuscript
+    reference = manuscript.split(r"\multirow{3}{3.8cm}{Unadjusted}", 1)[1].split(
+        r"\addlinespace[8pt]", 1
+    )[0]
+    assert reference.count(r"\multicolumn{2}{c}{\textemdash}") == 8
+    assert "\\midrule\n\n\\multirow{3}{3.8cm}{Fully adjusted}" in manuscript
+    assert "M9" not in manuscript
+    assert manuscript.count(r"*{4}{r@{.}l}") == 2
+    assert "\nEstimator\n" in manuscript and r"\multicolumn{2}{c}{NB}" in manuscript
+    assert "\nEffect\n" in manuscript and r"\multicolumn{2}{c}{AME}" in manuscript
+    assert " only\n" not in manuscript and "Without " not in manuscript
+    assert "Significance levels" in manuscript
+    assert "not to attenuation" in manuscript
+    assert r"Table~\ref{tab:main_variables}" in manuscript
+    assert r"Table~\ref{tab:covariates}" in manuscript
     assert len(list(supplement.plots_dir.glob("*.pdf"))) == 2
     with pytest.raises(FileExistsError, match="already exist"):
         main(args)
