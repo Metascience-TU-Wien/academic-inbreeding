@@ -11,6 +11,7 @@ from pandera.errors import SchemaError
 from acib.regression.constants import N_COAUTHORS_50
 from acib.statistical_matching.constants import DEFAULT_METHODS
 from acib.statistical_matching.data import encoded_covariates
+from acib.statistical_matching.latex import statistical_matching_latex_table
 from acib.statistical_matching.reporting import statistical_matching_console_table
 from acib.statistical_matching.schemas import validate_matching_input, validate_output
 from acib.statistical_matching.strategies import fit_strategy
@@ -195,6 +196,40 @@ def test_latex_and_console_reports_contain_dynamic_estimates(
     assert "mwPR ATT" in result.console_table and "PP(top 10%) ATT" in result.console_table
 
 
+@pytest.mark.parametrize("missing", [None, pd.NA, float("nan")])
+def test_matching_reports_reclassify_raw_p_values_with_legacy_stars(missing: object) -> None:
+    effects = pd.DataFrame(
+        {
+            "method": DEFAULT_METHODS,
+            "outcome": "hazen_perc_med",
+            "estimate_display": -3.0,
+            "std_error_display": 1.0,
+            "conf_low_display": -5.0,
+            "conf_high_display": -1.0,
+            "p_value": [0.005, 0.049999, 0.0008, missing],
+            "stars": ["**", "*", "***", ""],
+        }
+    )
+
+    console = statistical_matching_console_table(effects, covariance_type="HC3")
+    latex = statistical_matching_latex_table(effects, covariates=(), covariance_type="HC3")
+
+    console_rows = [line.split("|")[1:-1] for line in console.splitlines() if line.startswith("|")]
+    assert {row[0].strip(): row[-1].strip() for row in console_rows[1:]} == {
+        "PSM": "0.0050*",
+        "IPTW": "0.0500*",
+        "CEM": "0.0008**",
+        "EB": "",
+    }
+    p_row = latex.split(r"\quad \(P{>}|t|\)", 1)[1].split(r"\\", 1)[0]
+    assert [cell.strip() for cell in p_row.split("&")[1:]] == [
+        r"0.0050\textsuperscript{*}",
+        r"0.0500\textsuperscript{*}",
+        r"0.0008\textsuperscript{**}",
+        "",
+    ]
+
+
 def test_source_derived_scientific_golden_values(
     synthetic_matching_data: pd.DataFrame, tmp_path: Path
 ) -> None:
@@ -204,6 +239,8 @@ def test_source_derived_scientific_golden_values(
     assert row.std_error == pytest.approx(0.2029223250, abs=1e-8)
     assert row.ci_lower == pytest.approx(-3.4002700049, abs=1e-8)
     assert row.ci_upper == pytest.approx(-2.5997299951, abs=1e-8)
+    assert row.p_value < 0.005
+    assert row.stars == "**"
     for sample in result.balanced_samples.values():
         treated = sample.data.is_inbred.astype(bool)
         assert sample.weights.loc[treated].sum() == pytest.approx(96.0)

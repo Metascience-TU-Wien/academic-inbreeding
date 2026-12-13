@@ -9,6 +9,11 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from acib.common.significance import (
+    LATEX_SIGNED_P_VALUE_COLUMN,
+    SIGNIFICANCE_NOTE_LATEX,
+    format_latex_p_value,
+)
 from acib.constants import N_PUBLIC, PRIMARY_FIELD
 from acib.regression.constants import DEFAULT_REGRESSION_OUTCOME_METADATA
 from acib.statistical_matching.config import StatisticalMatchingConfig
@@ -49,8 +54,7 @@ class MatchingLatexCell:
     std_error: float
     conf_low: float
     conf_high: float
-    p_value: float
-    stars: str
+    p_value: float | None
 
 
 def latex_tables(effects: pd.DataFrame, config: StatisticalMatchingConfig) -> dict[str, str]:
@@ -134,7 +138,7 @@ def table_preamble(*, outcome_type: str) -> list[str]:
         r"\begin{tabular*}{0.84\textwidth}{",
         r"@{\extracolsep{\fill}}",
         "l",
-        *[r"S[table-format=-1.3,table-space-text-post={***}]"] * 4,
+        *[LATEX_SIGNED_P_VALUE_COLUMN] * 4,
         r"@{}",
         "}",
         "",
@@ -196,7 +200,7 @@ def format_statistic_cell(cell: MatchingLatexCell, *, statistic: str) -> str:
         return format_number(cell.std_error)
     if statistic == r"\quad 95\% CI":
         return format_centered_cell(format_ci_cell(cell.conf_low, cell.conf_high))
-    return format_p_value_cell(cell.p_value, cell.stars)
+    return format_p_value_cell(cell.p_value)
 
 
 def latex_cell(effects: pd.DataFrame, *, method: str, outcome: str) -> MatchingLatexCell | None:
@@ -205,13 +209,13 @@ def latex_cell(effects: pd.DataFrame, *, method: str, outcome: str) -> MatchingL
     if rows.empty:
         return None
     row = rows.iloc[0]
+    p_value = row["p_value"]
     return MatchingLatexCell(
         float(row["estimate_display"]),
         float(row["std_error_display"]),
         float(row["conf_low_display"]),
         float(row["conf_high_display"]),
-        float(row["p_value"]),
-        str(row.get("stars", "")),
+        None if pd.isna(p_value) else float(p_value),
     )
 
 
@@ -289,8 +293,7 @@ def notes(
         r"reference area from the propensity-score specification but was included in the "
         r"balance diagnostics. PSM = propensity score matching; IPTW = inverse probability "
         r"of treatment weighting; CEM = coarsened exact matching; EB = entropy balancing. "
-        r"Significance levels: \(^{*}p<0.05\), \(^{**}p<0.01\), "
-        r"\(^{***}p<0.001\)."
+        f"{SIGNIFICANCE_NOTE_LATEX}"
     )
 
 
@@ -341,10 +344,14 @@ def format_centered_cell(value: str) -> str:
     return "" if not value else rf"\multicolumn{{1}}{{c}}{{{value}}}"
 
 
-def format_p_value_cell(p_value: float, stars: str) -> str:
-    """Keep source two-decimal p-value display and significance stars."""
-    value = f"{p_value:.2f}"
-    return rf"{value}\textsuperscript{{{stars}}}" if stars else value
+def format_p_value_cell(p_value: float | None, stars: str = "") -> str:
+    """Render a matching p-value and derive its symbol from the original value.
+
+    :param p_value: Original p-value, or missing.
+    :param stars: Legacy display symbol; retained for callers but ignored.
+    :return: Formatted LaTeX table cell.
+    """
+    return format_latex_p_value(p_value, missing="")
 
 
 def latex_escape(value: str) -> str:

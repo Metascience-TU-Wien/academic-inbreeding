@@ -505,7 +505,7 @@ def test_configured_performance_latex_outputs_are_written_to_configured_director
     assert "research_performance_m1.tex" in tables
     assert "absolute_performance_m1.tex" in tables
     assert "Publications" in absolute and r"P(top 10\%)" in absolute
-    assert r"\textbf{$P$}" in absolute
+    assert r"\textbf{\textit{P}}" in absolute
     assert r"P{>}|t|" not in absolute
     assert "regression coefficients (Coef.) from ordinary least squares (OLS)" in absolute
     assert "model-based standard errors (SE)" in absolute

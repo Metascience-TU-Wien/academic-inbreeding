@@ -11,6 +11,11 @@ import pandas as pd
 import structlog
 from scipy import stats
 
+from acib.common.significance import (
+    SIGNIFICANCE_NOTE_TEXT,
+    format_p_value,
+    significance_code,
+)
 from acib.constants import (
     ABSOLUTE_P_TOP_1,
     ABSOLUTE_P_TOP_5,
@@ -823,7 +828,7 @@ def format_regression_summary(
                 message=r"The bic value is computed using the deviance formula\..*",
                 category=FutureWarning,
             )
-            fitted_summary = fit.summary().as_text()
+            fitted_summary = _format_native_summary(fit)
         return (
             f"Dependent variable: {dependent_variable} | Model: {model_id} ({model_type})\n"
             f"Formula: {formula}{extra}\n\n{fitted_summary}"
@@ -856,7 +861,7 @@ def format_regression_summary(
         "",
         format_coefficients(fit),
         "---",
-        "Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1",
+        SIGNIFICANCE_NOTE_TEXT,
         "",
         format_fit_statistics(fit),
     ]
@@ -866,6 +871,30 @@ def format_regression_summary(
         sections.extend(["", format_average_comparison(average_comparison)])
     sections.extend(["", format_dependent_summary(dependent_variable, dependent)])
     return "\n".join(sections)
+
+
+def _format_native_summary(fit: Any) -> str:
+    """Keep the native summary layout but replace p-value cells from full-precision values.
+
+    :param fit: Fitted alternative-estimator result providing native summary tables.
+    :return: Model summary with the shared p-value presentation and significance note.
+    :raises ValueError: If a native coefficient table does not match the fitted parameters.
+    """
+    summary = fit.summary()
+    p_values = np.asarray(fit.pvalues, dtype=float).reshape(-1)
+    for table in summary.tables:
+        for row_idx, row in enumerate(table):
+            for col_idx, cell in enumerate(row):
+                label = str(cell.data).strip()
+                if label == "LLR p-value:":
+                    row[col_idx + 1].data = format_p_value(fit.llr_pvalue, symbols=True)
+                elif label in {"P>|z|", "P>|t|"}:
+                    parameter_rows = table[row_idx + 1 :]
+                    if len(parameter_rows) != len(p_values):
+                        raise ValueError("Native summary and fitted p-value counts differ.")
+                    for parameter_row, value in zip(parameter_rows, p_values, strict=True):
+                        parameter_row[col_idx].data = format_p_value(value, symbols=True)
+    return f"{summary.as_text()}\n\n{SIGNIFICANCE_NOTE_TEXT}"
 
 
 def format_residuals(fit: Any) -> str:
@@ -940,7 +969,8 @@ def format_fit_statistics(fit: Any) -> str:
             ),
             (
                 f"F-statistic: {format_float(fit.fvalue, digits=4)} on {int(fit.df_model)} "
-                f"and {int(fit.df_resid)} DF,  p-value: {format_p_value(fit.f_pvalue)}"
+                f"and {int(fit.df_resid)} DF,  "
+                f"p-value: {format_p_value(fit.f_pvalue, symbols=True)}"
             ),
         ]
     )
@@ -967,7 +997,7 @@ def format_average_predictions(rows: list[dict[str, Any]], *, variable: str) -> 
             f"{format_float(row['estimate'], digits=4):>10} "
             f"{format_float(row['std_error'], digits=4):>11} "
             f"{format_float(row['z_value'], digits=3):>8} "
-            f"{format_p_value(row['p_value']):>10} "
+            f"{format_p_value(row['p_value'], symbols=True):>10} "
             f"{format_float(row['conf_low'], digits=4):>9} "
             f"{format_float(row['conf_high'], digits=4):>9}"
         )
@@ -993,7 +1023,7 @@ def format_average_comparison(row: dict[str, Any]) -> str:
                 f"{format_float(row['estimate'], digits=4):>10} "
                 f"{format_float(row['std_error'], digits=4):>11} "
                 f"{format_float(row['z_value'], digits=3):>8} "
-                f"{format_p_value(row['p_value']):>10} "
+                f"{format_p_value(row['p_value'], symbols=True):>10} "
                 f"{format_float(row['conf_low'], digits=4):>9} "
                 f"{format_float(row['conf_high'], digits=4):>9}"
             ),
@@ -1183,41 +1213,6 @@ def format_float(value: Any, *, digits: int) -> str:
         return f"{number:.{max(digits - 1, 1)}e}"
     text = f"{number:.{digits}f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
-
-
-def format_p_value(value: Any) -> str:
-    """
-    Format p-values using R-like thresholds and notation.
-
-    :param value: P-value to format.
-    :return: R-style formatted p-value.
-    """
-    if value is None or pd.isna(value):
-        return "NA"
-    p_value = float(value)
-    if not np.isfinite(p_value):
-        return str(p_value)
-    if p_value < 0.001:
-        return "0.00"
-    return f"{p_value:.5f}".rstrip("0").rstrip(".")
-
-
-def significance_code(p_value: float) -> str:
-    """
-    Map a p-value to an R-style significance code.
-
-    :param p_value: P-value.
-    :return: R-style significance code.
-    """
-    if p_value < 0.001:
-        return "***"
-    if p_value < 0.01:
-        return "**"
-    if p_value < 0.05:
-        return "*"
-    if p_value < 0.1:
-        return "."
-    return ""
 
 
 def write_regression_outputs(

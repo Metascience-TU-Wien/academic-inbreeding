@@ -45,6 +45,7 @@ from acib.regression.models import (
     coefficient_rows_from_fit,
     fit_regression_model,
     fit_regression_models,
+    format_regression_summary,
     mle_fit_diagnostics,
     prepare_model_estimation_data,
     regression_model_specs,
@@ -717,6 +718,39 @@ def test_ppml_matches_robust_poisson_reference_and_accepts_fractional_counts() -
         )
 
 
+def test_ppml_native_summary_uses_full_precision_p_values() -> None:
+    x = np.linspace(-1.0, 1.0, 100)
+    # The slope gives a p-value just below 0.05 that displays as 0.0500.
+    y = np.exp(0.25 + 0.05191 * x) + (np.arange(100) % 3) / 4
+    data = pd.DataFrame({"count": y, "x": x})
+    formula = "count ~ x"
+    fit = fit_regression_model(model_type="ppml", formula=formula, data=data)
+
+    summary = format_regression_summary(
+        fit=fit,
+        data=data,
+        dependent_variable="count",
+        model_id="m1",
+        formula=formula,
+        model_type="ppml",
+    )
+
+    assert 0.04995 < fit.pvalues["x"] < 0.05
+    assert "Generalized Linear Model Regression Results" in summary
+    assert "P>|z|" in summary
+    coefficient_rows = {
+        parts[0]: parts
+        for line in summary.splitlines()
+        if (parts := line.split()) and parts[0] in {"Intercept", "x"}
+    }
+    assert coefficient_rows["Intercept"][4] == "0.0000**"
+    assert coefficient_rows["x"][4] == "0.0500*"
+    assert (
+        "Significance levels: * 0.005 <= p < 0.05 (suggestive evidence), "
+        "** p < 0.005 (statistically significant)."
+    ) in summary
+
+
 def test_estimator_response_preprocessing_preserves_source_and_nb_rounds_half_up() -> None:
     source = pd.DataFrame({"P_top10": [3.7, 3.2, 2.5, 2.4], "x": [1.5, 2.5, 3.5, 4.5]})
     original = source.copy(deep=True)
@@ -1173,10 +1207,14 @@ def test_olshc3_uses_hc3_standard_errors_without_changing_ols_coefficients() -> 
     assert not np.allclose(ordinary.bse, robust.bse)
 
 
-def test_latex_significance_and_model_inference_keep_model_family_semantics() -> None:
-    assert format_p_value_cell(0.00001) == r"0.00\textsuperscript{***}"
-    assert format_p_value_cell(0.032519) == r"0.03\textsuperscript{*}"
-    assert format_p_value_cell(0.069892) == "0.07"
+def test_latex_p_value_cells_use_shared_reporting_policy() -> None:
+    assert format_p_value_cell(0.004999) == r"0.0050\textsuperscript{**}"
+    assert format_p_value_cell(0.005) == r"0.0050\textsuperscript{*}"
+    assert format_p_value_cell(0.069892) == "0.0699"
+    assert format_p_value_cell(None) == format_p_value_cell(np.inf) == "{--}"
+
+
+def test_model_inference_note_keeps_model_family_semantics() -> None:
     assert model_inference_note({"n_public": "nb", "P_top10": "ols"}) == (
         "OLS uses conventional standard errors and $t$-test inference; "
         "negative-binomial inference uses "
@@ -1441,8 +1479,8 @@ def test_model_comparison_combines_mobility_rows_without_changing_model_terms() 
 
     table = result.latex_tables["model_comparison_outcome.tex"]
     assert table.count("\nDomestic mobility &") == table.count("\nInternational mobility &") == 1
-    assert r"Domestic mobility & \coef{2}{00}{***} & \coef{4}{00}{***}" in table
-    assert r"International mobility & \coef{3}{00}{***} & \coef{5}{00}{***}" in table
+    assert r"Domestic mobility & \coef{2}{00}{**} & \coef{4}{00}{**}" in table
+    assert r"International mobility & \coef{3}{00}{**} & \coef{5}{00}{**}" in table
     assert "Publication-based" not in table
     assert "author affiliations in M9 and publication-level affiliations" in table
 
@@ -1956,6 +1994,22 @@ def test_source_model10_full_specification_table_and_note_are_renderable(
     ).fit()
     table = result.latex_tables["performance_without_international_mobility.tex"]
     assert r"\label{tab:without_international_mobility}" in table
+    assert table.count(r"S[table-format=-2.4,table-space-text-post={\textsuperscript{**}}]") == 8
+    absolute = result.latex_tables["absolute_performance_m10.tex"]
+    expected_r_squared = [
+        rf"\multicolumn{{3}}{{c}}{{{result.models[(outcome, 'm10')].fit.rsquared_adj:.2f}}}"
+        for outcome in outcomes[5:]
+    ]
+    assert (
+        "\n".join(
+            [
+                r"Adjusted $R^2$",
+                r"& \multicolumn{3}{c}{---}",
+                *(f"& {v}" for v in expected_r_squared),
+            ]
+        )
+        in absolute
+    )
     assert "research performance excluding international mobility" in table
     assert r"\textbf{Relative citation impact}" in table
     assert r"\textbf{Absolute publication output}" in table
@@ -2068,7 +2122,10 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     assert "AIC denotes the Akaike information criterion" in table
     assert "BIC denotes the Bayesian information criterion" in table
     assert "Lower AIC and BIC indicate a preferable balance" in table
-    assert r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$." in table
+    assert (
+        r"Significance levels: $^{*}0.005 \leq p < 0.05$ (suggestive evidence), "
+        r"$^{**}p < 0.005$ (statistically significant)."
+    ) in table
     assert '\\"' not in table
     assert "model_comparison_pp_top_1.tex" in result.latex_tables
     count_table = result.latex_tables["model_comparison_n_public.tex"]

@@ -9,6 +9,10 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from acib.common.significance import (
+    SIGNIFICANCE_NOTE_TEXT,
+    format_p_value as format_shared_p_value,
+)
 from acib.constants import N_PUBLIC
 from acib.regression.constants import DEFAULT_REGRESSION_OUTCOME_METADATA
 from acib.statistical_matching.constants import (
@@ -59,9 +63,7 @@ def statistical_matching_console_table(
         notes.append("Publications are reported as publication counts.")
     if any(outcome in ABSOLUTE_P_OUTCOMES for outcome in selected_outcomes):
         notes.append("P outcomes are unrounded sums of fractional publication counts.")
-    lines.extend(
-        [separator(columns), " ".join(notes) + " Stars: * p<0.05, ** p<0.01, *** p<0.001."]
-    )
+    lines.extend([separator(columns), " ".join([*notes, SIGNIFICANCE_NOTE_TEXT])])
     return "\n".join(lines)
 
 
@@ -108,10 +110,11 @@ def method_row(
 
 def formatted_cells(row: pd.Series) -> list[str]:
     """Format estimate, standard error, and p-value cells."""
+    p_value = row["p_value"]
     return [
         format_number(float(row["estimate_display"])),
         format_number(float(row["std_error_display"])),
-        format_p_value(float(row["p_value"]), str(row.get("stars", ""))),
+        format_p_value(None if pd.isna(p_value) else float(p_value)),
     ]
 
 
@@ -147,6 +150,11 @@ def format_number(value: float) -> str:
     return "" if math.isnan(value) else f"{value:.2f}"
 
 
-def format_p_value(p_value: float, stars: str) -> str:
-    """Format p-values to two decimals and retain significance stars."""
-    return f"{p_value:.2f}{stars}"
+def format_p_value(p_value: float | None, stars: str = "") -> str:
+    """Render a matching p-value and derive its symbol from the original value.
+
+    :param p_value: Original p-value, or missing.
+    :param stars: Legacy display symbol; retained for callers but ignored.
+    :return: Formatted console table cell.
+    """
+    return format_shared_p_value(p_value, missing="", symbols=True)

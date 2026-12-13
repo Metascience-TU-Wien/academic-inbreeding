@@ -9,6 +9,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from acib.common.significance import (
+    LATEX_P_VALUE_COLUMN,
+    LATEX_SIGNED_P_VALUE_COLUMN,
+    SIGNIFICANCE_NOTE_LATEX,
+    format_latex_p_value,
+    significance_code,
+)
 from acib.constants import (
     ABSOLUTE_P_TOP_1,
     ABSOLUTE_P_TOP_5,
@@ -58,7 +65,6 @@ from acib.regression.constants import (
 from acib.regression.data import required_columns_from_formula
 from acib.regression.fields import ASJC_DOMAIN_NAMES
 from acib.regression.model import FittedRegressionModel
-from acib.regression.models import significance_code
 from acib.regression.presentation import (
     ACADEMIC_INBREEDING_LABEL,
     COAFFILIATION_SHARE_LABEL,
@@ -71,7 +77,12 @@ from acib.regression.presentation import (
     MEDIAN_COAUTHORS_LABEL,
     VARIABLE_DEFINITIONS_NOTE,
 )
-from acib.regression.transformations import log10_label, log10_notes, transform_formula
+from acib.regression.transformations import (
+    log10_heading_label,
+    log10_label,
+    log10_notes,
+    transform_formula,
+)
 
 RESEARCH_PERFORMANCE_OUTCOMES: tuple[str, ...] = (
     HAZEN_PERCENTILE,
@@ -402,7 +413,8 @@ def performance_latex_table(
     if len(sample_sizes) > 1:
         lines.append(observations_row(columns))
     lines.append("")
-    if all(column.model.model_type in OLS_MODEL_TYPES for column in columns):
+    ols_columns = [column.model.model_type in OLS_MODEL_TYPES for column in columns]
+    if all(ols_columns) or (performance_type == "absolute" and any(ols_columns)):
         lines.append(adjusted_r_squared_row(columns))
     lines.extend(
         table_postamble(
@@ -462,10 +474,7 @@ def model10_without_international_mobility_latex_table(
         r"\begin{tabular}{",
         "@{}",
         "l",
-        *[
-            f"S[table-format=-2.{column.digits},table-space-text-post={{***}}]"
-            for column in columns
-        ],
+        *[LATEX_SIGNED_P_VALUE_COLUMN] * len(columns),
         "@{}",
         "}",
         "",
@@ -494,7 +503,7 @@ def model10_without_international_mobility_latex_table(
                     model10_outcome_header_cell(
                         column.dependent_variable,
                         aliases=outcome_aliases,
-                        transformed_label=column.transformed_outcome_label,
+                        transformed_label=log10_heading_label(column.model.response_column),
                     )
                     for column in columns
                 ],
@@ -630,8 +639,8 @@ def model10_without_international_mobility_note(
         r"is represented by fractional publication shares across 27 major fields of the All "
         r"Science Journal Classification (ASJC), with Medicine as the reference field because "
         r"it has the largest overall publication share. All models include the explanatory "
-        r"variables of the full specification except international mobility. Significance "
-        r"levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
+        r"variables of the full specification except international mobility. "
+        f"{SIGNIFICANCE_NOTE_LATEX} "
         f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE}"
     )
 
@@ -643,13 +652,7 @@ def format_model10_standard_error(coefficient: LatexCoefficient | None) -> str:
 
 
 def format_model10_p_value(coefficient: LatexCoefficient | None) -> str:
-    if coefficient is None or not np.isfinite(coefficient.p_value):
-        return _MISSING_NUMERIC_CELL
-    value = coefficient.p_value
-    stars = significance_code(value)
-    if stars == ".":
-        stars = ""
-    return f"{value:.2f}\\textsuperscript{{{stars}}}" if stars else f"{value:.2f}"
+    return format_p_value_cell(coefficient.p_value if coefficient is not None else None)
 
 
 def model10_outcome_header_cell(
@@ -746,7 +749,7 @@ def absolute_top_percentile_latex_table(
             for field in (
                 f"S[table-format=-3.{column.digits}]",
                 f"S[table-format=2.{column.digits}]",
-                "S[table-format=1.3,table-space-text-post={***}]",
+                LATEX_P_VALUE_COLUMN,
             )
         ],
         "@{}",
@@ -837,7 +840,7 @@ def absolute_top_percentile_outcome_header(
     outcome_aliases: Mapping[str, str] | None = None,
 ) -> str:
     labels = [
-        column.transformed_outcome_label
+        log10_heading_label(column.model.response_column)
         or outcome_label(column.dependent_variable, outcome_aliases)
         for column in columns
     ]
@@ -854,7 +857,7 @@ def absolute_top_percentile_outcome_header(
             [
                 rf"\multicolumn{{1}}{{c}}{{\textbf{{{effect_heading}}}}}",
                 rf"\multicolumn{{1}}{{c}}{{{error_heading}}}",
-                r"\multicolumn{1}{c}{\textbf{$P$}}",
+                r"\multicolumn{1}{c}{\textbf{\textit{P}}}",
             ]
         )
     subheader = latex_row(subheader_cells)
@@ -1003,7 +1006,7 @@ def table_preamble(
         for value in (
             f"S[table-format=-{integer_digits}.{digits}]",
             f"S[table-format={integer_digits}.{digits}]",
-            "S[table-format=1.2,table-space-text-post={***}]",
+            LATEX_P_VALUE_COLUMN,
         )
     ]
     sample_caption = latex_sample_size_caption(sample_sizes)
@@ -1065,7 +1068,9 @@ def outcome_header(
                 outcome_header_cell(
                     outcome,
                     outcome_aliases=outcome_aliases,
-                    transformed_label=log10_label(models[(outcome, model_id)].response_column),
+                    transformed_label=log10_heading_label(
+                        models[(outcome, model_id)].response_column
+                    ),
                 )
                 for outcome in outcomes
             ],
@@ -1084,7 +1089,7 @@ def outcome_header(
             [
                 rf"\multicolumn{{1}}{{c}}{{\textbf{{{effect_heading}}}}}",
                 rf"\multicolumn{{1}}{{c}}{{{error_heading}}}",
-                r"\multicolumn{1}{c}{\textbf{$P$}}",
+                r"\multicolumn{1}{c}{\textbf{\textit{P}}}",
             ]
         )
     return [header, "", *cmidrules, "", latex_row(columns), ""]
@@ -1704,14 +1709,6 @@ def _transformation_note(columns: list[LatexModelColumn]) -> str:
             "academic age plus one. The underlying counts are not restricted to the "
             "research publication window, so ratios can exceed one and are not capped. "
         )
-    if PUBLICATION_HISTORY_YEARS in identifiers:
-        note += "Academic age uses the same publication types as the mobility measures. "
-    if identifiers.intersection(MOBILITY_SHARE_TERMS):
-        note += (
-            "Each mobility share divides observed author-affiliation mobility years by "
-            "the inclusive publication span underlying the mobility measures. "
-            "Domestic and international mobility may be observed in the same year. "
-        )
     return note
 
 
@@ -1805,7 +1802,7 @@ def performance_table_note(
             "only between consecutive compatible observations; no years are extrapolated "
             "beyond observed endpoints. "
         )
-    note += r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
+    note += f"{SIGNIFICANCE_NOTE_LATEX} "
     note += VARIABLE_DEFINITIONS_NOTE
     return r"\textit{Notes.} " + note
 
@@ -1858,7 +1855,7 @@ def negative_binomial_publication_note(columns: list[LatexModelColumn]) -> str:
         r"binomial AME $p$-values are based on $z$-tests. "
     )
     note += table_context_note(columns)
-    note += r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
+    note += f"{SIGNIFICANCE_NOTE_LATEX} "
     note += VARIABLE_DEFINITIONS_NOTE
     return note
 
@@ -1932,8 +1929,8 @@ def table_postamble(
             r"top 10\%, top 5\%, and top 1\% (PP(top 10\%), PP(top 5\%), and "
             r"PP(top 1\%), respectively). Coefficients and standard errors for mwPR are "
             r"reported in percentile points; those for the PP indicators are reported in "
-            r"percentage points. Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, "
-            r"$^{***}p<0.001$. Academic-title abbreviations are defined in "
+            rf"percentage points. {SIGNIFICANCE_NOTE_LATEX} "
+            r"Academic-title abbreviations are defined in "
             r"Table~\ref{tab:prof_titles}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic title. OLS $p$-values are "
@@ -1958,8 +1955,8 @@ def table_postamble(
             r"publication-count units. All models use HC3 heteroskedasticity-robust standard "
             r"errors. Negative binomial AME standard errors are calculated using the delta method, "
             rf"and all $p$-values are from {_NORMAL_TESTS}. "
-            r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. Academic-title "
-            r"abbreviations are defined in Table~\ref{tab:prof_titles}. "
+            rf"{SIGNIFICANCE_NOTE_LATEX} Academic-title abbreviations are defined "
+            r"in Table~\ref{tab:prof_titles}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for "
             r"academic title. ASJC field composition is represented by fractional publication "
@@ -2008,8 +2005,7 @@ def table_postamble(
             r"\textit{Notes.} Reported are "
             f"{effect_description}. {outcome_note}Outcomes: {outcome_labels}."
             f"{nonlinear_note} "
-            r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, "
-            r"$^{***}p<0.001$. Academic-title abbreviations are defined in "
+            rf"{SIGNIFICANCE_NOTE_LATEX} Academic-title abbreviations are defined in "
             r"Table~\ref{tab:prof_titles}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic "
@@ -2185,14 +2181,13 @@ def _format_numeric_cell(value: float, digits: int) -> str:
     return f"{value:.{digits}f}" if np.isfinite(value) else _MISSING_NUMERIC_CELL
 
 
-def format_p_value_cell(value: float) -> str:
-    if not np.isfinite(value):
-        return _MISSING_NUMERIC_CELL
-    formatted = f"{value:.2f}"
-    stars = significance_code(value)
-    if stars == ".":
-        stars = ""
-    return f"{formatted}\\textsuperscript{{{stars}}}" if stars else formatted
+def format_p_value_cell(value: float | None) -> str:
+    """Render a regression table's p-value and its unrounded significance symbol.
+
+    :param value: Original p-value, or missing.
+    :return: Formatted LaTeX table cell.
+    """
+    return format_latex_p_value(value, missing=_MISSING_NUMERIC_CELL)
 
 
 def title_rows_for_columns(columns: list[LatexModelColumn]) -> list[str]:
@@ -2440,8 +2435,6 @@ def format_comparison_estimate(coefficient: LatexCoefficient | None) -> str:
     if coefficient is None:
         return r"\na"
     stars = significance_code(coefficient.p_value)
-    if stars == ".":
-        stars = ""
     whole, decimal = split_decimal(coefficient.estimate, digits=coefficient.digits)
     return (
         rf"\coef{{{whole}}}{{{decimal}}}{{{stars}}}"
@@ -2637,7 +2630,7 @@ def model_comparison_n_public_nb_note(columns: list[LatexModelColumn]) -> str:
         r"Table~1. Research-field composition is represented by fractional publication shares "
         r"across 27 major fields of the All Science Journal Classification (ASJC), with "
         r"Medicine as the reference field because it has the largest overall publication share. "
-        r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. "
+        f"{SIGNIFICANCE_NOTE_LATEX} "
         f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
         r"denote different regression specifications. Dashes indicate terms omitted from a "
         r"specification. AIC denotes the Akaike information criterion; BIC denotes the "
@@ -2708,8 +2701,7 @@ def model_comparison_relative_ols_note(
         r"abbreviations are defined in Table~1. Research-field composition is represented by "
         r"fractional publication shares across 27 major fields of the All Science Journal "
         r"Classification (ASJC), with Medicine as the reference field because it has the "
-        r"largest overall publication share. Significance levels: $^{*}p<0.05$, "
-        r"$^{**}p<0.01$, $^{***}p<0.001$. "
+        rf"largest overall publication share. {SIGNIFICANCE_NOTE_LATEX} "
         f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE} "
         f"{spec_description} denote different regression "
         r"specifications. Dashes indicate terms omitted from a specification. "

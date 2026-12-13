@@ -215,3 +215,16 @@ def log10_label(column: str, *, figure: bool = False) -> str | None:
     if figure:
         label = label.replace("$", "").replace(r"\%", "%")
     return rf"$\log_{{10}}[1+{transform.multiplier}\text{{{label}}}]$"
+
+
+def log10_heading_label(column: str) -> str | None:
+    """Render a transformed outcome heading in LaTeX text mode.
+
+    :param column: Fitted response identifier.
+    :return: Text-mode label suitable for bold headings, or no label for an untransformed outcome.
+    """
+    resolved = _resolve_log10_column(column)
+    if resolved is None:
+        return None
+    transform, source = resolved
+    return rf"log\textsubscript{{10}}[1 + {transform.multiplier}{_LABELS[source]}]"

@@ -188,10 +188,10 @@ def test_reports_use_fitted_scales_but_descriptive_statistics_remain_raw(
     table = performance_latex_table(
         result.models, model_id="m9", outcomes=outcomes, performance_type="relative"
     )
-    assert r"$\log_{10}[1+\text{PP(top 10\%)}]$" in table
+    assert r"\textbf{log\textsubscript{10}[1 + PP(top 10\%)]}" in table
     assert r"$\log_{10}[1+\text{Median coauthors}]$" in table
     assert r"$\log_{10}[1+\text{Domestic mobility}]$" in table
-    assert r"$\log_{10}[1+\text{PP(top 5\%)}]$" not in table
+    assert r"log\textsubscript{10}[1 + PP(top 5\%)]" not in table
     assert "without rescaling" in table
     assert "transformed outcome units" in table
     assert "mwPR effects are expressed in percentile points" in table
