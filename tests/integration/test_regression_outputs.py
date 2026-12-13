@@ -161,6 +161,65 @@ def test_configured_workflow_builds_inputs_and_writes_outputs(tmp_path: Path) ->
     assert regression_input["n_author_away_years_abroad_period"].tolist() == [1, 3, 2, 2, 4, 1]
 
 
+def test_aligned_mobility_shares_rebuild_and_reuse_the_published_span(tmp_path: Path) -> None:
+    """Carry the Mobility span into opt-in artifacts without replacing Research age."""
+    write_build_inputs(tmp_path)
+    proxy = tmp_path / "mobility_authors.csv"
+    mobility = pd.read_csv(proxy)
+    spans = [6, 1, 2, 3, 4, 7]
+    mobility = mobility.assign(
+        publication_history_years=spans,
+        academic_age_years=[0, 1, 2, 3, 4, 5],
+    )
+    mobility.iloc[::-1].to_csv(proxy, index=False)
+    config = replace(
+        pipeline_config(tmp_path, rebuild_input=True),
+        article_impact_file_path=tmp_path / "impact.csv",
+        model_specs=(
+            RegressionModelConfig(
+                "m9",
+                (
+                    "C(is_inbred)",
+                    "C(title)",
+                    "publication_history_years",
+                    "domestic_mobility_share",
+                    "international_mobility_share",
+                ),
+            ),
+        ),
+    )
+    rebuilt = run_regression_suite(config)
+    model = rebuilt.models[("pp_top_10", "m9")]
+    raw = pd.read_csv(config.outputs.regression_input)
+    expected = mobility.set_index("sc_id").loc[raw.sc_id]
+    pd.testing.assert_series_equal(
+        raw.publication_history_years, expected.publication_history_years.reset_index(drop=True)
+    )
+    np.testing.assert_array_equal(raw.academic_age, expected.academic_age_years)
+    np.testing.assert_allclose(
+        model.model_data.domestic_mobility_share,
+        expected.n_author_away_years_domestic / (expected.publication_history_years + 1),
+    )
+    assert "domestic_mobility_share" not in raw
+    descriptive_table = (config.outputs.latex_dir / "descriptive_statistics.tex").read_text()
+    assert descriptive_table.count("Academic age (years)") == 1
+    assert "Academic age (years)\n& 4 & 3 & 1 & 7\n& 4 & 2 & 2 & 6" in descriptive_table
+    assert "Domestic mobility share (\\%)\n& 25.0 & 43.3 & 0.0 & 75.0" in descriptive_table
+    assert r"International mobility share (\%)" in descriptive_table
+    reused = run_regression_suite(replace(config, rebuild_input=False), write_outputs=False)
+    pd.testing.assert_frame_equal(rebuilt.coefficients, reused.coefficients)
+
+    prior = replace(
+        pipeline_config(tmp_path, rebuild_input=True),
+        article_impact_file_path=config.article_impact_file_path,
+        outputs=outputs_under(tmp_path / "legacy"),
+    )
+    run_regression_suite(prior)
+    old_raw = pd.read_csv(prior.outputs.regression_input)
+    assert "publication_history_years" not in old_raw
+    pd.testing.assert_frame_equal(old_raw, raw.drop(columns="publication_history_years"))
+
+
 def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) -> None:
     config = pipeline_config(tmp_path, rebuild_input=False)
     config.outputs.regression_input.parent.mkdir(parents=True)
@@ -336,7 +395,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
         .replace('n_public = "nb"', 'n_public = "ols"')
         + '\n[regression.transformations]\nmedian_coauthors_per_publication = "log10"\n'
         + '\n[[regression.model_specs]]\nmodel_id = "custom"\n'
-        + 'terms = ["median_coauthors_per_publication"]\n',
+        + 'terms = ["median_coauthors_per_publication", "publication_history_years"]\n',
         encoding="utf-8",
     )
     variant_argv = ["--config", str(variant_config), "--validate-paths", "--single-first-last"]
@@ -372,6 +431,10 @@ def test_explicit_regression_builder_consumes_mobility_history(
     variant_input = pd.read_csv(variant_output.regression_input)
     assert "median_coauthors_per_publication" in variant_input
     assert "log10_1p_median_coauthors_per_publication" not in variant_input
+    proxy_spans = pd.read_csv(regression_config.mobility_author_proxy).set_index("sc_id")
+    assert variant_input["publication_history_years"].tolist() == (
+        proxy_spans.loc[variant_input["sc_id"], "publication_history_years"].tolist()
+    )
     variant_articles = pd.read_parquet(variant_output.professor_article_input)
     variant_pair = variant_articles[variant_articles["eid"].isin(extra["eid"])]
     assert variant_pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]
@@ -390,6 +453,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert pair["author_ids"].tolist() == ["990000005", "990000005"]
     assert pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]
     result = pd.read_csv(regression_config.outputs.regression_input).set_index("sc_id")
+    assert "publication_history_years" not in result
     assert result.loc[990004, "first_year"] == 2008
     assert result.loc[990004, "n_public"] == mobility_authors.loc[990004, "n_unique"] == 6
     assert not regression_config.outputs.latex_dir.exists()

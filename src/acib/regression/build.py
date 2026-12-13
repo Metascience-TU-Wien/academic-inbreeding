@@ -5,14 +5,20 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import structlog
 
+from acib.constants import RESEARCHER_ID
+from acib.mobility.constants import PUBLICATION_HISTORY_YEARS
 from acib.mobility.schemas import MobilityArticleAuthorSchema
 from acib.regression.config import RegressionConfig, RegressionOutputs
+from acib.regression.constants import MOBILITY_SHARE_TERMS
+from acib.regression.data import required_columns_from_formula
 from acib.regression.fields import field_share_columns
 from acib.regression.input import (
     RegressionInputBuildResult,
@@ -90,6 +96,11 @@ def build_regression_inputs_from_config(
         min_first_year=config.min_first_year,
         professor_title_pattern=config.professor_title_pattern,
     )
+    if _uses_mobility_publication_history(config):
+        result = replace(
+            result,
+            regression_input=_add_mobility_publication_history(result.regression_input, authors),
+        )
     for frame, schema in (
         (result.professor_articles, ProfessorArticleOutputSchema),
         (result.regression_input, RegressionInputOutputSchema),
@@ -111,6 +122,25 @@ def build_regression_inputs_from_config(
             asjc_diagnostics=result.field_shares.diagnostics,
         )
     return result
+
+
+def _uses_mobility_publication_history(config: RegressionConfig) -> bool:
+    """Check whether an explicit model uses the mobility span or one of its shares."""
+    identifiers = required_columns_from_formula(
+        " + ".join(term for spec in config.model_specs or () for term in spec.terms)
+    )
+    return bool({PUBLICATION_HISTORY_YEARS, *MOBILITY_SHARE_TERMS}.intersection(identifiers))
+
+
+def _add_mobility_publication_history(data: pd.DataFrame, authors: pd.DataFrame) -> pd.DataFrame:
+    """Attach the published mobility span by researcher without changing row order."""
+    source = authors.loc[
+        authors[RESEARCHER_ID].isin(data[RESEARCHER_ID]), [RESEARCHER_ID, PUBLICATION_HISTORY_YEARS]
+    ].set_index(RESEARCHER_ID, verify_integrity=True)[PUBLICATION_HISTORY_YEARS]
+    years = pd.to_numeric(data[RESEARCHER_ID].map(source), errors="coerce")
+    if (~np.isfinite(years) | years.lt(0) | years.mod(1).ne(0)).any():
+        raise ValueError("Selected researchers need a nonnegative integer mobility history span.")
+    return data.assign(**{PUBLICATION_HISTORY_YEARS: years.astype("int64")})
 
 
 def write_regression_input_artifacts(

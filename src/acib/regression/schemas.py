@@ -37,6 +37,7 @@ from acib.mobility.constants import (
     N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
     N_AWAY_YEARS_ABROAD_PERIOD,
     N_AWAY_YEARS_DOMESTIC_PERIOD,
+    PUBLICATION_HISTORY_YEARS,
 )
 from acib.mobility.schemas import MobilityAuthorInbreedingOutputSchema
 from acib.name_disambiguation.constants import AUTHOR_IDS
@@ -158,6 +159,9 @@ class RegressionInputOutputSchema(pa.DataFrameModel):
     is_inbred: Series[Any] = pa.Field(alias=IS_INBRED, nullable=False)
     title: Series[str] = pa.Field(alias=TITLE, nullable=False)
     academic_age: Series[Any] | None = pa.Field(alias=ACADEMIC_AGE, nullable=True)
+    publication_history_years: Series[int] | None = pa.Field(
+        alias=PUBLICATION_HISTORY_YEARS, ge=0, nullable=False
+    )
     n_public: Series[Any] | None = pa.Field(alias=N_PUBLIC, nullable=True)
     first_year: Series[Any] | None = pa.Field(alias=FIRST_YEAR, nullable=True)
     n_coauthors_50: Series[int] = pa.Field(alias=N_COAUTHORS_50, nullable=False)

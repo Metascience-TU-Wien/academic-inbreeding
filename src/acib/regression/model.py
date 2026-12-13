@@ -22,7 +22,7 @@ from acib.regression.models import (
     format_regression_summary,
 )
 from acib.regression.specs import RegressionModelSpec
-from acib.regression.transformations import log10_label
+from acib.regression.transformations import log10_description
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,8 +70,8 @@ class FittedRegressionModel:
     @property
     def outcome_transformation(self) -> str:
         """Report the response transformation used in estimation or preparation."""
-        if log10_label(self.response_column) is not None:
-            return "log10(1 + x)"
+        if description := log10_description(self.response_column):
+            return description
         return str(self.fit.model._acib_outcome_transformation)
 
     @property

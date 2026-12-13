@@ -282,11 +282,31 @@ no regression path is duplicated in statistical-matching configuration.
 The optional `[regression.transformations]` table selects transformations by
 original regression input column name, for example `pp_top_10 = "log10"`.
 `log10` means `log10(1 + x)` on the input column's original scale. The table
-does not select estimators, change input paths, or modify producer artifacts.
+also accepts `log10_percent` for the three PP proportion outcomes only:
+`log10(1 + 100x)`, where the original input must be in `[0, 1]`.
+Both settings leave the original outcomes in the regression input artifact.
+The table does not select estimators, change input paths, or modify producer
+artifacts.
 The regression suite derives separate analysis columns and uses them only
 where the selected outcome or predictor occurs in a formula. Unlisted
 variables keep their existing treatment. Descriptive statistics and
 statistical matching continue to use original input values.
+
+When a regression model explicitly selects `publication_history_years` or
+an aligned mobility share, the regression builder carries the existing
+Mobility proxy's `publication_history_years` into the regression input.
+The history field is optional for other profiles. The share terms are
+derived only for the fitted formula using this span plus one, and their
+individual values must not exceed one. Neither the Mobility proxy nor
+the default Research-only academic-age column is replaced.
+
+The explicit regression CLI mode `--covariate-influence` reuses the selected
+profile's canonical regression input instead of replacing existing model
+artifacts. If its input is absent and rebuilding is enabled, it invokes
+the configured regression input builder and its existing Mobility
+dependency. Existing input presence and schema checks do not imply
+freshness. The supplemental CSV, LaTeX, and plot artifacts are owned by
+regression under `[regression.outputs].directory / "covariate_influence"`.
 
 Canonical ownership is illustrated by these declarations:
 

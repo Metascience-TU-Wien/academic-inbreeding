@@ -1266,7 +1266,9 @@ def test_absolute_performance_note_distinguishes_nb_ames_from_ols_coefficients()
     assert "Publications AMEs are expressed in publication-count units" in note
     assert "number of publications per professor (Publications)" in note
     assert "OLS coefficients for the P indicators represent changes in fractionally counted" in note
-    assert "OLS $p$-values are based on $t$-tests" in note
+    assert (
+        "OLS $p$-values are from two-sided tests based on the standard normal distribution" in note
+    )
     assert "negative binomial AME $p$-values are based on $z$-tests" in note
     assert "Full Prof. (Full Professor) is the reference category" in note
     assert "Adjusted $R^2$" not in note

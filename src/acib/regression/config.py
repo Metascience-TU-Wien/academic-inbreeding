@@ -19,6 +19,11 @@ from acib.regression.constants import (
     AUTHORSHIP_MODEL_SAMPLE_DIAGNOSTICS_FILENAME,
     BEST_MODELS_BY_AIC_FILENAME,
     BEST_MODELS_BY_BIC_FILENAME,
+    CORRELATION_ANALYSIS_DIRECTORY_NAME,
+    COVARIATE_INFLUENCE_DIRECTORY_NAME,
+    COVARIATE_INFLUENCE_EFFECTS_FILENAME,
+    COVARIATE_INFLUENCE_METADATA_FILENAME,
+    COVARIATE_INFLUENCE_RANKINGS_FILENAME,
     DEFAULT_REGRESSION_OUTCOME_METADATA,
     DEPENDENT_VARIABLE_DESCRIPTIVES_FILENAME,
     INBREEDING_DISCIPLINE_SPEC_COMPARISON_FILENAME,
@@ -99,6 +104,31 @@ class RegressionOutputs:
     def single_first_last(self) -> RegressionOutputs:
         """Return output paths for the optional authorship-restricted comparison."""
         return RegressionOutputs(self.directory / SINGLE_FIRST_LAST_DIRECTORY_NAME)
+
+    @property
+    def covariate_influence(self) -> RegressionOutputs:
+        """Return the isolated paths for the two covariate influence analyses."""
+        return RegressionOutputs(self.directory / COVARIATE_INFLUENCE_DIRECTORY_NAME)
+
+    @property
+    def correlation_analysis(self) -> RegressionOutputs:
+        """Return the isolated paths for the M9 correlation supplement."""
+        return RegressionOutputs(self.directory / CORRELATION_ANALYSIS_DIRECTORY_NAME)
+
+    @property
+    def covariate_influence_effects(self) -> Path:
+        """Return the inbreeding contrasts and sensitivity measures path."""
+        return self.directory / COVARIATE_INFLUENCE_EFFECTS_FILENAME
+
+    @property
+    def covariate_influence_rankings(self) -> Path:
+        """Return the per-outcome covariate ranking path."""
+        return self.directory / COVARIATE_INFLUENCE_RANKINGS_FILENAME
+
+    @property
+    def covariate_influence_metadata(self) -> Path:
+        """Return the input provenance and contrast-policy metadata path."""
+        return self.directory / COVARIATE_INFLUENCE_METADATA_FILENAME
 
     @property
     def authorship_model_sample_diagnostics(self) -> Path:

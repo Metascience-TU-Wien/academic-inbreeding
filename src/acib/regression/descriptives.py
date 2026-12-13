@@ -26,13 +26,18 @@ from acib.mobility.constants import (
     MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_AUTHOR_AWAY_YEARS_ABROAD,
     N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    PUBLICATION_HISTORY_YEARS,
 )
 from acib.regression.constants import (
     ABSOLUTE_PERFORMANCE_OUTCOMES,
     COAUTHORS_50_REACHABLE,
+    DOMESTIC_MOBILITY_SHARE,
     IMPACT_PUBLICATION_YEAR_RANGE,
+    INTERNATIONAL_MOBILITY_SHARE,
+    MOBILITY_SHARE_TERMS,
     N_COAUTHORS_50,
 )
+from acib.regression.data import model_frame
 from acib.regression.model import FittedRegressionModel
 from acib.regression.presentation import (
     COAFFILIATION_SHARE_LABEL,
@@ -72,7 +77,6 @@ DESCRIPTIVE_ABSOLUTE_OUTCOME_VARIABLES = (
     ContinuousVariable(ABSOLUTE_P_TOP_1, r"P(top 1\%)", digits=1),
 )
 DESCRIPTIVE_EXPLANATORY_VARIABLES = (
-    ContinuousVariable(ACADEMIC_AGE, "Academic age (years)", digits=0),
     ContinuousVariable(
         COAFFILIATION_PUBLICATION_SHARE,
         rf"{COAFFILIATION_SHARE_LABEL} (\%)",
@@ -95,6 +99,10 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
         f"{INTERNATIONAL_MOBILITY_LABEL} (years)",
         digits=0,
         mean_sd_digits=1,
+    ),
+    ContinuousVariable(DOMESTIC_MOBILITY_SHARE, rf"{DOMESTIC_MOBILITY_LABEL} share (\%)", 100.0, 1),
+    ContinuousVariable(
+        INTERNATIONAL_MOBILITY_SHARE, rf"{INTERNATIONAL_MOBILITY_LABEL} share (\%)", 100.0, 1
     ),
     ContinuousVariable(FIRST_YEAR, "First publication year", digits=0),
 )
@@ -155,7 +163,18 @@ def descriptive_statistics_latex_table(
         model_id=model_id,
         absolute_performance_outcomes=absolute_performance_outcomes,
     )
+    if {PUBLICATION_HISTORY_YEARS, N_AUTHOR_AWAY_YEARS_DOMESTIC, N_AUTHOR_AWAY_YEARS_ABROAD} <= set(
+        sample.columns
+    ):
+        shares = model_frame(sample, formula=" + ".join(MOBILITY_SHARE_TERMS), drop_missing=False)
+        for column in MOBILITY_SHARE_TERMS:
+            sample[column] = shares[column]
     non_inbred, inbred = group_sample(sample, False), group_sample(sample, True)
+    age_column = PUBLICATION_HISTORY_YEARS if PUBLICATION_HISTORY_YEARS in sample else ACADEMIC_AGE
+    covariates = (
+        ContinuousVariable(age_column, "Academic age (years)", digits=0),
+        *DESCRIPTIVE_EXPLANATORY_VARIABLES,
+    )
     lines = [
         r"\begin{table}[htbp]",
         r"\centering",
@@ -202,7 +221,7 @@ def descriptive_statistics_latex_table(
                 if variable.column in absolute_performance_outcomes
             ),
         ),
-        ("Covariates", DESCRIPTIVE_EXPLANATORY_VARIABLES),
+        ("Covariates", covariates),
     )
     for heading, section_variables in sections:
         available = tuple(variable for variable in section_variables if variable.column in sample)

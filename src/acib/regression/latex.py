@@ -32,6 +32,7 @@ from acib.mobility.constants import (
     N_AWAY_YEARS_ABROAD_PERIOD,
     N_AWAY_YEARS_DOMESTIC,
     N_AWAY_YEARS_DOMESTIC_PERIOD,
+    PUBLICATION_HISTORY_YEARS,
 )
 from acib.regression.config import OLS_MODEL_TYPES
 from acib.regression.constants import (
@@ -42,12 +43,15 @@ from acib.regression.constants import (
     ACADEMIC_TITLE_MODEL_TERM,
     COAUTHORS_50_REACHABLE,
     DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
+    DOMESTIC_MOBILITY_SHARE,
     FIRST_YEAR,
     INBREEDING_COEFFICIENT_TERM,
     INBREEDING_MODEL_TERM,
     INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
+    INTERNATIONAL_MOBILITY_SHARE,
     LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     MOBILITY_RATIO_TERMS,
+    MOBILITY_SHARE_TERMS,
     N_COAUTHORS_50,
     OUTCOME_DISPLAY_LABELS,
 )
@@ -67,7 +71,7 @@ from acib.regression.presentation import (
     MEDIAN_COAUTHORS_LABEL,
     VARIABLE_DEFINITIONS_NOTE,
 )
-from acib.regression.transformations import LOG10_NOTE, log10_label, transform_formula
+from acib.regression.transformations import log10_label, log10_notes, transform_formula
 
 RESEARCH_PERFORMANCE_OUTCOMES: tuple[str, ...] = (
     HAZEN_PERCENTILE,
@@ -85,11 +89,21 @@ TITLE_ORDER: tuple[str, ...] = (
 )
 LATEX_ROW_END = r"\\"
 _MISSING_NUMERIC_CELL = "{--}"
+_NORMAL_TESTS = r"two-sided tests based on the standard normal distribution ($z$-tests)"
+_BROAD_AGE_SQUARED = f"I({PUBLICATION_HISTORY_YEARS} ** 2)"
+_AGE_TERMS = (
+    ACADEMIC_AGE_MODEL_TERM,
+    ACADEMIC_AGE_SQUARED_MODEL_TERM,
+    PUBLICATION_HISTORY_YEARS,
+    _BROAD_AGE_SQUARED,
+)
 MODEL_COMPARISON_MODEL_IDS: tuple[str, ...] = tuple(f"m{index}" for index in range(1, 11))
 _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
     (INBREEDING_MODEL_TERM, ACADEMIC_INBREEDING_LABEL, INBREEDING_COEFFICIENT_TERM),
     (ACADEMIC_AGE_MODEL_TERM, "Academic age", ACADEMIC_AGE_MODEL_TERM),
     (ACADEMIC_AGE_SQUARED_MODEL_TERM, r"Academic age$^2$", ACADEMIC_AGE_SQUARED_MODEL_TERM),
+    (PUBLICATION_HISTORY_YEARS, "Academic age (mobility window)", PUBLICATION_HISTORY_YEARS),
+    (_BROAD_AGE_SQUARED, r"Academic age (mobility window)$^2$", _BROAD_AGE_SQUARED),
     (N_AWAY_YEARS, "Total mobility", N_AWAY_YEARS),
     (N_AWAY_YEARS_DOMESTIC, DOMESTIC_MOBILITY_LABEL, N_AWAY_YEARS_DOMESTIC),
     (N_AWAY_YEARS_ABROAD, INTERNATIONAL_MOBILITY_LABEL, N_AWAY_YEARS_ABROAD),
@@ -106,6 +120,12 @@ _DISPLAYED_COEFFICIENT_TERMS: tuple[tuple[str, str, str], ...] = (
         INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
         f"{INTERNATIONAL_MOBILITY_LABEL} ratio",
         INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
+    ),
+    (DOMESTIC_MOBILITY_SHARE, f"{DOMESTIC_MOBILITY_LABEL} share", DOMESTIC_MOBILITY_SHARE),
+    (
+        INTERNATIONAL_MOBILITY_SHARE,
+        f"{INTERNATIONAL_MOBILITY_LABEL} share",
+        INTERNATIONAL_MOBILITY_SHARE,
     ),
     (
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
@@ -329,8 +349,7 @@ def performance_latex_table(
             columns,
             formula_terms=(
                 INBREEDING_MODEL_TERM,
-                ACADEMIC_AGE_MODEL_TERM,
-                ACADEMIC_AGE_SQUARED_MODEL_TERM,
+                *_AGE_TERMS,
             ),
         )
     )
@@ -363,6 +382,7 @@ def performance_latex_table(
                 N_AUTHOR_AWAY_YEARS_DOMESTIC,
                 N_AUTHOR_AWAY_YEARS_ABROAD,
                 *MOBILITY_RATIO_TERMS,
+                *MOBILITY_SHARE_TERMS,
                 N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
                 N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
                 N_AWAY_YEARS_DOMESTIC_PERIOD,
@@ -602,8 +622,8 @@ def model10_without_international_mobility_note(
         r"for Publications represent changes in the expected number of publications, whereas "
         r"coefficients for P(top 10\%), P(top 5\%), and P(top 1\%) represent changes in "
         r"fractionally counted numbers of highly cited publications. HC3 heteroskedasticity-"
-        r"robust standard errors (Robust SE); OLS $p$-values are based on $t$-tests, and NB "
-        r"AME $p$-values are based on $z$-tests. AMEs are average derivatives for continuous "
+        rf"robust standard errors (Robust SE); $p$-values are from {_NORMAL_TESTS}. "
+        r"AMEs are average derivatives for continuous "
         r"predictors and average discrete differences for categorical predictors. Full Prof. "
         r"(Full Professor) is the reference category for academic title; all academic-title "
         r"abbreviations are defined in Table~\ref{tab:prof_titles}. Research-field composition "
@@ -744,8 +764,7 @@ def absolute_top_percentile_latex_table(
             columns,
             formula_terms=(
                 INBREEDING_MODEL_TERM,
-                ACADEMIC_AGE_MODEL_TERM,
-                ACADEMIC_AGE_SQUARED_MODEL_TERM,
+                *_AGE_TERMS,
             ),
         )
     )
@@ -775,6 +794,7 @@ def absolute_top_percentile_latex_table(
                 N_AUTHOR_AWAY_YEARS_DOMESTIC,
                 N_AUTHOR_AWAY_YEARS_ABROAD,
                 *MOBILITY_RATIO_TERMS,
+                *MOBILITY_SHARE_TERMS,
                 N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
                 N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
                 FIRST_YEAR,
@@ -1545,15 +1565,20 @@ def table_inference_note(columns: list[LatexModelColumn]) -> str:
             covariance_details.append(f"{estimator_name} uses {labels} covariance")
         standard_errors = "standard errors use " + "; ".join(covariance_details)
 
-    model_types = {column.model.model_type for column in columns}
-    t_types = model_types.intersection(OLS_MODEL_TYPES)
-    z_types = model_types - OLS_MODEL_TYPES
-    if t_types and z_types:
-        tests = "OLS p-values are based on t-tests; other estimator p-values use z-tests"
-    elif t_types:
+    uses_t = [
+        column.model.model_type in OLS_MODEL_TYPES
+        and bool(getattr(column.model.fit, "use_t", column.model.model_type == "ols"))
+        for column in columns
+    ]
+    if any(uses_t) and not all(uses_t):
+        tests = (
+            "p-values for OLS fits using Student's t reference distribution are based on "
+            f"two-sided t-tests; other p-values are from {_NORMAL_TESTS}"
+        )
+    elif any(uses_t):
         tests = "p-values are based on t-tests"
     else:
-        tests = "p-values are based on z-tests"
+        tests = f"p-values are from {_NORMAL_TESTS}"
     return f"{standard_errors}; {tests}. "
 
 
@@ -1663,8 +1688,8 @@ def _transformation_note(columns: list[LatexModelColumn]) -> str:
         if LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION in identifiers
         else ""
     )
-    if any(log10_label(term) for term in identifiers):
-        note += LOG10_NOTE
+    if log_notes := log10_notes(identifiers):
+        note += log_notes
         if any(
             column.model.model_type in {"nb", "frac", "ppml"}
             and any(
@@ -1678,6 +1703,14 @@ def _transformation_note(columns: list[LatexModelColumn]) -> str:
             "Mobility ratios divide observed author-affiliation mobility years by "
             "academic age plus one. The underlying counts are not restricted to the "
             "research publication window, so ratios can exceed one and are not capped. "
+        )
+    if PUBLICATION_HISTORY_YEARS in identifiers:
+        note += "Academic age uses the same publication types as the mobility measures. "
+    if identifiers.intersection(MOBILITY_SHARE_TERMS):
+        note += (
+            "Each mobility share divides observed author-affiliation mobility years by "
+            "the inclusive publication span underlying the mobility measures. "
+            "Domestic and international mobility may be observed in the same year. "
         )
     return note
 
@@ -1821,7 +1854,7 @@ def negative_binomial_publication_note(columns: list[LatexModelColumn]) -> str:
         r"expected publication count, whereas OLS coefficients for the P indicators represent "
         r"changes in fractionally counted numbers of highly cited publications. AMEs represent "
         r"average derivatives for continuous predictors and average discrete differences for "
-        r"categorical predictors. OLS $p$-values are based on $t$-tests, whereas negative "
+        rf"categorical predictors. OLS $p$-values are from {_NORMAL_TESTS}; negative "
         r"binomial AME $p$-values are based on $z$-tests. "
     )
     note += table_context_note(columns)
@@ -1904,7 +1937,7 @@ def table_postamble(
             r"Table~\ref{tab:prof_titles}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic title. OLS $p$-values are "
-            r"based on $t$-tests; HC3 standard errors are heteroskedasticity-robust. ASJC "
+            rf"from {_NORMAL_TESTS}; HC3 standard errors are heteroskedasticity-robust. ASJC "
             r"field composition is represented by fractional publication shares across 27 "
             r"ASJC major fields, with Medicine as the reference field because it has the "
             r"largest overall publication share."
@@ -1924,7 +1957,7 @@ def table_postamble(
             r"using ordinary least squares (OLS), with coefficients expressed in fractional "
             r"publication-count units. All models use HC3 heteroskedasticity-robust standard "
             r"errors. Negative binomial AME standard errors are calculated using the delta method, "
-            r"with $p$-values based on $z$-tests; OLS $p$-values are based on $t$-tests. "
+            rf"and all $p$-values are from {_NORMAL_TESTS}. "
             r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$. Academic-title "
             r"abbreviations are defined in Table~\ref{tab:prof_titles}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
@@ -2100,14 +2133,13 @@ def relative_performance_note(
 def model_inference_note(model_types: dict[str, str]) -> str:
     model_families = set(model_types.values())
     notes = []
-    if model_families.intersection(OLS_MODEL_TYPES):
-        if "olshc3" in model_families:
-            notes.append(
-                "OLS uses conventional covariance and OLS-HC3 uses HC3 heteroskedasticity-robust "
-                "standard errors; OLS $p$-values are based on $t$-tests"
-            )
-        else:
-            notes.append("OLS uses conventional standard errors and $t$-test inference")
+    if "ols" in model_families:
+        notes.append("OLS uses conventional standard errors and $t$-test inference")
+    if "olshc3" in model_families:
+        notes.append(
+            "OLS-HC3 uses HC3 heteroskedasticity-robust standard errors; "
+            f"its $p$-values are from {_NORMAL_TESTS}"
+        )
     if "nb" in model_families:
         notes.append("negative-binomial inference uses $z$-tests and HC3 robust standard errors")
     if model_families.intersection({"pr", "zinb"}):
@@ -2670,8 +2702,8 @@ def model_comparison_relative_ols_note(
         + sample_note
         + r"Reported are regression coefficients (Coef.) from ordinary least squares (OLS). "
         + dependent_variable_note
-        + r"HC3 heteroskedasticity-robust standard errors (Robust SE); p-values are based on "
-        r"t-tests. Full "
+        + rf"HC3 heteroskedasticity-robust standard errors (Robust SE); p-values are from "
+        rf"{_NORMAL_TESTS}. Full "
         r"Professor (Full Prof.) is the reference category for academic title; academic-title "
         r"abbreviations are defined in Table~1. Research-field composition is represented by "
         r"fractional publication shares across 27 major fields of the All Science Journal "
@@ -2727,8 +2759,7 @@ def model_comparison_latex_table(
     lines.append(r"\midrule")
     for formula_term in (
         INBREEDING_MODEL_TERM,
-        ACADEMIC_AGE_MODEL_TERM,
-        ACADEMIC_AGE_SQUARED_MODEL_TERM,
+        *_AGE_TERMS,
     ):
         label, coefficient_term = _displayed_term_label(formula_term)
         append_active_comparison_coefficient_row(
@@ -2783,6 +2814,7 @@ def model_comparison_latex_table(
         N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD,
         N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
         *MOBILITY_RATIO_TERMS,
+        *MOBILITY_SHARE_TERMS,
         COAFFILIATION_PUBLICATION_SHARE,
         MEDIAN_COAUTHORS_PER_PUBLICATION,
         LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,

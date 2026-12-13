@@ -14,10 +14,13 @@ from acib.mobility.constants import (
     MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_AUTHOR_AWAY_YEARS_ABROAD,
     N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    PUBLICATION_HISTORY_YEARS,
 )
 from acib.regression.constants import (
     DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR,
+    DOMESTIC_MOBILITY_SHARE,
     INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR,
+    INTERNATIONAL_MOBILITY_SHARE,
     LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     LOG1P_N_COAUTHORS_50,
     N_COAUTHORS_50,
@@ -31,6 +34,11 @@ _MOBILITY_RATIO_NUMERATORS = {
     DOMESTIC_MOBILITY_PER_INCLUSIVE_YEAR: N_AUTHOR_AWAY_YEARS_DOMESTIC,
     INTERNATIONAL_MOBILITY_PER_INCLUSIVE_YEAR: N_AUTHOR_AWAY_YEARS_ABROAD,
 }
+_MOBILITY_SHARE_NUMERATORS = {
+    DOMESTIC_MOBILITY_SHARE: N_AUTHOR_AWAY_YEARS_DOMESTIC,
+    INTERNATIONAL_MOBILITY_SHARE: N_AUTHOR_AWAY_YEARS_ABROAD,
+}
+_DERIVED_MOBILITY_TERMS = _MOBILITY_RATIO_NUMERATORS.keys() | _MOBILITY_SHARE_NUMERATORS.keys()
 
 
 def log1p_median_coauthors(values: pd.Series) -> pd.Series:
@@ -95,17 +103,25 @@ def model_frame(data: pd.DataFrame, *, formula: str, drop_missing: bool) -> pd.D
     :raises ValueError: If a ratio input contains invalid observed values.
     """
     columns = required_columns_from_formula(formula)
-    ratio_terms = [column for column in columns if column in _MOBILITY_RATIO_NUMERATORS]
-    source_columns = [column for column in columns if column not in _MOBILITY_RATIO_NUMERATORS]
+    source_columns = [column for column in columns if column not in _DERIVED_MOBILITY_TERMS]
     missing = [column for column in source_columns if column not in data]
     if missing:
         raise KeyError(f"Missing regression input column(s) for formula {formula!r}: {missing}")
     frame = data.loc[:, source_columns].copy()
-    if ratio_terms:
-        age = _mobility_ratio_input(data, ACADEMIC_AGE)
-        for term in ratio_terms:
-            years = _mobility_ratio_input(data, _MOBILITY_RATIO_NUMERATORS[term])
-            frame[term] = years / (age + 1)
+    if len(source_columns) != len(columns):
+        for numerators, age_column in (
+            (_MOBILITY_RATIO_NUMERATORS, ACADEMIC_AGE),
+            (_MOBILITY_SHARE_NUMERATORS, PUBLICATION_HISTORY_YEARS),
+        ):
+            terms = [term for term in columns if term in numerators]
+            if not terms:
+                continue
+            span = _mobility_ratio_input(data, age_column) + 1
+            for term in terms:
+                values = _mobility_ratio_input(data, numerators[term]) / span
+                if term in _MOBILITY_SHARE_NUMERATORS and values.gt(1).any():
+                    raise ValueError(f"{term!r} exceeds the inclusive mobility publication span.")
+                frame[term] = values
         frame = frame.loc[:, columns]
     return frame.dropna() if drop_missing else frame
 

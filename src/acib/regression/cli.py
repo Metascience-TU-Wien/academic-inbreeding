@@ -33,10 +33,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print fitted model summaries before writing outputs.",
     )
-    parser.add_argument(
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument(
         "--single-first-last",
         action="store_true",
         help="Fit the supplementary authorship comparison without overwriting baseline outputs.",
+    )
+    variants.add_argument(
+        "--covariate-influence",
+        action="store_true",
+        help="Fit separate M9 single-adjustment and leave-one-out models on one cohort.",
+    )
+    variants.add_argument(
+        "--correlation-analysis",
+        action="store_true",
+        help="Report correlations and collinearity diagnostics for the fitted M9 design.",
     )
     return parser
 
@@ -47,6 +58,20 @@ def main(argv: list[str] | None = None) -> None:
     :param argv: Optional command-line arguments for programmatic invocation.
     """
     args = build_parser().parse_args(argv)
+    if args.correlation_analysis:
+        from acib.regression.correlation_analysis import run_correlation_analysis
+
+        run_correlation_analysis(args.config, validate_paths=args.validate_paths)
+        return
+    if args.covariate_influence:
+        from acib.regression.covariate_influence import run_covariate_influence
+
+        run_covariate_influence(
+            args.config,
+            validate_paths=args.validate_paths,
+            print_model_summaries=args.print_model_summaries,
+        )
+        return
     run_regression_suite_from_config(
         config_path=args.config,
         validate_paths=args.validate_paths,
