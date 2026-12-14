@@ -84,5 +84,6 @@ def test_compact_latex_uses_fitted_labels_and_two_decimals() -> None:
     assert r"$\log_{10}[1+\text{Co-affiliation share}]$" in text
     assert r"$\log_{10}[1+\text{Coauthor core size ($>50\%$)}]$" in text
     assert text.count("0.46") == 1 and text.count("1.00") == 2
-    assert "7,569" in text
+    assert r"\(n=7{,}569\))}" "\n" r"\label{tab:correlation}" in text
+    assert text.count(r"\label{tab:correlation}") == 1
     assert "p-value" not in text and "textsuperscript" not in text

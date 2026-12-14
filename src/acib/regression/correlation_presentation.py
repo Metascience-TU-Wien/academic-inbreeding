@@ -144,11 +144,15 @@ def correlation_latex(
     for start in range(0, len(columns), _PANEL_COLUMNS):
         end = min(start + _PANEL_COLUMNS, len(columns))
         subtitle = f" --- columns {start + 1}--{end}" if not compact else ""
+        labels = (
+            [r"\label{tab:correlation}"] if compact and method == "Pearson" and not start else []
+        )
         panels.extend(
             [
                 r"\begin{table}[p]" if not compact else r"\begin{table}[htbp]",
                 r"\centering",
                 rf"\caption{{{caption}{subtitle}}}",
+                *labels,
                 r"\scriptsize",
                 r"\resizebox{\linewidth}{!}{%",
                 rf"\begin{{tabular}}{{@{{}}l*{{{end - start}}}{{r}}@{{}}}}",

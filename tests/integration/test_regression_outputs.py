@@ -562,7 +562,7 @@ def test_model10_full_specification_latex_is_written_to_configured_directory(
     table = result.latex_tables["performance_without_international_mobility.tex"]
     assert r"\label{tab:without_international_mobility}" in table
     assert r"\textbf{Relative citation impact}" in table
-    assert r"\textbf{Absolute publication output}" in table
+    assert r"\textbf{Absolute research performance}" in table
     assert "full specification except international mobility" in table
 
     outputs = outputs_under(tmp_path)

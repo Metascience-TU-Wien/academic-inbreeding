@@ -11,7 +11,6 @@ import pandas as pd
 
 from acib.common.significance import (
     LATEX_P_VALUE_COLUMN,
-    LATEX_SIGNED_P_VALUE_COLUMN,
     SIGNIFICANCE_NOTE_LATEX,
     format_latex_p_value,
     significance_code,
@@ -450,13 +449,32 @@ def model10_without_international_mobility_latex_table(
     absolute_outcomes: tuple[str, ...],
     outcome_aliases: Mapping[str, str] | None = None,
 ) -> str:
-    """Render Model 10 in the compact relative/absolute outcome layout."""
+    """Render Model 10 in the compact relative/absolute outcome layout.
+
+    :param models: Fitted models keyed by outcome and model ID.
+    :param relative_outcomes: Outcomes in the relative citation impact block.
+    :param absolute_outcomes: Outcomes in the absolute research performance block.
+    :param outcome_aliases: Optional display labels for the outcomes.
+    :return: Complete LaTeX table fragment.
+    """
     outcomes = (*relative_outcomes, *absolute_outcomes)
     columns = [
         LatexModelColumn(dependent_variable=outcome, model=models[(outcome, "m10")])
         for outcome in outcomes
     ]
     sample_sizes = tuple(int(column.model.fit.nobs) for column in columns)
+    split = len(relative_outcomes)
+
+    def grouped_row(label: str, values: list[str]) -> str:
+        return latex_row([label, *values[:split], "", *values[split:]]).replace("\n& \n", "\n&\n")
+
+    numeric_column = (
+        "S[\n"
+        "    table-format=-1.4,\n"
+        r"    table-space-text-post={\textsuperscript{**}}"
+        "\n"
+        "]"
+    )
     caption = (
         r"\caption{Association between academic inbreeding and research performance excluding "
         rf"international mobility{latex_sample_size_caption(sample_sizes)}}}"
@@ -468,48 +486,47 @@ def model10_without_international_mobility_latex_table(
         r"\label{tab:without_international_mobility}",
         "",
         r"\renewcommand{\arraystretch}{1.15}",
-        r"\setlength{\tabcolsep}{5.5pt}",
+        r"\setlength{\tabcolsep}{3.5pt}",
         "",
         r"\resizebox{\textwidth}{!}{%",
         r"\begin{tabular}{",
         "@{}",
         "l",
-        *[LATEX_SIGNED_P_VALUE_COLUMN] * len(columns),
+        f"*{{{split}}}{{{numeric_column}}}",
+        r"@{}p{1.05cm}@{}",
+        f"*{{{len(absolute_outcomes)}}}{{{numeric_column}}}",
         "@{}",
         "}",
         "",
         r"\toprule",
-        latex_row(
+        grouped_row(
+            "{}",
             [
-                "{}",
                 (
                     rf"\multicolumn{{{len(relative_outcomes)}}}"
                     r"{c}{\textbf{Relative citation impact}}"
                 ),
                 (
                     rf"\multicolumn{{{len(absolute_outcomes)}}}"
-                    r"{c}{\textbf{Absolute publication output}}"
+                    r"{c}{\textbf{Absolute research performance}}"
                 ),
-            ]
+            ],
         ),
         "",
-        rf"\cmidrule(lr){{2-{1 + len(relative_outcomes)}}}",
-        rf"\cmidrule(lr){{{2 + len(relative_outcomes)}-{1 + len(outcomes)}}}",
+        rf"\cmidrule(lr){{2-{1 + split}}}",
+        rf"\cmidrule(lr){{{3 + split}-{2 + len(outcomes)}}}",
         "",
-        latex_row(
+        grouped_row(
+            "{}",
             [
-                "{}",
-                *[
-                    model10_outcome_header_cell(
-                        column.dependent_variable,
-                        aliases=outcome_aliases,
-                        transformed_label=log10_heading_label(column.model.response_column),
-                    )
-                    for column in columns
-                ],
-            ]
+                model10_outcome_header_cell(
+                    column.dependent_variable,
+                    aliases=outcome_aliases,
+                    transformed_label=log10_heading_label(column.model.response_column),
+                )
+                for column in columns
+            ],
         ),
-        "",
         "",
         r"\midrule",
         "",
@@ -518,50 +535,41 @@ def model10_without_international_mobility_latex_table(
     estimates = [column.term("C(is_inbred)[T.True]") for column in columns]
     lines.extend(
         [
-            latex_row(
-                [
-                    ACADEMIC_INBREEDING_LABEL,
-                    *[format_model10_estimate(value) for value in estimates],
-                ]
+            grouped_row(
+                ACADEMIC_INBREEDING_LABEL,
+                [format_model10_estimate(value) for value in estimates],
             ),
             "",
-            latex_row(
-                [
-                    (
-                        "Robust SE"
-                        if all(column_uses_robust_standard_errors(column) for column in columns)
-                        else "SE"
-                    ),
-                    *[format_model10_standard_error(value) for value in estimates],
-                ]
+            grouped_row(
+                (
+                    "Robust SE"
+                    if all(column_uses_robust_standard_errors(column) for column in columns)
+                    else "SE"
+                ),
+                [format_model10_standard_error(value) for value in estimates],
             ),
             "",
-            latex_row([r"$P$", *[format_model10_p_value(value) for value in estimates]]),
+            grouped_row(r"\textit{P}", [format_model10_p_value(value) for value in estimates]),
         ]
     )
     if len(set(sample_sizes)) > 1:
         lines.append(
-            latex_row(
+            grouped_row(
+                "Observations",
                 [
-                    "Observations",
-                    *[
-                        rf"\multicolumn{{1}}{{c}}{{{latex_integer(sample_size)}}}"
-                        for sample_size in sample_sizes
-                    ],
-                ]
+                    rf"\multicolumn{{1}}{{c}}{{{latex_integer(sample_size)}}}"
+                    for sample_size in sample_sizes
+                ],
             )
         )
     lines.extend(
         [
             "",
             r"\midrule",
-            latex_row(["Estimator", *[model10_estimator_cell(column) for column in columns]]),
-            latex_row(
-                [
-                    "Effect",
-                    *[model10_effect_cell(column) for column in columns],
-                ]
-            ),
+            "",
+            grouped_row("Estimator", [model10_estimator_cell(column) for column in columns]),
+            "",
+            grouped_row("Effect", [model10_effect_cell(column) for column in columns]),
             "",
             r"\bottomrule",
             r"\end{tabular}%",
@@ -661,6 +669,24 @@ def model10_outcome_header_cell(
     aliases: Mapping[str, str] | None = None,
     transformed_label: str | None = None,
 ) -> str:
+    """Format an outcome heading, wrapping log-transformed labels onto two lines.
+
+    :param outcome: Outcome key.
+    :param aliases: Optional display labels.
+    :param transformed_label: Formatted label for a transformed outcome, if present.
+    :return: Centered LaTeX header cell.
+    """
+    if transformed_label is not None:
+        first, separator, second = transformed_label.partition(" + ")
+        if separator:
+            return (
+                "\\multicolumn{1}{c}{\\shortstack[c]{\n"
+                rf"    \textbf{{{first} +}}\\"
+                "\n"
+                rf"    \textbf{{{second}}}"
+                "\n"
+                "}}"
+            )
     label = transformed_label or outcome_label(outcome, aliases)
     return rf"\multicolumn{{1}}{{c}}{{\textbf{{{label}}}}}"
 

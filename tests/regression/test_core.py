@@ -1994,7 +1994,10 @@ def test_source_model10_full_specification_table_and_note_are_renderable(
     ).fit()
     table = result.latex_tables["performance_without_international_mobility.tex"]
     assert r"\label{tab:without_international_mobility}" in table
-    assert table.count(r"S[table-format=-2.4,table-space-text-post={\textsuperscript{**}}]") == 8
+    assert table.count("*{4}{S[\n    table-format=-1.4,") == 2
+    assert r"@{}p{1.05cm}@{}" in table
+    assert "\\cmidrule(lr){2-5}\n\\cmidrule(lr){7-10}" in table
+    assert r"\textit{P}" in table
     absolute = result.latex_tables["absolute_performance_m10.tex"]
     expected_r_squared = [
         rf"\multicolumn{{3}}{{c}}{{{result.models[(outcome, 'm10')].fit.rsquared_adj:.2f}}}"
@@ -2012,7 +2015,7 @@ def test_source_model10_full_specification_table_and_note_are_renderable(
     )
     assert "research performance excluding international mobility" in table
     assert r"\textbf{Relative citation impact}" in table
-    assert r"\textbf{Absolute publication output}" in table
+    assert r"\textbf{Absolute research performance}" in table
     assert "All models include the explanatory variables of the full specification" in table
     assert "\nAcademic inbreeding\n" in table
     assert "Robust SE" in table
