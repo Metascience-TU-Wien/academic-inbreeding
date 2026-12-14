@@ -326,13 +326,18 @@ def test_psm_stops_after_controls_are_exhausted(tmp_path: Path) -> None:
 
 def test_matching_input_requires_producer_and_dynamic_fields(
     synthetic_matching_data: pd.DataFrame,
+    synthetic_regression_metadata: dict[str, int],
 ) -> None:
     producer = synthetic_matching_data.assign(
         sc_id=range(len(synthetic_matching_data)), producer_extra=1
     )
     assert len(validate_matching_input(producer, {"P_top10"})) == len(synthetic_matching_data)
+    legacy = producer.drop(columns=list(synthetic_regression_metadata))
+    pd.testing.assert_frame_equal(validate_matching_input(legacy, {"P_top10"}), legacy)
+    with pytest.raises(ValueError, match=N_COAUTHORS_50):
+        validate_matching_input(legacy, {N_COAUTHORS_50})
     with pytest.raises(SchemaError, match=N_COAUTHORS_50):
-        validate_matching_input(producer.drop(columns=N_COAUTHORS_50), {"P_top10"})
+        validate_matching_input(legacy.assign(**{N_COAUTHORS_50: "invalid"}), {N_COAUTHORS_50})
     with pytest.raises(ValueError, match="missing configured columns"):
         validate_matching_input(producer.drop(columns="P_top10"), {"P_top10"})
 

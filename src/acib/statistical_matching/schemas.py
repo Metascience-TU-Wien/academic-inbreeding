@@ -10,12 +10,14 @@ import pandas as pd
 import pandera.pandas as pa
 from pandera.typing import Series
 
-from acib.constants import IS_INBRED, RESEARCHER_ID
+from acib.constants import IS_INBRED, RESEARCHER_ID, TITLE
 from acib.regression.schemas import RegressionInputOutputSchema
+
+_MATCHING_METADATA = frozenset({IS_INBRED, RESEARCHER_ID, TITLE})
 
 
 class StatisticalMatchingInputSchema(RegressionInputOutputSchema):
-    """Validate regression fields while allowing intentionally de-identified input."""
+    """Provide shared field checks for the matching-specific input projection."""
 
     sc_id: Series[Any] | None = pa.Field(
         default=None, alias=RESEARCHER_ID, nullable=False, unique=True
@@ -23,18 +25,22 @@ class StatisticalMatchingInputSchema(RegressionInputOutputSchema):
 
 
 def validate_matching_input(data: pd.DataFrame, required: set[str]) -> pd.DataFrame:
-    """Validate producer fields and configured dynamic fields.
+    """Validate identity metadata and configured fields, without requiring unused fields.
 
     :param data: Regression artifact contents.
     :param required: Configured fields that must be present.
     :return: Validated data, retaining extra columns.
     :raises ValueError: If a configured field is missing.
     """
-    validated = StatisticalMatchingInputSchema.validate(data)
-    missing = required - set(validated.columns)
+    missing = required - set(data.columns)
     if missing:
         raise ValueError(f"Regression input schema missing configured columns: {sorted(missing)}")
-    return validated
+    schema = StatisticalMatchingInputSchema.to_schema()
+    # Keep upstream type and value checks for selected columns without requiring
+    # unrelated producer fields such as the coauthor core or mobility diagnostics.
+    selected = required | _MATCHING_METADATA
+    schema = schema.select_columns([column for column in schema.columns if column in selected])
+    return schema.validate(data)
 
 
 class MatchingBalanceSummarySchema(pa.DataFrameModel):
