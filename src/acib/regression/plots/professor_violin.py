@@ -318,6 +318,7 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
         frame = data.observations.dropna(subset=[metric.column]).copy()
         frame[_PLOT_VALUE_COLUMN] = frame[metric.column] * metric.scale
         frame[_STATUS_LABEL_COLUMN] = frame[config.inbreeding_column].map(INBREEDING_LABELS)
+        # Seaborn shares area normalization within each layer, not across the two calls.
         sns.violinplot(
             data=frame,
             x=config.title_column,
@@ -332,11 +333,12 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
             },
             split=True,
             inner="quart",
-            width=0.84,
+            width=0.92,
             cut=0,
-            density_norm="width",
+            density_norm="area",
+            common_norm=True,
             bw_adjust=0.8,
-            gap=0.08,
+            gap=0,
             linewidth=0.85,
             saturation=1.0,
             ax=axis,
@@ -351,8 +353,10 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
             color="#4A4A4A",
             width=0.92,
             cut=0,
-            density_norm="width",
+            density_norm="area",
+            common_norm=True,
             bw_adjust=0.8,
+            gap=0,
             linewidth=2.0,
             fill=False,
             ax=axis,

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from matplotlib import pyplot as plt
+from matplotlib.collections import PolyCollection
 
 from acib.regression.plots.model9_inbreeding_predictions import (
     Model9InbreedingPredictionPlot,
@@ -110,6 +112,51 @@ def test_professor_violin_writes_configured_png(tmp_path: Path) -> None:
     assert paths == (tmp_path / "test_professor_violin.png",)
     assert paths[0].is_file()
     assert len(plot.axes) == 1
+
+
+def test_professor_violin_halves_meet_and_share_an_area_scale() -> None:
+    """Check that the colored shapes meet and peak widths reflect KDE spread."""
+    data = pd.DataFrame(
+        [
+            {
+                "eid": f"{title}-{inbred}-{offset}",
+                "sc_id": i,
+                "title": title,
+                "is_inbred": inbred,
+                "hazen_perc_med": 50 + spread * offset,
+            }
+            for i, (title, inbred, spread) in enumerate(
+                [
+                    ("Full Prof.", False, 1),
+                    ("Full Prof.", True, 2),
+                    ("Ass. Prof.", False, 3),
+                    ("Ass. Prof.", True, 4),
+                ]
+            )
+            for offset in (-3, -1, 1, 3)
+        ]
+    )
+    plot = ProfessorImpactViolinPlot.from_dataframe(data=data)
+    try:
+        edges = {}
+        for collection in plot.axes[0].collections:
+            if isinstance(collection, PolyCollection) and collection.get_facecolor().size:
+                x = collection.get_paths()[0].vertices[:, 0]
+                left, right = x.min(), x.max()
+                center = round((left + right) / 2)
+                edges[center, left == pytest.approx(center)] = (left, right)
+
+        expected = {
+            (0, False): (-0.46, 0),
+            (0, True): (0, 0.46 / 2),
+            (1, False): (1 - 0.46 / 3, 1),
+            (1, True): (1, 1 + 0.46 / 4),
+        }
+        assert edges.keys() == expected.keys()
+        for key, bounds in expected.items():
+            assert edges[key] == pytest.approx(bounds)
+    finally:
+        plt.close(plot.figure)
 
 
 def test_model9_dataframe_plot_returns_eight_status_predictions(tmp_path: Path) -> None:
