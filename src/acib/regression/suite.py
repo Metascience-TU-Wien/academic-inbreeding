@@ -28,6 +28,7 @@ from acib.regression.data import (
     required_columns_from_formula,
 )
 from acib.regression.descriptives import descriptive_statistics_latex_table
+from acib.regression.fit_quality import PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD
 from acib.regression.model import FittedRegressionModel
 from acib.regression.models import fit_regression_model, validate_mle_fit
 from acib.regression.output import write_regression_suite_outputs
@@ -316,7 +317,9 @@ class RegressionSuiteResult:
         )
         write_regression_suite_outputs(
             coefficients=coefficients.loc[ols_mask].reset_index(drop=True),
-            fit_statistics=fit_statistics.loc[fit_ols_mask].reset_index(drop=True),
+            fit_statistics=fit_statistics.loc[fit_ols_mask]
+            .drop(columns=[PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD], errors="ignore")
+            .reset_index(drop=True),
             robustness_coefficients=coefficients.loc[~ols_mask].reset_index(drop=True),
             robustness_fit_statistics=fit_statistics.loc[~fit_ols_mask].reset_index(drop=True),
             formulas=self.formulas,

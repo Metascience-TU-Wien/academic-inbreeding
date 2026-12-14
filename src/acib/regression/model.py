@@ -428,6 +428,7 @@ class FittedRegressionModel:
             self.dependent_variable,
             self.model_id,
             self.formula,
+            model_type=self.model_type,
         )
         exog = self.fit.model.exog
         row.update(

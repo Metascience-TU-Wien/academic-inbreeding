@@ -63,6 +63,12 @@ from acib.regression.constants import (
 )
 from acib.regression.data import required_columns_from_formula
 from acib.regression.fields import ASJC_DOMAIN_NAMES
+from acib.regression.fit_quality import (
+    DEVIANCE_PSEUDO_R_SQUARED,
+    HUBER_PSEUDO_R_SQUARED,
+    pseudo_r_squared,
+    pseudo_r_squared_method,
+)
 from acib.regression.model import FittedRegressionModel
 from acib.regression.presentation import (
     ACADEMIC_INBREEDING_LABEL,
@@ -100,6 +106,11 @@ TITLE_ORDER: tuple[str, ...] = (
 LATEX_ROW_END = r"\\"
 _MISSING_NUMERIC_CELL = "{--}"
 _NORMAL_TESTS = r"two-sided tests based on the standard normal distribution ($z$-tests)"
+_LATEX_PSEUDO_R_SQUARED_TYPES = frozenset({"frac", "ppml", "huber"})
+_LATEX_PSEUDO_R_SQUARED_LABELS = {
+    DEVIANCE_PSEUDO_R_SQUARED: r"Deviance-based pseudo-$R^2$",
+    HUBER_PSEUDO_R_SQUARED: r"Huber loss-based pseudo-$R^2$",
+}
 _BROAD_AGE_SQUARED = f"I({PUBLICATION_HISTORY_YEARS} ** 2)"
 _AGE_TERMS = (
     ACADEMIC_AGE_MODEL_TERM,
@@ -415,6 +426,14 @@ def performance_latex_table(
     ols_columns = [column.model.model_type in OLS_MODEL_TYPES for column in columns]
     if all(ols_columns) or (performance_type == "absolute" and any(ols_columns)):
         lines.append(adjusted_r_squared_row(columns))
+    lines.extend(
+        pseudo_r_squared_rows(
+            columns,
+            include_nb_publications=is_nb_publications_with_ols_percentile_counts(
+                columns, performance_type
+            ),
+        )
+    )
     lines.extend(
         table_postamble(
             model_id=model_id,
@@ -850,6 +869,7 @@ def absolute_top_percentile_latex_table(
         lines.extend([observations_row(columns), ""])
     if all(column.model.model_type in OLS_MODEL_TYPES for column in columns):
         lines.append(adjusted_r_squared_row(columns))
+    lines.extend(pseudo_r_squared_rows(columns))
     lines.extend(
         absolute_top_percentile_table_postamble(
             model_id=model_id,
@@ -921,7 +941,7 @@ def absolute_top_percentile_table_postamble(
         r"\vspace{2mm}",
         r"\begin{minipage}{\textwidth}",
         r"\scriptsize",
-        notes,
+        notes + pseudo_r_squared_note(columns),
         r"\end{minipage}",
         "",
         r"\end{table}",
@@ -1458,6 +1478,80 @@ def adjusted_r_squared_row(columns: list[LatexModelColumn]) -> str:
     return latex_row(cells)
 
 
+def _latex_pseudo_r_squared_method(
+    column: LatexModelColumn, *, include_nb_publications: bool = False
+) -> str | None:
+    model_type = column.model.model_type
+    if model_type in _LATEX_PSEUDO_R_SQUARED_TYPES or (
+        include_nb_publications and column.dependent_variable == N_PUBLIC and model_type == "nb"
+    ):
+        return pseudo_r_squared_method(model_type)
+    return None
+
+
+def pseudo_r_squared_rows(
+    columns: list[LatexModelColumn],
+    *,
+    comparison: bool = False,
+    include_nb_publications: bool = False,
+) -> list[str]:
+    """Render estimator-specific rows alongside any existing adjusted R-squared row.
+
+    :param columns: Fitted model columns in display order.
+    :param comparison: Whether the table uses the model-comparison cell format.
+    :param include_nb_publications: Show the NB Publications measure in a mixed table.
+    :return: Rows for the pseudo-R-squared measures shown in the table.
+    """
+    methods = [
+        _latex_pseudo_r_squared_method(column, include_nb_publications=include_nb_publications)
+        for column in columns
+    ]
+    rows = []
+    for method, label in _LATEX_PSEUDO_R_SQUARED_LABELS.items():
+        if method not in methods:
+            continue
+        cells = [label]
+        for column, actual in zip(columns, methods, strict=True):
+            value = (
+                pseudo_r_squared(column.model.fit, column.model.model_type)
+                if actual == method
+                else np.nan
+            )
+            digits = 2 if column.model.model_type == "nb" else 3
+            text = f"{value:.{digits}f}" if np.isfinite(value) else "---"
+            cells.append(rf"\txt{{{text}}}" if comparison else rf"\multicolumn{{3}}{{c}}{{{text}}}")
+        rows.append(model_comparison_row(cells) if comparison else latex_row(cells))
+    return rows
+
+
+def pseudo_r_squared_note(
+    columns: list[LatexModelColumn], *, include_nb_publications: bool = False
+) -> str:
+    """Explain only the pseudo-R-squared measures shown in the table.
+
+    :param columns: Fitted model columns represented in the table.
+    :param include_nb_publications: Show the NB Publications measure in a mixed table.
+    :return: LaTeX note suffix, or an empty string when no measure is shown.
+    """
+    methods = {
+        _latex_pseudo_r_squared_method(column, include_nb_publications=include_nb_publications)
+        for column in columns
+    }
+    note = ""
+    if DEVIANCE_PSEUDO_R_SQUARED in methods:
+        note += " Deviance-based pseudo-$R^2$ is one minus the fitted-to-null deviance ratio."
+    if HUBER_PSEUDO_R_SQUARED in methods:
+        note += (
+            " Huber loss-based pseudo-$R^2$ is one minus the fitted-to-null Huber loss ratio,"
+            " using the fitted residual scale in both losses."
+        )
+    if note:
+        note += " The null model contains only an intercept and uses the same estimation sample."
+        if include_nb_publications:
+            note += " For Publications, both deviances use the fitted negative binomial dispersion."
+    return note
+
+
 def outcome_description(
     outcomes: tuple[str, ...],
     *,
@@ -1913,7 +2007,13 @@ def table_postamble(
             "",
             r"\begin{minipage}{\textwidth}",
             r"\footnotesize",
-            notes,
+            notes
+            + pseudo_r_squared_note(
+                columns,
+                include_nb_publications=is_nb_publications_with_ols_percentile_counts(
+                    columns, performance_type
+                ),
+            ),
             r"\end{minipage}",
             "",
             r"\end{table}",
@@ -2591,6 +2691,10 @@ def model_comparison_postamble(
             "criterion. Lower AIC and BIC indicate a preferable balance between model fit and "
             "complexity for comparable models fitted to the same outcome and sample. "
         )
+    notes = notes.replace(r"Table~\ref{tab:main_variables}", "Table~3").replace(
+        r"Table~\ref{tab:covariates}", "Table~4"
+    )
+    notes = notes.rstrip() + pseudo_r_squared_note(columns)
     return [
         r"\bottomrule",
         r"\end{tabular}%",
@@ -2855,6 +2959,7 @@ def model_comparison_latex_table(
     lines.append(r"\midrule")
     if all(column.model.model_type in OLS_MODEL_TYPES for column in columns):
         lines.append(model_comparison_adjusted_r_squared_row(columns))
+    lines.extend(pseudo_r_squared_rows(columns, comparison=True))
     lines.append(model_comparison_aic_row(columns))
     lines.append(model_comparison_bic_row(columns))
     if len({int(column.model.fit.nobs) for column in columns}) > 1:

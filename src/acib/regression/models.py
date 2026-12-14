@@ -35,6 +35,12 @@ from acib.regression.data import (
     prepare_regression_data,
     required_columns_from_formula,
 )
+from acib.regression.fit_quality import (
+    PSEUDO_R_SQUARED,
+    PSEUDO_R_SQUARED_METHOD,
+    pseudo_r_squared,
+    pseudo_r_squared_method,
+)
 from acib.regression.specs import RegressionModelSpec, regression_model_specs
 from acib.regression.transformations import transform_formula
 
@@ -233,7 +239,9 @@ def fit_regression_models(
                 transformations=configured_transformations,
             )
             coefficient_rows.extend(fitted_model.coefficients.to_dict(orient="records"))
-            fit_row = fit_row_from_fit(fit, dependent_variable, spec.model_id, formula)
+            fit_row = fit_row_from_fit(
+                fit, dependent_variable, spec.model_id, formula, model_type=outcome_model_type
+            )
             fit_row["model_type"] = outcome_model_type
             if configured_transformations:
                 fit_row["outcome_transformation"] = fitted_model.outcome_transformation
@@ -703,7 +711,7 @@ def coefficient_rows_from_fit(
 
 
 def fit_row_from_fit(
-    fit: Any, dependent_variable: str, model_id: str, formula: str
+    fit: Any, dependent_variable: str, model_id: str, formula: str, *, model_type: str
 ) -> dict[str, Any]:
     """
     Convert fitted model diagnostics into one fit-statistics output row.
@@ -712,9 +720,10 @@ def fit_row_from_fit(
     :param dependent_variable: Dependent variable name.
     :param model_id: Model specification identifier.
     :param formula: Formula used to fit the model.
+    :param model_type: Configured estimator identifier.
     :return: Fit-statistics row for CSV output.
     """
-    return {
+    row = {
         "dependent_variable": dependent_variable,
         "model_id": model_id,
         "formula": formula,
@@ -726,6 +735,10 @@ def fit_row_from_fit(
         "f_statistic": getattr(fit, "fvalue", np.nan),
         "f_pvalue": getattr(fit, "f_pvalue", np.nan),
     }
+    if method := pseudo_r_squared_method(model_type):
+        row[PSEUDO_R_SQUARED] = pseudo_r_squared(fit, model_type)
+        row[PSEUDO_R_SQUARED_METHOD] = method
+    return row
 
 
 def r_lm_aic(fit: Any) -> float:

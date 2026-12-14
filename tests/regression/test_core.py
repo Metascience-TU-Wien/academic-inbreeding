@@ -1880,6 +1880,8 @@ def test_each_outcome_selects_only_its_configured_estimator(
     generated_ids = {model.model_id for model in result.models.values()}
     assert generated_ids.issubset(set(robustness_coefficients.model_id))
     assert generated_ids.issubset(set(robustness_statistics.model_id))
+    assert robustness_statistics.pseudo_r_squared.notna().all()
+    assert set(robustness_statistics.pseudo_r_squared_method) == {"deviance"}
     assert primary_coefficients.empty
     assert {"effect_type", "effect_units", "covariance_estimator"}.issubset(
         robustness_coefficients.columns
@@ -1890,6 +1892,8 @@ def test_each_outcome_selects_only_its_configured_estimator(
     assert r"\textbf{AME}" in absolute_table
     assert "fractional logit" in relative_table
     assert "fractional publication-count units" in absolute_table
+    assert r"Deviance-based pseudo-$R^2$" in relative_table
+    assert r"Deviance-based pseudo-$R^2$" in absolute_table
     assert not list(outputs.latex_dir.glob("*frac*.tex"))
     assert not list(outputs.latex_dir.glob("*ppml*.tex"))
 
@@ -1999,6 +2003,20 @@ def test_source_model10_full_specification_table_and_note_are_renderable(
     assert "\\cmidrule(lr){2-5}\n\\cmidrule(lr){7-10}" in table
     assert r"\textit{P}" in table
     absolute = result.latex_tables["absolute_performance_m10.tex"]
+    publications_fit = result.models[("n_public", "m10")].fit_statistics["pseudo_r_squared"]
+    assert (
+        "\n".join(
+            [
+                r"Deviance-based pseudo-$R^2$",
+                rf"& \multicolumn{{3}}{{c}}{{{publications_fit:.2f}}}",
+                *(r"& \multicolumn{3}{c}{---}" for _ in outcomes[5:]),
+            ]
+        )
+        in absolute
+    )
+    assert absolute.index("Adjusted $R^2$") < absolute.index("Deviance-based pseudo-$R^2$")
+    assert "both deviances use the fitted negative binomial dispersion" in absolute
+    assert "pseudo-$R^2$" not in table
     expected_r_squared = [
         rf"\multicolumn{{3}}{{c}}{{{result.models[(outcome, 'm10')].fit.rsquared_adj:.2f}}}"
         for outcome in outcomes[5:]
@@ -2131,6 +2149,7 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     ) in table
     assert '\\"' not in table
     assert "model_comparison_pp_top_1.tex" in result.latex_tables
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in table
     count_table = result.latex_tables["model_comparison_n_public.tex"]
     assert r"\textbf{M10}" in count_table
     assert "\nAcademic inbreeding &" in count_table
@@ -2190,3 +2209,6 @@ def test_n_public_negative_binomial_comparison_uses_full_rows_without_adjusted_r
     assert "average marginal effects (AMEs)" in table
     assert "HC3 heteroskedasticity-robust standard errors (Robust SE)" in table
     assert "p-values are based on $z$-tests" in table
+    assert "pseudo-$R^2$" not in table
+    assert result.fit_statistics.pseudo_r_squared.notna().all()
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in table
