@@ -145,7 +145,7 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     metadata_path = tmp_path / "resolved.csv"
     article_path = tmp_path / "article.parquet"
     affiliation_path = tmp_path / "affiliations.gpkg"
-    for path in (author_path, metadata_path, article_path, affiliation_path):
+    for path in (author_path, metadata_path, article_path):
         path.touch()
 
     authors = pd.DataFrame(
@@ -185,25 +185,26 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     )
     articles = pd.DataFrame(
         {
-            "eid": ["paper-1", "paper-2"],
-            "subtype": ["ar", "cp"],
-            "author_ids": ["1001", "1001"],
-            "author_afids": ["60025988", "9001"],
-            "cover_date": ["2010-01-01", "2020-01-01"],
-            "affiliation_country": ["Austria", "Austria"],
+            "eid": ["paper-1", "paper-2", "paper-3"],
+            "subtype": ["ar", "cp", "ar"],
+            "author_ids": ["1001", "1001", "1001"],
+            "author_afids": ["60025988", "9001", "9002"],
+            "cover_date": ["2010-01-01", "2020-01-01", "2021-01-01"],
+            "affiliation_country": ["Austria", "Austria", "Austria"],
         }
     )
     affiliations = gpd.GeoDataFrame(
         {
-            "affiliation_id": [60025988, 9001],
-            "affiliation_id_parent": pd.Series([pd.NA, pd.NA], dtype="Int64"),
-            "preferred_name": ["University of Vienna", "Example University"],
-            "type": ["education", "education"],
-            "address_part": ["Universitätsring 1", "Example Road 1"],
-            "city": ["Vienna", "Berlin"],
-            "country": ["Austria", "Germany"],
+            "affiliation_id": [60025988, 9001, 9002],
+            "affiliation_id_parent": pd.Series([pd.NA] * 3, dtype="Int64"),
+            "preferred_name": ["University of Vienna", "Example University", "Fictional Institute"],
+            "type": ["education"] * 3,
+            "address_part": ["Universitätsring 1", "Example Road 1", None],
+            "city": ["Vienna", "Berlin", "Graz"],
+            "country": ["Austria", None, "Australia"],
+            "country_code": ["AT", "DEU", "AU"],
         },
-        geometry=[Point(0, 0), Point(1, 1)],
+        geometry=[Point(0, 0), None, None],
         crs="EPSG:4326",
     )
     frames = {
@@ -215,9 +216,7 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
         "acib.mobility.input._read_mobility_dataframe",
         lambda path, **_kwargs: frames[path].copy(),
     )
-    monkeypatch.setattr(
-        "acib.mobility.input._read_mobility_geodataframe", lambda _path: affiliations
-    )
+    affiliations.to_file(affiliation_path, driver="GPKG")
 
     output_dir = tmp_path / "mobility-output"
     outputs = MobilityOutputs(directory=output_dir)
@@ -261,11 +260,19 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
     assert summary.loc[0, "title"] == "Full Prof."
     assert summary.loc[0, "median_coauthors_per_publication"] == 0.0
     assert summary.loc[0, "n_away_years_abroad_period"] == 0
-    assert summary.loc[0, "n_away_years_domestic_period"] == 1
+    assert summary.loc[0, "n_away_years_domestic_period"] == 2
+    assert summary.loc[0, "n_away_years"] == 2
     assert summary.loc[0, "n_author_away_years_abroad"] == 1
     assert summary.loc[0, "n_author_away_years_abroad_period"] == 1
     assert summary.loc[0, "n_author_away_years_domestic"] == 0
     assert summary.loc[0, "n_author_away_years_domestic_period"] == 0
+    assert summary.loc[0, "publication_history_years"] == 11
+    for path in outputs.all_paths():
+        columns = pd.read_csv(path, nrows=0).columns
+        assert not {"country_code", "_resolved_affiliation_iso3"} & set(columns)
+    history = pd.read_csv(outputs.author_affiliations).set_index("affiliation_id")
+    assert history.loc[9002, "country"] == "Australia"
+    assert history.loc[9002, "city"] == "Graz"
     assert pd.api.types.is_integer_dtype(summary["n_away_years_abroad_period"])
     assert summary["n_away_years_abroad_period"].ge(0).all()
     assert pd.api.types.is_integer_dtype(summary["n_away_years_domestic_period"])

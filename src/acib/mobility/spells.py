@@ -11,11 +11,14 @@ from typing import Any
 
 import pandas as pd
 
+from acib.common.geography import AUSTRIA_ISO3, normalize_iso_country, resolve_country
 from acib.constants import (
     EID as EID_COLUMN,
 )
 from acib.mobility.constants import (
+    AFFILIATION_COUNTRY_CODE,
     ARTICLE_COVER_DATE as ARTICLE_COVER_DATE_COLUMN,
+    CITY,
     COAFFILIATION_PUBLICATION_SHARE,
     COUNTRY as COUNTRY_COLUMN,
     HAS_ANY_COAFFILIATION,
@@ -36,6 +39,7 @@ from acib.mobility.constants import (
     N_COAFFILIATION_PUBLICATIONS,
     N_COAFFILIATIONS,
     N_UNIQUE_AFFILIATIONS,
+    RESOLVED_AFFILIATION_ISO3,
     SHORT_PUBLICATION_MOBILITY,
     UNIQUE_AFFILIATIONS,
 )
@@ -127,14 +131,12 @@ def detect_publication_mobility_spell(
     if tmp.empty:
         return empty_result.copy()
 
+    tmp[_AUTHOR_COUNTRY_SET_COLUMN] = _author_country_sets(tmp)
     country_column = publication_country_column(tmp)
     tmp[_MOBILITY_COUNTRY_SET_COLUMN] = (
-        tmp[country_column].map(normalized_country_set) if country_column else [set()] * len(tmp)
-    )
-    tmp[_AUTHOR_COUNTRY_SET_COLUMN] = (
-        tmp[COUNTRY_COLUMN].map(normalized_country_set)
-        if COUNTRY_COLUMN in tmp.columns
-        else [set()] * len(tmp)
+        tmp[country_column].map(normalized_country_set)
+        if country_column == ARTICLE_AFFILIATION_COUNTRY_COLUMN
+        else tmp[_AUTHOR_COUNTRY_SET_COLUMN]
     )
 
     paper_sets = (
@@ -366,10 +368,10 @@ def safe_ratio(numerator: int, denominator: int) -> Any:
 
 
 def normalized_country_set(value: Any) -> set[str]:
-    """Normalize one or more country values into a case-folded set.
+    """Normalize one or more publication-wide country values to current ISO-3 codes.
 
     :param value: Scalar or collection of country names.
-    :return: Nonmissing normalized country names.
+    :return: Recognized ISO-3 codes; unknown values provide no evidence.
     """
     if value is None:
         return set()
@@ -382,10 +384,25 @@ def normalized_country_set(value: Any) -> set[str]:
     for country in values:
         if country is None or pd.isna(country):
             continue
-        normalized = str(country).strip().casefold()
-        if normalized and normalized not in {"nan", "none", "null"}:
+        if normalized := normalize_iso_country(str(country)):
             countries.add(normalized)
     return countries
+
+
+def _author_country_sets(frame: pd.DataFrame) -> pd.Series:
+    """Use focal affiliation metadata, never the publication-wide country field.
+
+    :param frame: Prepared focal rows, possibly without cached affiliation metadata.
+    :return: At most one resolved country per row.
+    """
+    if RESOLVED_AFFILIATION_ISO3 in frame:
+        return frame[RESOLVED_AFFILIATION_ISO3].map(normalized_country_set)
+    location = frame.reindex(columns=[CITY, COUNTRY_COLUMN, AFFILIATION_COUNTRY_CODE])
+    codes = (
+        resolve_country(*(str(value) if pd.notna(value) else None for value in row)).iso3
+        for row in location.itertuples(index=False, name=None)
+    )
+    return pd.Series(({iso3} if iso3 else set() for iso3 in codes), index=frame.index)
 
 
 def union_sets(values: pd.Series) -> set[Any]:
@@ -403,16 +420,16 @@ def union_sets(values: pd.Series) -> set[Any]:
 def has_non_austrian_country(countries: set[str]) -> bool:
     """Check whether a country set includes a country other than Austria.
 
-    :param countries: Normalized country names.
+    :param countries: Validated ISO-3 country codes.
     :return: Whether any country is not Austria.
     """
-    return any(country != "austria" for country in countries)
+    return any(country != AUSTRIA_ISO3 for country in countries)
 
 
 def has_austrian_country(countries: set[str]) -> bool:
     """Check whether a country set includes Austria.
 
-    :param countries: Normalized country names.
+    :param countries: Validated ISO-3 country codes.
     :return: Whether Austria is present.
     """
-    return "austria" in countries
+    return AUSTRIA_ISO3 in countries

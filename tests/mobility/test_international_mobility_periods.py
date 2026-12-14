@@ -17,6 +17,10 @@ from acib.mobility.constants import (
     N_AWAY_YEARS_DOMESTIC,
     N_AWAY_YEARS_DOMESTIC_PERIOD,
 )
+from acib.mobility.preparation import (
+    build_affiliation_metadata,
+    prepare_author_publications,
+)
 from acib.mobility.spells import detect_publication_mobility_spell
 
 _HOME_INSTITUTION = 10
@@ -362,3 +366,40 @@ def test_missing_author_affiliation_country_is_not_misclassified_as_domestic() -
     assert result[N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD] == 0
     assert result[N_AUTHOR_AWAY_YEARS_DOMESTIC] == 0
     assert result[N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD] == 0
+
+
+def test_unresolved_affiliations_supply_no_country_evidence() -> None:
+    """Keep valid evidence on mixed papers and leave country-less away papers unclassified."""
+    affiliations = pd.DataFrame(
+        {
+            "affiliation_id": [10, 20, 30, 40, 50],
+            "affiliation_id_parent": [None, None, None, None, 10],
+            "city": ["Graz", "Graz", None, None, "Graz"],
+            "country": ["Austria", "Australia", None, "Germany", "Germany"],
+            "country_code": ["AT", "AU", "AUT", "DEU", None],
+        }
+    )
+    original = affiliations.copy()
+    article_rows = pd.DataFrame.from_records(
+        [
+            ("domestic", "2016-01-01", 20),
+            ("domestic", "2016-01-01", 30),
+            ("international", "2017-01-01", 20),
+            ("international", "2017-01-01", 30),
+            ("international", "2017-01-01", 40),
+            ("conflicting-country", "2018-01-01", 20),
+            ("missing-record", "2019-01-01", 60),
+            ("home-plus-foreign", "2020-01-01", 50),
+            ("home-plus-foreign", "2020-01-01", 40),
+        ],
+        columns=["eid", "cover_date", "author_afids"],
+    )
+    metadata = build_affiliation_metadata(affiliations)
+    prepared = prepare_author_publications(article_rows, metadata)
+    pd.testing.assert_frame_equal(affiliations, original)
+    result = detect_publication_mobility_spell(prepared, home_inst_set={_HOME_INSTITUTION})
+
+    assert result[N_AUTHOR_AWAY_YEARS_ABROAD] == 1
+    assert result[N_AUTHOR_AWAY_YEARS_DOMESTIC] == 1
+    assert result[N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD] == 1
+    assert result[N_AUTHOR_AWAY_YEARS_DOMESTIC_PERIOD] == 1

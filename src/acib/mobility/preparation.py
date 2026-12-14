@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from acib.common.geography import resolve_country
 from acib.constants import (
     AFFILIATION_ID as AFFILIATION_ID_COLUMN,
     AFFILIATION_ID_PARENT as AFFILIATION_ID_PARENT_COLUMN,
@@ -13,10 +14,14 @@ from acib.constants import (
     RESEARCHER_ID as RESEARCHER_ID_COLUMN_NAME,
 )
 from acib.mobility.constants import (
+    AFFILIATION_COUNTRY_CODE,
     ARTICLE_AFFILIATION_ID as ARTICLE_AFFILIATION_ID_COLUMN,
     ARTICLE_COVER_DATE as ARTICLE_COVER_DATE_COLUMN,
+    CITY,
+    COUNTRY,
     MOBILITY_AUTHOR_PROFILE_ID as MOBILITY_AUTHOR_PROFILE_ID_COLUMN,
     MOBILITY_INSTITUTION_KEY as MOBILITY_INSTITUTION_KEY_COLUMN,
+    RESOLVED_AFFILIATION_ISO3,
 )
 from acib.mobility.input import (
     add_mobility_author_profile_ids,
@@ -40,7 +45,17 @@ def build_affiliation_metadata(affiliations: pd.DataFrame) -> pd.DataFrame:
     existing_columns = [
         column for column in _AFFILIATION_METADATA_COLUMNS if column in affiliations
     ]
-    return affiliations[existing_columns].drop_duplicates(subset=[AFFILIATION_ID_COLUMN]).copy()
+    source_columns = existing_columns.copy()
+    if AFFILIATION_COUNTRY_CODE in affiliations:
+        source_columns.append(AFFILIATION_COUNTRY_CODE)
+    metadata = affiliations[source_columns].drop_duplicates(subset=[AFFILIATION_ID_COLUMN])
+    location = metadata.reindex(columns=[CITY, COUNTRY, AFFILIATION_COUNTRY_CODE])
+    metadata = metadata[existing_columns].copy()
+    metadata[RESOLVED_AFFILIATION_ISO3] = [
+        resolve_country(*(str(value) if pd.notna(value) else None for value in row)).iso3
+        for row in location.itertuples(index=False, name=None)
+    ]
+    return metadata
 
 
 def prepare_resolved_authors(resolved_authors: pd.DataFrame) -> pd.DataFrame:
