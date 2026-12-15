@@ -7,6 +7,7 @@ from ast import literal_eval
 from dataclasses import replace
 from json import loads
 from pathlib import Path
+from shutil import copyfile
 
 import geopandas as gpd
 import numpy as np
@@ -346,6 +347,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
     config_path = tmp_path / "pipeline.toml"
     candidate_path = tmp_path / "candidates.csv"
     article_path = tmp_path / "articles.csv"
+    reference_path = tmp_path / "references.csv"
     affiliation_path = tmp_path / "affiliations.gpkg"
     contents = (PROJECT_ROOT / "config/pipeline_synthetic.toml").read_text(encoding="utf-8")
     for stage in ("name_matching", "name_disambiguation", "mobility"):
@@ -354,6 +356,10 @@ def test_explicit_regression_builder_consumes_mobility_history(
         "data/test/synthetic/output/regression", (tmp_path / "regression").as_posix()
     )
     contents = contents.replace("data/test/synthetic/article_authors.csv", article_path.as_posix())
+    contents = contents.replace(
+        "data/test/synthetic/article_references.csv", reference_path.as_posix()
+    )
+    copyfile(fixture_dir / "article_references.csv", reference_path)
     contents = contents.replace("data/test/synthetic/scopus_authors.csv", candidate_path.as_posix())
     contents = contents.replace(
         "data/test/synthetic/author_affiliations.gpkg", affiliation_path.as_posix()
@@ -461,10 +467,14 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert result.loc[990004, "n_public"] == mobility_authors.loc[990004, "n_unique"] == 6
     assert not regression_config.outputs.latex_dir.exists()
     proxy_timestamp = proxy.stat().st_mtime_ns
+    expected_input = regression_config.outputs.regression_input.read_bytes()
+    reference_path.unlink()
+    regression_config.outputs.regression_input.unlink()
 
     build_regression_main(argv)
 
     assert proxy.stat().st_mtime_ns == proxy_timestamp
+    assert regression_config.outputs.regression_input.read_bytes() == expected_input
     proxy.write_text("wrong_column\nvalue\n", encoding="utf-8")
     with pytest.raises(SchemaErrors, match="RegressionMobilityAuthorInputSchema"):
         build_regression_main(argv)

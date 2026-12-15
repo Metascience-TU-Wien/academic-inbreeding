@@ -4,8 +4,9 @@
 
 Fixed
 
-- Regression input builds reuse an existing Mobility proxy without requiring
-  the producer's upstream data. Regression's own inputs are still required.
+- Regression input builds, including `build-regression-input`, reuse an existing
+  Mobility proxy without requiring the producer's upstream data. Regression's
+  own inputs are still required.
 - Statistical-matching balance plots use the configured threshold in the
   figure and legend. CEM-only runs no longer fit an unrelated propensity model;
   they write header-only propensity tables and do not generate overlap plots.

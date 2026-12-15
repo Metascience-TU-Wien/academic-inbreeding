@@ -39,8 +39,9 @@ def main(argv: list[str] | None = None) -> None:
     :param argv: Optional command-line arguments for programmatic invocation.
     """
     args = build_parser().parse_args(argv)
-    ensure_stage_dependencies("mobility", args.config)
     config = load_regression_config(args.config)
+    if not config.mobility_author_proxy.is_file():
+        ensure_stage_dependencies("mobility", args.config)
     if args.validate_paths:
         config.check_paths_exist()
     build_regression_inputs_from_config(config)
