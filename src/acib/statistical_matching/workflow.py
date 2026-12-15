@@ -9,7 +9,7 @@ from pathlib import Path
 from acib.pipeline.config import load_statistical_matching_config
 from acib.regression.input import read_table
 from acib.statistical_matching.config import StatisticalMatchingConfig
-from acib.statistical_matching.constants import BALANCE_THRESHOLD, DEFAULT_METHODS
+from acib.statistical_matching.constants import DEFAULT_METHODS
 from acib.statistical_matching.plots import write_matching_plots
 from acib.statistical_matching.schemas import validate_matching_input
 from acib.statistical_matching.suite import StatisticalMatchingResult, fit_suite
@@ -43,7 +43,7 @@ def run_statistical_matching(
             config.outcome_aliases,
             DEFAULT_METHODS,
             config.treatment_variable,
-            BALANCE_THRESHOLD,
+            config.balance_threshold,
             config.outputs.plots_dir,
         )
     return result

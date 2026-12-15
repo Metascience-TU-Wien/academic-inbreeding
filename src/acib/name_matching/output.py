@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from acib.constants import AFFILIATION_ID, AFFILIATION_ID_PARENT
 from acib.name_matching.config import NameMatchingConfig
 from acib.name_matching.results import NameMatchingResult
 from acib.schemas import MatchingOutputSchema
@@ -32,11 +31,7 @@ def save_name_matching_results(
 
     output = MatchingOutputSchema.validate(result.resolved_researchers, lazy=True)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    serialized_output = output.copy()
-    for column in (AFFILIATION_ID, AFFILIATION_ID_PARENT):
-        if column in serialized_output:
-            serialized_output[column] = serialized_output[column].astype("Float64")
-    serialized_output.to_csv(output_path, index=False, encoding=config.encoding)
+    output.to_csv(output_path, index=False, encoding=config.encoding)
 
 
 def validate_name_matching_output_path(

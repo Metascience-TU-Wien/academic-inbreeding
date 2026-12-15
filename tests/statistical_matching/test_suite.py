@@ -3,9 +3,11 @@
 """Behavioral tests for the statistical-matching suite."""
 
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
+from matplotlib.figure import Figure
 from pandera.errors import SchemaError
 
 from acib.regression.constants import N_COAUTHORS_50
@@ -16,8 +18,56 @@ from acib.statistical_matching.reporting import statistical_matching_console_tab
 from acib.statistical_matching.schemas import validate_matching_input, validate_output
 from acib.statistical_matching.strategies import fit_strategy
 from acib.statistical_matching.suite import StatisticalMatchingSuite, fit_suite
+from acib.statistical_matching.workflow import run_statistical_matching
 
 from .conftest import matching_config
+
+
+def test_cem_only_does_not_fit_overlap_model_and_plots_configured_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep CEM results with collinear covariates and verify the actual plot labels."""
+    data = pd.DataFrame(
+        {
+            "is_inbred": [False, True] * 8,
+            "title": ["Full Prof."] * 16,
+            "age": [20] * 8 + [40] * 8,
+            "hazen_perc_med": [40 + i % 3 + 2 * (i % 2) for i in range(16)],
+        }
+    ).assign(age_duplicate=lambda frame: frame["age"])
+    threshold = 0.21
+    config = matching_config(
+        tmp_path,
+        outcomes=("hazen_perc_med",),
+        covariates=("age", "age_duplicate"),
+        methods=("CEM",),
+        balance_threshold=threshold,
+    )
+    data.to_csv(config.input_path, index=False)
+    original_savefig = Figure.savefig
+
+    def check_balance_figure(figure: Figure, path: Path, **kwargs: Any) -> None:
+        assert path.name == "covariate_balance.png"
+        lines = [line for line in figure.axes[0].lines if line.get_linestyle() == "--"]
+        assert len(lines) == 1
+        assert list(lines[0].get_xdata()) == [threshold, threshold]
+        labels = {text.get_text() for text in figure.legends[0].get_texts()}
+        assert "Balance threshold (0.21)" in labels
+        assert "Adjusted, |SMD| ≥ 0.21" in labels
+        original_savefig(figure, path, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", check_balance_figure)
+    result = run_statistical_matching(config)
+
+    assert len(result.balanced_samples["CEM"].data) == 16
+    assert len(result.outcome_effects) == 1
+    assert "balancing" not in result.formulas
+    assert result.propensity_scores.empty and result.propensity_scores_by_method.empty
+    assert pd.read_csv(config.outputs.propensity_scores).empty
+    assert pd.read_csv(config.outputs.propensity_scores_by_method).empty
+    assert [path.name for path in config.outputs.plots_dir.glob("*.png")] == [
+        "covariate_balance.png"
+    ]
 
 
 def test_suite_runs_all_methods_and_emits_complete_results(

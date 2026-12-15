@@ -133,27 +133,16 @@ def fit_suite(data: pd.DataFrame, config: StatisticalMatchingConfig) -> Statisti
             effects.append(effect)
             means.extend(adjusted)
     effect_frame = pd.DataFrame(effects)
-    scores = pd.DataFrame(
-        {
-            config.treatment_variable: frame[config.treatment_variable],
-            "propensity_score": fit_propensity_scores(frame, config),
+    scores, method_scores = _propensity_diagnostics(frame, samples, config)
+    balancing_formulas = (
+        {}
+        if scores.empty
+        else {
+            "balancing": propensity_formula(
+                treatment=config.treatment_variable, data=frame, covariates=config.covariates
+            )
         }
     )
-    method_scores = []
-    for method, sample in samples.items():
-        selected = scores.loc[sample.data["_matching_row_id"]].reset_index(drop=True)
-        method_scores.append(
-            pd.DataFrame(
-                {
-                    "method": method,
-                    config.treatment_variable: sample.data[config.treatment_variable]
-                    .astype(bool)
-                    .reset_index(drop=True),
-                    "propensity_score": selected["propensity_score"],
-                    "weights": sample.weights,
-                }
-            )
-        )
     from acib.statistical_matching.latex import latex_tables
     from acib.statistical_matching.reporting import statistical_matching_console_table
 
@@ -171,13 +160,11 @@ def fit_suite(data: pd.DataFrame, config: StatisticalMatchingConfig) -> Statisti
         _wide(effect_frame, "std_error_display"),
         diagnostic_frame,
         {
-            "balancing": propensity_formula(
-                treatment=config.treatment_variable, data=frame, covariates=config.covariates
-            ),
+            **balancing_formulas,
             **{o: f"{o} ~ {config.treatment_variable}" for o in config.outcomes},
         },
         scores,
-        pd.concat(method_scores, ignore_index=True),
+        method_scores,
         latex_tables(effect_frame, config),
         statistical_matching_console_table(
             effect_frame,
@@ -189,6 +176,41 @@ def fit_suite(data: pd.DataFrame, config: StatisticalMatchingConfig) -> Statisti
         config.outcome_types,
         config.outcome_aliases,
     )
+
+
+def _propensity_diagnostics(
+    frame: pd.DataFrame, samples: dict[str, BalancedSample], config: StatisticalMatchingConfig
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Build overlap diagnostics without requiring an extra model for CEM alone.
+
+    :param frame: Original matching sample.
+    :param samples: Balanced samples for each fitted method.
+    :param config: Matching settings.
+    :return: Pooled and by-method score tables, empty for a CEM-only run.
+    """
+    treatment = config.treatment_variable
+    score_columns = {treatment: pd.Series(dtype=bool), "propensity_score": pd.Series(dtype=float)}
+    if config.methods == ("CEM",):
+        return pd.DataFrame(score_columns), pd.DataFrame(
+            {"method": pd.Series(dtype=str), **score_columns, "weights": pd.Series(dtype=float)}
+        )
+    scores = pd.DataFrame(
+        {treatment: frame[treatment], "propensity_score": fit_propensity_scores(frame, config)}
+    )
+    method_scores = []
+    for method, sample in samples.items():
+        selected = scores.loc[sample.data["_matching_row_id"]].reset_index(drop=True)
+        method_scores.append(
+            pd.DataFrame(
+                {
+                    "method": method,
+                    treatment: sample.data[treatment].astype(bool).reset_index(drop=True),
+                    "propensity_score": selected["propensity_score"],
+                    "weights": sample.weights,
+                }
+            )
+        )
+    return scores, pd.concat(method_scores, ignore_index=True)
 
 
 class StatisticalMatchingSuite:

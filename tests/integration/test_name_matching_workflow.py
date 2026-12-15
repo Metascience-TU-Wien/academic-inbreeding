@@ -13,18 +13,52 @@ import pandera.pandas as pa
 import pytest
 
 from acib.constants import (
+    AFFILIATION_ID,
+    AFFILIATION_ID_PARENT,
     AFFILIATION_IDS_CURRENT,
     AFFILIATION_IDS_CURRENT_PARENT,
     AUTHOR_ID,
     GIVEN_NAME_PREFERRED,
     RESEARCHER_ID,
 )
+from acib.name_disambiguation.input import validate_matching_artifact
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
 from acib.name_matching.constants import SURNAME_PREFERRED
 from acib.name_matching.input import prepare_name_matching_inputs
 from acib.name_matching.output import save_name_matching_results
+from acib.name_matching.results import NameMatchingResult
 from acib.name_matching.workflow import compute_name_matching, run_name_matching
 from acib.schemas import MatchingOutputSchema
+
+
+def test_matching_affiliation_ids_round_trip_without_float_inference(tmp_path: Path) -> None:
+    """Preserve nullable large IDs in the CSV and its downstream reader."""
+    frame = pd.DataFrame(
+        {
+            "sc_id": [1, 2],
+            "author_id": [101, 102],
+            "priority": [1, 0],
+            **dict.fromkeys(
+                MatchingOutputSchema.to_schema().columns.keys()
+                - {"sc_id", "author_id", "priority", AFFILIATION_ID, AFFILIATION_ID_PARENT},
+                None,
+            ),
+            AFFILIATION_ID: pd.array([2**53 + 1, None], dtype="Int64"),
+            AFFILIATION_ID_PARENT: pd.array([2**63 - 1, None], dtype="Int64"),
+        }
+    )
+    config = NameMatchingConfig(
+        researcher_file_path=tmp_path / "researchers.csv",
+        candidate_authors_file=tmp_path / "authors.csv",
+        outputs=NameMatchingOutputs(directory=tmp_path),
+    )
+
+    save_name_matching_results(NameMatchingResult(frame), config)
+    loaded = validate_matching_artifact(config.outputs.resolved_researchers)
+    pd.testing.assert_frame_equal(
+        loaded[[AFFILIATION_ID, AFFILIATION_ID_PARENT]],
+        frame[[AFFILIATION_ID, AFFILIATION_ID_PARENT]],
+    )
 
 
 def test_run_name_matching_restores_metadata_and_preserves_matches(tmp_path: Path) -> None:

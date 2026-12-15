@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+Fixed
+
+- Regression input builds reuse an existing Mobility proxy without requiring
+  the producer's upstream data. Regression's own inputs are still required.
+- Statistical-matching balance plots use the configured threshold in the
+  figure and legend. CEM-only runs no longer fit an unrelated propensity model;
+  they write header-only propensity tables and do not generate overlap plots.
+  Use a separate output directory to avoid confusing plots from earlier runs.
+- Matching CSV exports and their downstream readers preserve nullable affiliation
+  IDs as integers, including those outside the exact `Float64` integer range.
+  Readers still accept legacy IDs with a zero-only decimal suffix.
+
 [v0.11.0] – 2026-11-23
 
 Added

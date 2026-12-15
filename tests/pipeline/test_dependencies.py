@@ -129,6 +129,7 @@ def test_regression_ensures_mobility_only_when_rebuilding_inputs(
     article_author.touch()
     config = SimpleNamespace(
         rebuild_input=True,
+        mobility_author_proxy=tmp_path / "mobility.csv",
         article_author_file_path=article_author,
         article_impact_file_path=None,
         disruption_indicator_file_path=None,
@@ -142,8 +143,39 @@ def test_regression_ensures_mobility_only_when_rebuilding_inputs(
     assert calls == ["mobility"]
 
 
-def test_statistical_matching_builds_missing_regression_input_without_model_run(
+def test_regression_reuses_mobility_without_its_upstream_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A present proxy needs no upstream sources, but the article input still does."""
+    proxy = tmp_path / "mobility.csv"
+    articles = tmp_path / "articles.parquet"
+    proxy.write_text("unchanged", encoding="utf-8")
+    articles.touch()
+    config = SimpleNamespace(
+        rebuild_input=True,
+        mobility_author_proxy=proxy,
+        article_author_file_path=articles,
+        article_impact_file_path=None,
+        disruption_indicator_file_path=None,
+    )
+    monkeypatch.setattr(dependencies, "load_regression_config", lambda _: config)
+    monkeypatch.setattr(
+        dependencies,
+        "load_mobility_config",
+        lambda _: pytest.fail("A present mobility proxy must not traverse upstream inputs"),
+    )
+
+    dependencies.ensure_stage_dependencies("regression", "unused.toml")
+
+    assert proxy.read_text(encoding="utf-8") == "unchanged"
+    articles.unlink()
+    with pytest.raises(FileNotFoundError, match="article_author_file_path"):
+        dependencies.ensure_stage_dependencies("regression", "unused.toml")
+
+
+@pytest.mark.parametrize("existing_proxy", [False, True])
+def test_statistical_matching_builds_missing_regression_input_without_model_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_proxy: bool
 ) -> None:
     article_author = tmp_path / "articles.parquet"
     article_author.touch()
@@ -158,7 +190,11 @@ def test_statistical_matching_builds_missing_regression_input_without_model_run(
         regression_input_diagnostics=diagnostics[2],
     )
     matching_config = SimpleNamespace(input_path=regression_input)
+    proxy = tmp_path / "mobility.csv"
+    if existing_proxy:
+        proxy.touch()
     regression_config = SimpleNamespace(
+        mobility_author_proxy=proxy,
         article_author_file_path=article_author,
         article_impact_file_path=None,
         disruption_indicator_file_path=None,
@@ -179,4 +215,12 @@ def test_statistical_matching_builds_missing_regression_input_without_model_run(
 
     dependencies.ensure_stage_dependencies("statistical_matching", "unused.toml")
 
-    assert calls == ["mobility", "regression-input-build"]
+    expected = (
+        ["regression-input-build"]
+        if existing_proxy
+        else [
+            "mobility",
+            "regression-input-build",
+        ]
+    )
+    assert calls == expected

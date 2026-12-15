@@ -67,10 +67,14 @@ from acib.name_disambiguation.constants import (
 )
 from acib.name_disambiguation.parsing import parse_subject_areas
 from acib.name_matching.constants import NAME
-from acib.schemas.matching import MatchingOutputSchema
+from acib.schemas.matching import (
+    MATCHING_AFFILIATION_ID_DTYPES,
+    validate_matching_csv_rows,
+)
 from acib.schemas.researchers import ResearcherDisambiguationSelectionSchema
 
 _RESEARCHER_METADATA_STRING_DTYPES = {
+    **MATCHING_AFFILIATION_ID_DTYPES,
     "person_functions": "string",
     "institute_link": "string",
     "person_location_link": "string",
@@ -107,12 +111,11 @@ def load_mobility_inputs(config: MobilityConfig) -> MobilityInputs:
     authors = ResearcherDisambiguationSelectionSchema.validate(
         _read_mobility_dataframe(config.authors), lazy=True
     )
-    researcher_metadata = MatchingOutputSchema.validate(
+    researcher_metadata = validate_matching_csv_rows(
         _read_mobility_dataframe(
             config.researcher_metadata,
             dtype=_RESEARCHER_METADATA_STRING_DTYPES,
-        ),
-        lazy=True,
+        )
     )
     articles = MobilityArticleAuthorSchema.validate(
         _read_mobility_dataframe(config.article_author), lazy=True

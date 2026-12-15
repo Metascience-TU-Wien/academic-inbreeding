@@ -42,7 +42,11 @@ from acib.name_matching.constants import (
 )
 from acib.name_matching.workflow import prepare_scopus_author_affiliations
 from acib.schemas.affiliations import parse_nullable_affiliation_ids
-from acib.schemas.matching import MatchingOutputSchema
+from acib.schemas.matching import (
+    MATCHING_AFFILIATION_ID_DTYPES,
+    MatchingOutputSchema,
+    validate_matching_csv_rows,
+)
 from acib.schemas.publications import (
     ArticleAuthorEvidenceSchema,
     ArticleReferenceSchema,
@@ -61,8 +65,8 @@ def validate_matching_artifact(path: str | Path) -> pd.DataFrame:
     if not artifact.is_file():
         raise FileNotFoundError(f"Name-matching upstream artifact is missing: {artifact}")
     try:
-        frame = pd.read_csv(artifact, low_memory=False)
-        return MatchingOutputSchema.validate(frame, lazy=True)
+        frame = pd.read_csv(artifact, low_memory=False, dtype=MATCHING_AFFILIATION_ID_DTYPES)
+        return validate_matching_csv_rows(frame)
     except Exception as exc:
         raise ValueError(f"Invalid name-matching upstream artifact {artifact}: {exc}") from exc
 

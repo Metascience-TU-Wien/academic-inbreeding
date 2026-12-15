@@ -18,6 +18,7 @@ from acib.constants import (
     AFFILIATION_IDS_CURRENT,
     AFFILIATION_IDS_CURRENT_PARENT,
     AFFILIATION_NAME,
+    AFFILIATION_PARENT_COLUMNS,
     AFFILIATION_PARENT_SOURCE,
     AFFILIATION_UMBRELLA_ID,
     AUTHOR_ID,
@@ -44,6 +45,24 @@ from acib.name_matching.constants import (
     RESEARCHER_NAME,
     RESEARCHER_SURNAME,
 )
+from acib.schemas.affiliations import parse_nullable_affiliation_ids
+
+MATCHING_AFFILIATION_ID_DTYPES = dict.fromkeys(
+    (AFFILIATION_ID, *AFFILIATION_PARENT_COLUMNS), "string"
+)
+
+
+def validate_matching_csv_rows(frame: pd.DataFrame) -> pd.DataFrame:
+    """Parse affiliation fields read as text before validating the matching contract.
+
+    :param frame: CSV rows with affiliation IDs read without float inference.
+    :return: Validated matching rows with nullable integer affiliation IDs.
+    :raises ValueError: If an affiliation ID is not a valid integer token.
+    """
+    for column in MATCHING_AFFILIATION_ID_DTYPES:
+        if column in frame:
+            frame[column] = parse_nullable_affiliation_ids(frame[column])
+    return MatchingOutputSchema.validate(frame, lazy=True)
 
 
 class MatchingOutputSchema(pa.DataFrameModel):

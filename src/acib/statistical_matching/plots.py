@@ -15,7 +15,7 @@ matplotlib.use("Agg")
 
 from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.ticker import FixedLocator, MultipleLocator
+from matplotlib.ticker import AutoMinorLocator, FixedLocator, MultipleLocator
 
 from acib.statistical_matching.constants import (
     ABSOLUTE_OUTCOME_EFFECTS_FIGURE_FILENAME,
@@ -76,11 +76,13 @@ def write_matching_plots(
     threshold: float,
     directory: Path,
 ) -> tuple[Path, ...]:
-    """Write the three diagnostics figures and the optional absolute effect figure."""
+    """Write balance, available propensity diagnostics, and absolute effects."""
     directory.mkdir(parents=True, exist_ok=True)
     paths = [write_balance_plot(balance, balance_summary, directory, method_order, threshold)]
-    paths.append(_write_propensity(propensity, directory, treatment))
-    paths.append(_write_method_overlap(by_method, directory, treatment, method_order))
+    if not propensity.empty:
+        paths.append(_write_propensity(propensity, directory, treatment))
+    if not by_method.empty:
+        paths.append(_write_method_overlap(by_method, directory, treatment, method_order))
     if absolute_outcomes:
         plotted = effects.loc[effects["outcome"].isin(absolute_outcomes)]
         if not plotted.empty:
@@ -192,9 +194,13 @@ def write_balance_plot(
                 "alpha": 0.92,
             },
         )
-        ax.set_xlim(0, 0.4)
-        ax.xaxis.set_major_locator(FixedLocator(np.arange(0, 0.401, 0.1).tolist()))
-        ax.xaxis.set_minor_locator(MultipleLocator(0.05))
+        upper_limit = max(0.4, threshold * 1.05)
+        ax.set_xlim(0, upper_limit)
+        if upper_limit == 0.4:
+            ax.xaxis.set_major_locator(FixedLocator(np.arange(0, 0.401, 0.1).tolist()))
+            ax.xaxis.set_minor_locator(MultipleLocator(0.05))
+        else:
+            ax.xaxis.set_minor_locator(AutoMinorLocator(2))
         ax.set_axisbelow(True)
         ax.grid(axis="x", color=_GRID, linewidth=0.8)
         ax.grid(axis="x", which="minor", color=_GRID, linewidth=0.45, alpha=0.65)
@@ -227,6 +233,7 @@ def write_balance_plot(
         fontsize=13,
         color=_TEXT,
     )
+    threshold_label = f"{threshold:.2f}" if round(threshold, 2) == threshold else str(threshold)
     handles = [
         Line2D(
             [0],
@@ -257,7 +264,7 @@ def write_balance_plot(
             markerfacecolor=_IMBALANCED,
             markeredgecolor="white",
             markersize=7,
-            label="Adjusted, |SMD| ≥ 0.10",
+            label=f"Adjusted, |SMD| ≥ {threshold_label}",
         ),
         Line2D(
             [0],
@@ -265,7 +272,7 @@ def write_balance_plot(
             color=_THRESHOLD,
             linewidth=1.8,
             linestyle="--",
-            label="Balance threshold (0.10)",
+            label=f"Balance threshold ({threshold_label})",
         ),
     ]
     fig.legend(
