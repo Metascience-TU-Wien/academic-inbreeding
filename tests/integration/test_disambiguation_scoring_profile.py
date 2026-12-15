@@ -19,7 +19,7 @@ from acib.name_matching.config import NameMatchingConfig
 from acib.name_matching.constants import RESEARCHER_GIVEN_NAME, RESEARCHER_SURNAME
 from acib.pipeline.config import PROJECT_ROOT, load_name_disambiguation_config
 
-_DEFAULT_PROFILE = "config/name_disambiguation_scoring.toml"
+_DEFAULT_PROFILE = "tests/integration/fixtures/disambiguation_default_scoring.toml"
 
 
 @pytest.fixture
@@ -382,7 +382,7 @@ def test_cli_preferred_given_name_variant_does_not_restore_exact_name_weight(
     assert config.matching_output.read_bytes() == upstream
 
 
-def test_default_profile_reproduces_legacy_artifacts(
+def test_explicit_default_profile_matches_implicit_defaults(
     configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Load a root-relative profile from another CWD and preserve all artifacts."""

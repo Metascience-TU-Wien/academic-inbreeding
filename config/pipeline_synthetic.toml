@@ -17,8 +17,7 @@ directory = "data/output/synthetic/name_matching"
 
 [name_disambiguation]
 enable_reporting = false
-same_author_score_threshold = 6.0
-possible_author_score_threshold = 3.0
+scoring_file = "config/name_disambiguation_scoring.toml"
 max_workers = 1
 
 [name_disambiguation.outputs]

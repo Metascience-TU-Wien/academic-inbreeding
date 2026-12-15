@@ -1,0 +1,21 @@
+# Benchmark 02 pair-scoring profile. Use from [name_disambiguation]:
+# scoring_file = "config/name_disambiguation_scoring.toml"
+# Remove the four inline threshold settings when opting in.
+
+[thresholds]
+same_author_score_threshold = 6.0
+possible_author_score_threshold = 3.0
+weighted_asjc_min_publications = 8
+weighted_asjc_merge_threshold = 8.0
+
+[weights]
+current_affiliation_id_match = 3.0
+journal_match = 5.0
+publication_address_match = 1.0
+exact_transposed_name_match = 3.0
+parent_asjc_overlap = 2.0
+shortened_primary_surname = -3.0
+
+[rules]
+require_strong_anchor_for_initial_only_given_name_match = false
+max_publication_gap_years = 26
