@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from acib.common.tables import read_table
 from acib.pipeline.config import load_statistical_matching_config
-from acib.regression.input import read_table
 from acib.statistical_matching.config import StatisticalMatchingConfig
 from acib.statistical_matching.constants import DEFAULT_METHODS
 from acib.statistical_matching.plots import write_matching_plots

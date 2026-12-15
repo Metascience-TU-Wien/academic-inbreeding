@@ -31,6 +31,7 @@ from acib.regression.constants import (
     DEFAULT_REGRESSION_DEPENDENT_VARIABLES,
 )
 from acib.regression.data import (
+    add_zinb_inflation_columns,
     model_frame,
     prepare_regression_data,
     required_columns_from_formula,
@@ -183,18 +184,12 @@ def fit_regression_models(
             formulas[f"{dependent_variable}_{spec.model_id}"] = formula
             model_data = model_frame(prepared, formula=formula, drop_missing=drop_missing)
             if outcome_model_type == "zinb":
-                inflation_columns = required_columns_from_formula(inflation_formula)
-                missing = sorted(column for column in inflation_columns if column not in prepared)
-                if missing:
-                    raise KeyError(
-                        f"Missing regression input column(s) for ZINB inflation formula "
-                        f"{inflation_formula!r}: {missing}"
-                    )
-                for column in inflation_columns:
-                    if column not in model_data:
-                        model_data[column] = prepared.loc[model_data.index, column]
-                if drop_missing:
-                    model_data = model_data.dropna()
+                model_data = add_zinb_inflation_columns(
+                    model_data,
+                    data=prepared,
+                    inflation_formula=inflation_formula,
+                    drop_missing=drop_missing,
+                )
             if model_data.empty:
                 _logger.warning("Skipping regression model with no complete rows", formula=formula)
                 continue

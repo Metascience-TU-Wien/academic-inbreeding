@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import structlog
 
+from acib.common.tables import read_table as read_configured_table
 from acib.common.titles import (
     TITLE_CLASS_COLUMN,
     TITLE_OUTPUT_COLUMN,
@@ -127,15 +128,12 @@ class RegressionInputBuildResult:
 
 
 def read_table(path: str | Path) -> pd.DataFrame:
-    """Read a CSV or Parquet table from disk.
+    """Read a CSV or Parquet regression table using the existing defaults.
 
     :param path: Input table path.
     :return: Loaded table.
     """
-    table_path = Path(path)
-    return (
-        pd.read_parquet(table_path) if table_path.suffix == ".parquet" else pd.read_csv(table_path)
-    )
+    return read_configured_table(path)
 
 
 def build_regression_input(

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from acib.common.asjc import parse_subject_area_code
 from acib.common.geography import CityCountry
 from acib.constants import (
     ARTICLE_COVER_DATE,
@@ -684,29 +685,6 @@ def general_article_subject_areas(codes: set[int]) -> dict[int, str]:
         if taxonomy_entry is not None:
             result[parent_code] = taxonomy_entry.description
     return dict(sorted(result.items()))
-
-
-def parse_subject_area_code(value: object) -> int | None:
-    """Parse a finite integral ASJC code while excluding zero.
-
-    :param value: Candidate code value.
-    :return: Integral nonzero code, or ``None`` for invalid values.
-    """
-    if value is None:
-        return None
-    try:
-        if pd.isna(value):
-            return None
-    except (TypeError, ValueError):
-        pass
-    try:
-        numeric_code = float(str(value).strip())
-    except ValueError:
-        return None
-    if not numeric_code.is_integer():
-        return None
-    code = int(numeric_code)
-    return code if code != 0 else None
 
 
 def attach_article_references(

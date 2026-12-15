@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import math
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -20,12 +19,14 @@ import pandas as pd
 import structlog
 
 from acib.common.affiliations import select_affiliation_parent_ids
+from acib.common.asjc import parse_subject_area_code
 from acib.common.scopus_history import (
     normalize_scopus_author_id,
     parse_scopus_history,
     resolve_scopus_aliases,
     selected_scopus_history_claims,
 )
+from acib.common.tables import read_table
 from acib.constants import (
     AFFILIATION_ID,
     AFFILIATION_ID_PARENT,
@@ -144,9 +145,7 @@ def _read_mobility_dataframe(
     :param dtype: Optional CSV column dtypes.
     :return: Loaded table.
     """
-    if path.suffix == ".parquet":
-        return pd.read_parquet(path)
-    return pd.read_csv(path, low_memory=False, dtype=dtype)
+    return read_table(path, low_memory=False, dtype=dtype)
 
 
 def _read_mobility_geodataframe(path: Path) -> pd.DataFrame:
@@ -434,25 +433,6 @@ def parse_subject_area_code_tokens(value: str) -> set[int]:
         for token in value.replace(";", ",").split(",")
         if (code := parse_subject_area_code(token)) is not None
     }
-
-
-def parse_subject_area_code(value: Any) -> int | None:
-    """Parse a finite, nonzero integral subject-area code."""
-    if value is None:
-        return None
-    try:
-        if pd.isna(value):
-            return None
-    except (TypeError, ValueError):
-        pass
-    try:
-        numeric = float(str(value).strip())
-    except ValueError:
-        return None
-    if not math.isfinite(numeric) or not numeric.is_integer():
-        return None
-    code = int(numeric)
-    return code if code != 0 else None
 
 
 def normalize_identifier(value: Any) -> str | None:

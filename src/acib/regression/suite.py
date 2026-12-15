@@ -22,10 +22,10 @@ from acib.regression.constants import (
     RELATIVE_PERFORMANCE_OUTCOMES,
 )
 from acib.regression.data import (
+    add_zinb_inflation_columns,
     dependent_variable_descriptives,
     model_frame,
     prepare_regression_data,
-    required_columns_from_formula,
 )
 from acib.regression.descriptives import descriptive_statistics_latex_table
 from acib.regression.fit_quality import PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD
@@ -518,18 +518,12 @@ class RegressionSuite:
         frame = model_frame(data, formula=formula, drop_missing=self.config.drop_missing)
         if model_type == "zinb":
             inflation_formula = transform_formula(inflation_formula, transformations)
-            columns = required_columns_from_formula(inflation_formula)
-            missing = sorted(column for column in columns if column not in self.data)
-            if missing:
-                raise KeyError(
-                    "Missing regression input column(s) for ZINB inflation formula "
-                    f"{inflation_formula!r}: {missing}"
-                )
-            for column in columns:
-                if column not in frame:
-                    frame[column] = self.data.loc[frame.index, column]
-            if self.config.drop_missing:
-                frame = frame.dropna()
+            frame = add_zinb_inflation_columns(
+                frame,
+                data=self.data,
+                inflation_formula=inflation_formula,
+                drop_missing=self.config.drop_missing,
+            )
         if frame.empty:
             _logger.warning("Skipping regression model with no complete rows", formula=formula)
             return None

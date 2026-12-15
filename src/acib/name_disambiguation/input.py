@@ -11,6 +11,7 @@ import pandas as pd
 
 from acib.common.geography import CityCountry
 from acib.common.names import normalize_person_name
+from acib.common.tables import read_table
 from acib.constants import AFFILIATION_ID, AUTHOR_ID, GIVEN_NAME, SUBJECT_AREAS, SURNAME
 from acib.name_disambiguation.asjc import asjc_entry
 from acib.name_disambiguation.author_addresses import (
@@ -78,14 +79,12 @@ def read_dataframe(path: Path) -> pd.DataFrame:
     :return: Dataset rows without changing source column names.
     :raises ValueError: If the file cannot be read or has an unsupported extension.
     """
+    if path.suffix.casefold() not in {".csv", ".parquet"}:
+        raise ValueError(f"Unsupported input format for {path}; expected CSV or Parquet")
     try:
-        if path.suffix.casefold() == ".parquet":
-            return pd.read_parquet(path)
-        if path.suffix.casefold() == ".csv":
-            return pd.read_csv(path, low_memory=False)
+        return read_table(path, low_memory=False, case_insensitive_suffix=True)
     except (OSError, ValueError, ImportError) as exc:
         raise ValueError(f"Could not read configured input {path}: {exc}") from exc
-    raise ValueError(f"Unsupported input format for {path}; expected CSV or Parquet")
 
 
 def prepare_name_disambiguation_inputs(

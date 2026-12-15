@@ -9,6 +9,7 @@ from typing import Any
 
 import pandas as pd
 
+from acib.common.affiliations import lookup_university_affiliation_ids
 from acib.constants import (
     EID as EID_COLUMN,
     UNIVERSITY_NAME as UNIVERSITY_NAME_COLUMN,
@@ -63,17 +64,7 @@ def scopus_affiliation_ids_for_university(
         return []
 
     id_mapping = SCOPUS_ID_MAPPING if mapping is None else mapping
-    mapped_ids = id_mapping.get(name)
-    if mapped_ids is None:
-        normalized_name = name.casefold()
-        mapped_ids = next(
-            (
-                ids
-                for mapped_name, ids in id_mapping.items()
-                if mapped_name.casefold() == normalized_name
-            ),
-            [],
-        )
+    mapped_ids = lookup_university_affiliation_ids(name, id_mapping)
     return sorted(normalized_int_set(mapped_ids))
 
 

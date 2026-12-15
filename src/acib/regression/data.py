@@ -126,6 +126,31 @@ def model_frame(data: pd.DataFrame, *, formula: str, drop_missing: bool) -> pd.D
     return frame.dropna() if drop_missing else frame
 
 
+def add_zinb_inflation_columns(
+    frame: pd.DataFrame, *, data: pd.DataFrame, inflation_formula: str, drop_missing: bool
+) -> pd.DataFrame:
+    """Complete an existing count-model frame with aligned ZINB predictors.
+
+    :param frame: Model data to extend, retaining its row and column order.
+    :param data: Prepared source data with the inflation predictors.
+    :param inflation_formula: Already transformed inflation formula.
+    :param drop_missing: Whether to discard incomplete rows after extending the frame.
+    :return: Extended frame, filtered if requested.
+    :raises KeyError: If the prepared data lacks a required inflation column.
+    """
+    columns = required_columns_from_formula(inflation_formula)
+    missing = sorted(column for column in columns if column not in data)
+    if missing:
+        raise KeyError(
+            f"Missing regression input column(s) for ZINB inflation formula {inflation_formula!r}: "
+            f"{missing}"
+        )
+    for column in columns:
+        if column not in frame:
+            frame[column] = data.loc[frame.index, column]
+    return frame.dropna() if drop_missing else frame
+
+
 def _mobility_ratio_input(data: pd.DataFrame, column: str) -> pd.Series:
     """Validate an original count or duration without truncating ratios above one."""
     raw = data[column]

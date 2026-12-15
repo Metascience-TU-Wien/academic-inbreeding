@@ -13,6 +13,7 @@ from typing import Any
 import pandas as pd
 import structlog
 
+from acib.common.affiliations import lookup_university_affiliation_ids
 from acib.common.geography import CityCountry
 from acib.common.names import given_tokens, split_name
 from acib.constants import (
@@ -1161,17 +1162,7 @@ def scopus_affiliation_ids_for_university(university_name: str) -> list[str]:
     if not university_name:
         return []
 
-    mapped_ids = SCOPUS_ID_MAPPING.get(university_name)
-    if mapped_ids is None:
-        normalized_university_name = university_name.casefold()
-        mapped_ids = next(
-            (
-                ids
-                for mapped_university_name, ids in SCOPUS_ID_MAPPING.items()
-                if mapped_university_name.casefold() == normalized_university_name
-            ),
-            [],
-        )
+    mapped_ids = lookup_university_affiliation_ids(university_name, SCOPUS_ID_MAPPING)
 
     normalized_ids = {
         normalized_id
