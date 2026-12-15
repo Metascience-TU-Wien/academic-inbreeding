@@ -2,6 +2,7 @@
 
 from ast import literal_eval
 from pathlib import Path
+from shutil import copyfile
 
 import geopandas as gpd
 import pandas as pd
@@ -109,9 +110,7 @@ def test_mobility_cli_builds_absent_upstream_artifacts_and_reuses_existing_ones(
         mobility_main(["--config", str(config_path)])
     assert not matching.outputs.resolved_researchers.exists()
     assert not disambiguation.outputs.final_author_selection.exists()
-    pd.read_csv(fixture_dir / "article_authors.csv").assign(subtype="ar").to_csv(
-        article_path, index=False
-    )
+    copyfile(fixture_dir / "article_authors.csv", article_path)
 
     mobility_main(["--config", str(config_path), "--validate-paths"])
 

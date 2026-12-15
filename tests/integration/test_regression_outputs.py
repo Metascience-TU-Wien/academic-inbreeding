@@ -348,8 +348,11 @@ def test_explicit_regression_builder_consumes_mobility_history(
     article_path = tmp_path / "articles.csv"
     affiliation_path = tmp_path / "affiliations.gpkg"
     contents = (PROJECT_ROOT / "config/pipeline_synthetic.toml").read_text(encoding="utf-8")
-    for stage in ("name_matching", "name_disambiguation", "mobility", "regression"):
+    for stage in ("name_matching", "name_disambiguation", "mobility"):
         contents = contents.replace(f"data/output/synthetic/{stage}", (tmp_path / stage).as_posix())
+    contents = contents.replace(
+        "data/test/synthetic/output/regression", (tmp_path / "regression").as_posix()
+    )
     contents = contents.replace("data/test/synthetic/article_authors.csv", article_path.as_posix())
     contents = contents.replace("data/test/synthetic/scopus_authors.csv", candidate_path.as_posix())
     contents = contents.replace(
@@ -406,7 +409,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
         regression_cli.main(variant_argv)
     assert not regression_config.mobility_author_proxy.exists()
     assert not regression_config.outputs.regression_input.exists()
-    articles = pd.read_csv(fixture_dir / "article_authors.csv").assign(subtype="ar")
+    articles = pd.read_csv(fixture_dir / "article_authors.csv")
     affiliation = str(affiliation)
     extra = pd.DataFrame(
         [
