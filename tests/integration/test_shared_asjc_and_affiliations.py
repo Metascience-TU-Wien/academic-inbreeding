@@ -9,7 +9,12 @@ import pandas as pd
 import pytest
 
 from acib.mobility import classification, input as mobility_input
-from acib.name_disambiguation import parsing, scoring_context, service
+from acib.name_disambiguation import (
+    parsing,
+    scoring_context,
+    selection_evidence,
+    service,
+)
 
 
 @pytest.mark.parametrize(
@@ -89,7 +94,7 @@ def test_university_lookup_preserves_match_precedence_and_stage_contracts(
         "null": [701],
     }
     monkeypatch.setattr(classification, "SCOPUS_ID_MAPPING", mapping)
-    monkeypatch.setattr(service, "SCOPUS_ID_MAPPING", mapping)
+    monkeypatch.setattr(selection_evidence, "SCOPUS_ID_MAPPING", mapping)
     assert classification.scopus_affiliation_ids_for_university(name) == mobility_ids
     assert service.scopus_affiliation_ids_for_university(name) == disambiguation_ids
 
