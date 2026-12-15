@@ -134,7 +134,16 @@ def _detect_inbreeding_proxy(
         else publication_history_years is not None
         and publication_history_years >= min_publication_history_years
     )
+    # Apply profile-level review checks before assigning either proxy.
+    review_status = None
     if normalized_bool(first_value(frame=author_match, column=AUTHOR_PROFILE_AMBIGUOUS_COLUMN)):
+        review_status = "manual_review_overlapping_selected_author_profile"
+    elif (
+        publication_history_years is not None
+        and publication_history_years > _MAX_PLAUSIBLE_PUBLICATION_HISTORY_YEARS
+    ):
+        review_status = "manual_review_publication_history_too_long"
+    if review_status is not None:
         if inbreeding_detection_method == "institution_publication_share":
             method = inbreeding_detection_method
         elif enable_university_affiliation_inbreeding_detection:
@@ -144,7 +153,7 @@ def _detect_inbreeding_proxy(
         return InbreedingDetection(
             is_inbreeding_proxy=None,
             method=method,
-            status="manual_review_overlapping_selected_author_profile",
+            status=review_status,
             manual_review_required=True,
             university_affiliation_ids=[],
             last_university_affiliation_overlap_ids=[],
@@ -211,37 +220,6 @@ def _detect_inbreeding_proxy(
             min_publication_history_requirement_met=min_history_met,
             target_in_early_window=None,
         )
-    if (
-        publication_history_years is not None
-        and publication_history_years > _MAX_PLAUSIBLE_PUBLICATION_HISTORY_YEARS
-    ):
-        return InbreedingDetection(
-            is_inbreeding_proxy=None,
-            method=(
-                "university_first_publication_affiliation"
-                if enable_university_affiliation_inbreeding_detection
-                else "first_last_intersection"
-            ),
-            status="manual_review_publication_history_too_long",
-            manual_review_required=True,
-            university_affiliation_ids=[],
-            last_university_affiliation_overlap_ids=[],
-            estimated_first_affiliation_ids=[],
-            estimated_first_affiliation_counts={},
-            first_university_affiliation_overlap_ids=[],
-            first_affiliation_publication_count_required=first_affiliation_publication_count,
-            first_affiliation_publication_count_observed=0,
-            early_affiliation_method=early_affiliation_method,
-            first_affiliation_year_count=first_affiliation_year_count,
-            first_publication_year=observed_first_year,
-            early_window_end_year=None,
-            n_publications_in_early_window=None,
-            publication_history_years=publication_history_years,
-            min_publication_history_years=min_publication_history_years,
-            min_publication_history_requirement_met=min_history_met,
-            target_in_early_window=None,
-        )
-
     if not enable_university_affiliation_inbreeding_detection:
         return InbreedingDetection(
             is_inbreeding_proxy=bool(shared_set),

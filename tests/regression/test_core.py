@@ -886,6 +886,17 @@ def test_alternative_estimators_keep_the_ols_sample_and_scale_mwpr(family: str) 
     pd.testing.assert_series_equal(
         alternative.model_data["hazen_perc_med"], ols.model_data["hazen_perc_med"]
     )
+    if family == "huber":
+        table = model_comparison_latex_table(
+            {("hazen_perc_med", "m1"): alternative},
+            dependent_variable="hazen_perc_med",
+            model_ids=("m1",),
+        )
+        assert (
+            "Standard errors are based on the H1 covariance estimator for Huber robust "
+            r"regression; p-values are from two-sided tests based on the standard normal "
+            r"distribution ($z$-tests)." in table
+        )
 
 
 @pytest.mark.parametrize(
@@ -1639,7 +1650,7 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
         }
     )
     table = descriptive_statistics_latex_table(data)
-    assert "\nmwPR\n& 50.0 & -- & 50.0 & 50.0\n& 65.0 & 7.1 & 60.0 & 70.0" in table
+    assert "\nmwPR\n& 50.0 & 50.0 & 50.0 & 50.0 & 50.0\n& 62.5 & 65.0 & 67.5 & 60.0 & 70.0" in table
     assert r"\addlinespace[4pt]" "\n\n" r"Coauthor majority coverage, \(n\) (\%)" in table
     assert r"\addlinespace[4pt]" "\n\n" r"Academic title, \(n\) (\%)" in table
     assert r"\vspace{2mm}" in table
@@ -1648,36 +1659,48 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
         r"\caption{Descriptive statistics of the professor-level analytical sample by "
         r"academic inbreeding status (\(n=3\))}" in table
     )
-    assert r"\multicolumn{4}{c}{\textbf{Non-inbred}}" in table
-    assert r"\multicolumn{4}{c}{\textbf{Inbred}}" in table
-    assert r"Professors, \(n\) & \multicolumn{4}{l}{1} & \multicolumn{4}{l}{2}" in table
-    assert r"PP(top 10\%) (\%) & 10.0 & -- & 10.0 & 10.0 & 25.0 & 7.1 & 20.0 & 30.0" in table
-    assert r"Publications & 4 & -- & 4 & 4 & 7 & 1 & 6 & 8" in table
+    assert r"\multicolumn{5}{c@{\hspace{12pt}}}{\textbf{Non-inbred}}" in table
+    assert r"\multicolumn{5}{c}{\textbf{Inbred}}" in table
+    assert r"*{5}{l} @{\hspace{13pt}} *{5}{l}" in table
+    assert r"\cmidrule(lr){2-6} \cmidrule(lr){7-11}" in table
+    assert r"\textbf{P25} & \textbf{P50} & \textbf{P75}" in table
+    assert (
+        r"Professors, \(n\) & \multicolumn{5}{l@{\hspace{12pt}}}{1} & \multicolumn{5}{l}{2}"
+        in table
+    )
+    assert (
+        r"PP(top 10\%) (\%) & 10.0 & 10.0 & 10.0 & 10.0 & 10.0"
+        r" & 22.5 & 25.0 & 27.5 & 20.0 & 30.0" in table
+    )
+    assert "Publications & 4 & 4 & 4 & 4 & 4 & 6.5 & 7 & 7.5 & 6 & 8" in table
     assert r"P(top 10\%) &" in table
     assert r"P(top 5\%) &" in table
     assert r"P(top 1\%) &" in table
     assert r"Co-affiliation share (\%)" in table
     assert "Mean coauthors per publication [-]" not in table
     assert r"\textbf{Covariates}" in table
-    assert "Median coauthors & 1.00 & -- & 1.00 & 1.00 & 4.00 & 1.41 & 3.00 & 5.00" in table
-    assert r"Coauthor core size ($>50\%$) & 1.0 & -- & 1 & 1 & 3.0 & 1.4 & 2 & 4" in table
+    assert "Median coauthors & 1.0 & 1.0 & 1.0 & 1.0 & 1.0 & 3.5 & 4.0 & 4.5 & 3.0 & 5.0" in table
+    assert r"Coauthor core size ($>50\%$) & 1 & 1 & 1 & 1 & 1 & 2.5 & 3 & 3.5 & 2 & 4" in table
     assert (
-        r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{4}{l}{1 (100.0)}"
-        r" & \multicolumn{4}{l}{1 (50.0)}" in table
+        r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{5}{l@{\hspace{12pt}}}{1 (100.0)}"
+        r" & \multicolumn{5}{l}{1 (50.0)}" in table
     )
     assert "physics_share" not in table
     assert "Domestic mobility (years)" in table
     assert "International mobility (years)" in table
     assert "First publication year &" in table
     assert (
-        r"\quad Full Prof. & \multicolumn{4}{l}{1 (100.0)} & "
-        r"\multicolumn{4}{l}{1 (50.0)}" in table
+        r"\quad Full Prof. & \multicolumn{5}{l@{\hspace{12pt}}}{1 (100.0)} & "
+        r"\multicolumn{5}{l}{1 (50.0)}" in table
     )
-    assert r"\quad Ao.\ Prof. & \multicolumn{4}{l}{0 (0.0)} & \multicolumn{4}{l}{1 (50.0)}" in table
+    assert (
+        r"\quad Ao.\ Prof. & \multicolumn{5}{l@{\hspace{12pt}}}{0 (0.0)}"
+        r" & \multicolumn{5}{l}{1 (50.0)}" in table
+    )
     assert r"\textit{Notes.}" in table
     assert (
-        "Numerical variables are summarized by mean, standard deviation (SD), minimum, and maximum"
-        in table
+        "Numerical variables are summarized by the 25th percentile (P25), "
+        "50th percentile (P50; median), 75th percentile (P75), minimum, and maximum" in table
     )
     assert "mean weighted Hazen percentile rank (mwPR) is reported in percentile points" in table
     assert r"\textbf{Relative citation-impact indicators}" in table
@@ -2139,7 +2162,7 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     assert table.index("AIC") > table.index(r"Adjusted $R^2$")
     assert table.index("BIC") > table.index("AIC")
     assert "effects are expressed in percentage points" in table
-    assert "M1–M10 denote different regression specifications" in table
+    assert "Table~4. M1–M10 denote different regression specifications" in table
     assert "AIC denotes the Akaike information criterion" in table
     assert "BIC denotes the Bayesian information criterion" in table
     assert "Lower AIC and BIC indicate a preferable balance" in table
@@ -2149,6 +2172,8 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     ) in table
     assert '\\"' not in table
     assert "model_comparison_pp_top_1.tex" in result.latex_tables
+    assert "abbreviations are defined in Table~1." in table
+    assert r"\ref{tab:prof_titles}" not in table
     assert "provided in Table~3, and those of the additional covariates in Table~4." in table
     count_table = result.latex_tables["model_comparison_n_public.tex"]
     assert r"\textbf{M10}" in count_table

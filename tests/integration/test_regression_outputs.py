@@ -203,8 +203,8 @@ def test_aligned_mobility_shares_rebuild_and_reuse_the_published_span(tmp_path: 
     assert "domestic_mobility_share" not in raw
     descriptive_table = (config.outputs.latex_dir / "descriptive_statistics.tex").read_text()
     assert descriptive_table.count("Academic age (years)") == 1
-    assert "Academic age (years)\n& 4 & 3 & 1 & 7\n& 4 & 2 & 2 & 6" in descriptive_table
-    assert "Domestic mobility share (\\%)\n& 25.0 & 43.3 & 0.0 & 75.0" in descriptive_table
+    assert "Academic age (years)\n& 2 & 3 & 5 & 1 & 7\n& 3 & 4 & 5 & 2 & 6" in descriptive_table
+    assert "Domestic mobility share (\\%)\n& 0.0 & 0.0 & 37.5 & 0.0 & 75.0" in descriptive_table
     assert r"International mobility share (\%)" in descriptive_table
     reused = run_regression_suite(replace(config, rebuild_input=False), write_outputs=False)
     pd.testing.assert_frame_equal(rebuilt.coefficients, reused.coefficients)

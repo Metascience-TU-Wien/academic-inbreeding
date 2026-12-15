@@ -50,6 +50,9 @@ from acib.regression.presentation import (
 )
 
 LATEX_ROW_END = r"\\"
+_GROUP_COLUMN_COUNT = 5
+_GROUP_SPACER = r"@{\hspace{12pt}}"
+_QUANTILES = (0.25, 0.50, 0.75)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +63,6 @@ class ContinuousVariable:
     label: str
     scale: float = 1.0
     digits: int = 2
-    mean_sd_digits: int | None = None
-    range_digits: int | None = None
 
 
 DESCRIPTIVE_OUTCOME_VARIABLES = (
@@ -86,19 +87,18 @@ DESCRIPTIVE_EXPLANATORY_VARIABLES = (
     ContinuousVariable(
         MEDIAN_COAUTHORS_PER_PUBLICATION,
         MEDIAN_COAUTHORS_LABEL,
+        digits=1,
     ),
-    ContinuousVariable(N_COAUTHORS_50, COAUTHOR_CORE_LABEL, digits=0, mean_sd_digits=1),
+    ContinuousVariable(N_COAUTHORS_50, COAUTHOR_CORE_LABEL, digits=0),
     ContinuousVariable(
         N_AUTHOR_AWAY_YEARS_DOMESTIC,
         f"{DOMESTIC_MOBILITY_LABEL} (years)",
         digits=0,
-        mean_sd_digits=1,
     ),
     ContinuousVariable(
         N_AUTHOR_AWAY_YEARS_ABROAD,
         f"{INTERNATIONAL_MOBILITY_LABEL} (years)",
         digits=0,
-        mean_sd_digits=1,
     ),
     ContinuousVariable(DOMESTIC_MOBILITY_SHARE, rf"{DOMESTIC_MOBILITY_LABEL} share (\%)", 100.0, 1),
     ContinuousVariable(
@@ -186,21 +186,26 @@ def descriptive_statistics_latex_table(
         "",
         r"\footnotesize",
         r"\renewcommand{\arraystretch}{1.15}",
-        r"\setlength{\tabcolsep}{3.2pt}",
+        r"\setlength{\tabcolsep}{2.6pt}",
         "",
         r"\begin{tabularx}{\textwidth}{",
         r"    @{}",
         r"    >{\raggedright\arraybackslash}X",
-        r"    *{8}{>{\raggedleft\arraybackslash}p{0.07\textwidth}}",
+        rf"    *{{{_GROUP_COLUMN_COUNT}}}{{l}}",
+        r"    @{\hspace{13pt}}",
+        rf"    *{{{_GROUP_COLUMN_COUNT}}}{{l}}",
         r"    @{}",
         "}",
         r"\toprule",
         r"\textbf{Variable}",
-        r"& \multicolumn{4}{c}{\textbf{Non-inbred}}",
-        rf"& \multicolumn{{4}}{{c}}{{\textbf{{Inbred}}}} {LATEX_ROW_END}",
+        rf"& \multicolumn{{{_GROUP_COLUMN_COUNT}}}{{c{_GROUP_SPACER}}}{{\textbf{{Non-inbred}}}}",
+        rf"& \multicolumn{{{_GROUP_COLUMN_COUNT}}}{{c}}{{\textbf{{Inbred}}}} {LATEX_ROW_END}",
         "",
-        r"& \textbf{Mean} & \textbf{SD} & \textbf{Min} & \textbf{Max}",
-        r"& \textbf{Mean} & \textbf{SD} & \textbf{Min} & \textbf{Max} \\",
+        rf"\cmidrule(lr){{2-{1 + _GROUP_COLUMN_COUNT}}}",
+        rf"\cmidrule(lr){{{2 + _GROUP_COLUMN_COUNT}-{1 + 2 * _GROUP_COLUMN_COUNT}}}",
+        "",
+        r"& \textbf{P25} & \textbf{P50} & \textbf{P75} & \textbf{Min} & \textbf{Max}",
+        r"& \textbf{P25} & \textbf{P50} & \textbf{P75} & \textbf{Min} & \textbf{Max} \\",
         "",
         r"\midrule",
         "",
@@ -227,11 +232,12 @@ def descriptive_statistics_latex_table(
         available = tuple(variable for variable in section_variables if variable.column in sample)
         if not available and not (heading == "Covariates" and has_coverage):
             continue
+        columns = 1 + 2 * _GROUP_COLUMN_COUNT
         lines.extend(
             [
                 "",
                 r"\addlinespace[4pt]",
-                rf"\multicolumn{{9}}{{@{{}}l}}{{\textbf{{{heading}}}}} \\[2pt]",
+                rf"\multicolumn{{{columns}}}{{@{{}}l}}{{\textbf{{{heading}}}}} \\[2pt]",
             ]
         )
         for index, variable in enumerate(available):
@@ -305,19 +311,49 @@ def _descriptive_notes(sample: pd.DataFrame) -> list[str]:
     """
     note_parts = [
         (
-            "Numerical variables are summarized by mean, standard deviation (SD), minimum, and "
-            "maximum; categorical variables are summarized by counts and percentages."
+            "Numerical variables are summarized by the 25th percentile (P25), "
+            "50th percentile (P50; median), 75th percentile (P75), minimum, "
+            "and maximum; categorical variables are summarized by counts and percentages."
         )
     ]
     if HAZEN_PERCENTILE in sample:
         note_parts.append(
             "The mean weighted Hazen percentile rank (mwPR) is reported in percentile points."
         )
-    if any(column in sample for column in (PP_TOP_10, PP_TOP_5, PP_TOP_1)):
-        note_parts.append(
-            r"PP(top 10\%), PP(top 5\%), PP(top 1\%), and the co-affiliation share are "
-            "reported as percentages."
+    percentage_measures = [
+        label
+        for column, label in (
+            (PP_TOP_10, r"PP(top 10\%)"),
+            (PP_TOP_5, r"PP(top 5\%)"),
+            (PP_TOP_1, r"PP(top 1\%)"),
+            (COAFFILIATION_PUBLICATION_SHARE, "the co-affiliation share"),
         )
+        if column in sample
+    ]
+    has_both_mobility_shares = {DOMESTIC_MOBILITY_SHARE, INTERNATIONAL_MOBILITY_SHARE} <= set(
+        sample
+    )
+    if has_both_mobility_shares:
+        percentage_measures.append("the domestic and international mobility shares")
+    elif DOMESTIC_MOBILITY_SHARE in sample:
+        percentage_measures.append("the domestic mobility share")
+    elif INTERNATIONAL_MOBILITY_SHARE in sample:
+        percentage_measures.append("the international mobility share")
+    if len(percentage_measures) > 2:
+        note_parts.append(
+            f"{', '.join(percentage_measures[:-1])}, and {percentage_measures[-1]} "
+            "are reported as percentages."
+        )
+    elif len(percentage_measures) == 2:
+        note_parts.append(f"{' and '.join(percentage_measures)} are reported as percentages.")
+    elif percentage_measures:
+        measure = percentage_measures[0]
+        wording = (
+            "are reported as percentages"
+            if has_both_mobility_shares
+            else ("is reported as a percentage")
+        )
+        note_parts.append(f"{measure[0].upper() + measure[1:]} {wording}.")
     if N_PUBLIC in sample:
         note_parts.append(
             "Publications denotes the total number of publications in the complete observed "
@@ -375,17 +411,25 @@ def normalize_bool(value: Any) -> bool | None:
 
 
 def format_continuous_stats(series: pd.Series, variable: ContinuousVariable) -> list[str]:
-    """Format mean, sample SD, minimum, and maximum for one variable."""
+    """Format P25, median, P75, minimum, and maximum for one numerical variable.
+
+    :param series: Raw group observations, which may contain missing values.
+    :param variable: Variable label, display scale, and precision.
+    :return: Five formatted cells in display order.
+    """
     values = pd.to_numeric(series, errors="coerce").dropna() * variable.scale
     if values.empty:
-        return ["--"] * 4
-    digits = variable.mean_sd_digits if variable.mean_sd_digits is not None else variable.digits
-    range_digits = variable.range_digits if variable.range_digits is not None else variable.digits
+        return ["--"] * _GROUP_COLUMN_COUNT
+    quantiles = values.quantile(list(_QUANTILES), interpolation="linear")
+    if variable.digits == 0:
+        # Integer observations can still have fractional interpolated quartiles.
+        summary = [format_number(value, 2).rstrip("0").rstrip(".") for value in quantiles]
+    else:
+        summary = [format_number(value, variable.digits) for value in quantiles]
     return [
-        format_number(values.mean(), digits),
-        format_number(values.std(), digits) if len(values) > 1 else "--",
-        format_number(values.min(), range_digits),
-        format_number(values.max(), range_digits),
+        *summary,
+        format_number(values.min(), variable.digits),
+        format_number(values.max(), variable.digits),
     ]
 
 
@@ -416,10 +460,11 @@ def grouped_value_row(
     *,
     row_end: str = LATEX_ROW_END,
 ) -> str:
-    """Render values spanning each four-column inbreeding group."""
+    """Render values spanning each inbreeding group's statistic columns."""
     return (
-        f"{label}\n& \\multicolumn{{4}}{{l}}{{{non_inbred_value}}}\n"
-        f"& \\multicolumn{{4}}{{l}}{{{inbred_value}}} {row_end}"
+        f"{label}\n& \\multicolumn{{{_GROUP_COLUMN_COUNT}}}{{l{_GROUP_SPACER}}}"
+        f"{{{non_inbred_value}}}\n"
+        f"& \\multicolumn{{{_GROUP_COLUMN_COUNT}}}{{l}}{{{inbred_value}}} {row_end}"
     )
 
 

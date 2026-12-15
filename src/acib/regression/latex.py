@@ -1682,13 +1682,19 @@ def table_inference_note(columns: list[LatexModelColumn]) -> str:
         standard_errors = "HC3 heteroskedasticity-robust standard errors (Robust SE)"
     elif unique_covariances == {"nonrobust"}:
         standard_errors = "model-based standard errors (SE)"
+    elif covariance_by_type == {"huber": {"H1"}}:
+        standard_errors = (
+            "Standard errors are based on the H1 covariance estimator for Huber robust regression"
+        )
     else:
         covariance_details = []
         for model_type, estimators in covariance_by_type.items():
             estimator_name = estimator_description(model_type)
             labels = join_labels(tuple(sorted(estimators)))
-            covariance_details.append(f"{estimator_name} uses {labels} covariance")
-        standard_errors = "standard errors use " + "; ".join(covariance_details)
+            covariance_details.append(f"{labels} for {estimator_name}")
+        standard_errors = "Standard errors use the following covariance estimators: " + ", ".join(
+            covariance_details
+        )
 
     uses_t = [
         column.model.model_type in OLS_MODEL_TYPES
@@ -2682,8 +2688,8 @@ def model_comparison_postamble(
             if len(spec_labels) > 1 and spec_labels == [f"M{index}" for index in range(1, 11)]
             else join_labels(tuple(spec_labels))
         )
-        notes += (
-            f"{spec_description} denote different regression specifications. "
+        notes = notes.rstrip() + (
+            f" {spec_description} denote different regression specifications. "
             "Dashes indicate terms omitted from a specification. "
         )
         notes += (
@@ -2691,8 +2697,10 @@ def model_comparison_postamble(
             "criterion. Lower AIC and BIC indicate a preferable balance between model fit and "
             "complexity for comparable models fitted to the same outcome and sample. "
         )
-    notes = notes.replace(r"Table~\ref{tab:main_variables}", "Table~3").replace(
-        r"Table~\ref{tab:covariates}", "Table~4"
+    notes = (
+        notes.replace(r"Table~\ref{tab:prof_titles}", "Table~1")
+        .replace(r"Table~\ref{tab:main_variables}", "Table~3")
+        .replace(r"Table~\ref{tab:covariates}", "Table~4")
     )
     notes = notes.rstrip() + pseudo_r_squared_note(columns)
     return [
