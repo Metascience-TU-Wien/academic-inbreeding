@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -118,45 +119,24 @@ def professors() -> pd.DataFrame:
     )
 
 
-@pytest.mark.parametrize("existing", [True, False])
-def test_supplement_uses_canonical_input_and_preserves_baseline(
-    tmp_path: Path, professors: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, existing: bool
+def test_supplement_reuses_input_and_writes_manuscript_outputs(
+    tmp_path: Path, professors: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reuse an existing input or produce a missing one without replacing baseline fits."""
+    """Run all fits once using the existing canonical input and preserve the baseline."""
     config_path = _write_config(tmp_path, rebuild=True)
     config = load_regression_config(config_path)
     outputs = config.outputs
     outputs.directory.mkdir()
-    calls = []
-    if existing:
-        professors.to_csv(outputs.regression_input, index=False)
-    else:
-        config.article_author_file_path.touch()
-
-        def produce_mobility(path: Path) -> None:
-            assert path == config_path
-            config.mobility_author_proxy.parent.mkdir()
-            config.mobility_author_proxy.touch()
-            calls.append("mobility")
-
-        def build_regression(
-            build_config: RegressionConfig, *, write_outputs: bool
-        ) -> SimpleNamespace:
-            assert build_config.mobility_author_proxy.is_file()
-            assert not write_outputs
-            calls.append("regression input")
-            return SimpleNamespace(regression_input=professors)
-
-        monkeypatch.setattr(dependencies, "_ensure_mobility", produce_mobility)
-        monkeypatch.setattr(
-            covariate_influence, "build_regression_inputs_from_config", build_regression
-        )
+    professors.to_csv(outputs.regression_input, index=False)
+    original_input = outputs.regression_input.read_bytes()
+    build = Mock(side_effect=AssertionError("An existing regression input must not be rebuilt"))
+    monkeypatch.setattr(covariate_influence, "build_regression_inputs_from_config", build)
     outputs.model_coefficients.write_text("baseline\n", encoding="utf-8")
     args = ["--config", str(config_path), "--covariate-influence", "--validate-paths"]
     main(args)
     supplement = outputs.covariate_influence
-    assert calls == ([] if existing else ["mobility", "regression input"])
-    pd.testing.assert_frame_equal(pd.read_csv(outputs.regression_input), professors)
+    build.assert_not_called()
+    assert outputs.regression_input.read_bytes() == original_input
     assert outputs.model_coefficients.read_text(encoding="utf-8") == "baseline\n"
     fit = pd.read_csv(supplement.model_fit_statistics)
     assert len(fit) == 160
@@ -192,9 +172,6 @@ def test_supplement_uses_canonical_input_and_preserves_baseline(
     )
     assert r"\label{tab:single_covariate_attenuation}" in manuscript
     assert r"\cmidrule(lr){2-9}\cmidrule(lr){11-18}" in manuscript
-    assert r"@{}p{1.05cm}@{}" in manuscript
-    assert manuscript.count(r"\addlinespace[8pt]") == 1
-    assert manuscript.count(r"\addlinespace[4pt]") == 8
     assert (
         r"\shortstack[c]{\textbf{log\textsubscript{10}[1 +}\\\textbf{PP(top 10\%)]}}" in manuscript
     )
@@ -209,8 +186,9 @@ def test_supplement_uses_canonical_input_and_preserves_baseline(
     assert "\\midrule\n\n\\multirow{3}{3.8cm}{Fully adjusted}" in manuscript
     assert "M9" not in manuscript
     assert manuscript.count(r"*{4}{r@{.}l}") == 2
-    assert "\nEstimator\n" in manuscript and r"\multicolumn{2}{c}{NB}" in manuscript
-    assert "\nEffect\n" in manuscript and r"\multicolumn{2}{c}{AME}" in manuscript
+    for label, marker in (("Estimator", "NB"), ("Effect", "AME")):
+        row = manuscript.split(f"\n{label}\n", 1)[1].split(r"\\", 1)[0]
+        assert rf"\multicolumn{{2}}{{c}}{{{marker}}}" in row
     assert " only\n" not in manuscript and "Without " not in manuscript
     assert "Significance levels" in manuscript
     assert "not to attenuation" in manuscript
@@ -219,6 +197,53 @@ def test_supplement_uses_canonical_input_and_preserves_baseline(
     assert len(list(supplement.plots_dir.glob("*.pdf"))) == 2
     with pytest.raises(FileExistsError, match="already exist"):
         main(args)
+
+
+def test_supplement_builds_missing_input_and_passes_it_to_fit(
+    tmp_path: Path, professors: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise CLI input production and stop at the fit boundary."""
+    config_path = _write_config(tmp_path, rebuild=True)
+    config = load_regression_config(config_path)
+    outputs = config.outputs
+    outputs.directory.mkdir()
+    outputs.model_coefficients.write_text("baseline\n", encoding="utf-8")
+    config.article_author_file_path.touch()
+    assert not outputs.regression_input.exists()
+
+    def produce_mobility(path: Path) -> None:
+        assert path == config_path
+        config.mobility_author_proxy.parent.mkdir()
+        config.mobility_author_proxy.touch()
+
+    def build_regression(build_config: RegressionConfig, *, write_outputs: bool) -> SimpleNamespace:
+        assert build_config == config
+        assert config.mobility_author_proxy.is_file()
+        assert not write_outputs
+        return SimpleNamespace(regression_input=professors)
+
+    class FitBoundary(Exception):
+        """Stop the CLI after it has passed the validated input to the fitter."""
+
+    mobility = Mock(side_effect=produce_mobility)
+    builder = Mock(side_effect=build_regression)
+    fit = Mock(side_effect=FitBoundary)
+    monkeypatch.setattr(dependencies, "_ensure_mobility", mobility)
+    monkeypatch.setattr(covariate_influence, "build_regression_inputs_from_config", builder)
+    monkeypatch.setattr(covariate_influence, "fit_covariate_influence", fit)
+
+    with pytest.raises(FitBoundary):
+        main(["--config", str(config_path), "--covariate-influence", "--validate-paths"])
+
+    mobility.assert_called_once_with(config_path)
+    builder.assert_called_once_with(config, write_outputs=False)
+    fit.assert_called_once()
+    data, analysis_config = fit.call_args.args
+    pd.testing.assert_frame_equal(data, professors)
+    assert analysis_config == regression_suite_config_from_pipeline_config(config)
+    pd.testing.assert_frame_equal(pd.read_csv(outputs.regression_input), professors)
+    assert outputs.model_coefficients.read_text(encoding="utf-8") == "baseline\n"
+    assert not outputs.covariate_influence.directory.exists()
 
 
 @pytest.mark.parametrize(

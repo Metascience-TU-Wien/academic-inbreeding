@@ -69,6 +69,37 @@ def make_author(
     )
 
 
+@pytest.mark.parametrize(
+    ("bonus_override", "require_anchor", "expected_score", "expected_label"),
+    [
+        (None, False, 6.0, "same_author"),
+        (0.0, False, 5.0, "possible_same_author"),
+        (2.5, False, 7.5, "same_author"),
+        (None, True, 6.0, "possible_same_author"),
+    ],
+)
+def test_single_initial_bonus_and_anchor_at_merge_boundary(
+    bonus_override: float | None,
+    require_anchor: bool,
+    expected_score: float,
+    expected_label: str,
+) -> None:
+    """Vary the initial bonus and verify that it cannot bypass the anchor rule."""
+    left = make_author("101", "T.", "T", affiliation="901")
+    right = make_author("102", "Tavian", "T", affiliation="901")
+    weights = PairScoringWeights(current_affiliation_id_match=5.0)
+    if bonus_override is not None:
+        weights = replace(weights, shared_initials_one_exact_surname=bonus_override)
+    context = build_scoring_context(
+        scoring_weights=weights, require_initial_only_anchor=require_anchor
+    )
+
+    decision = score_pair(left, right, context=context)
+
+    assert decision.raw_score == expected_score
+    assert decision.label == expected_label
+
+
 def component_labels(decision: PairwiseDecision) -> set[str]:
     """Return evidence labels emitted for one scored pair.
 

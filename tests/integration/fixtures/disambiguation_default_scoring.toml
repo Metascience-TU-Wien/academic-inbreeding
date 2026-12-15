@@ -1,0 +1,38 @@
+# Explicit defaults for comparison with implicit pair-scoring settings.
+
+[thresholds]
+same_author_score_threshold = 6.0
+possible_author_score_threshold = 3.0
+weighted_asjc_min_publications = 8
+weighted_asjc_merge_threshold = 8.0
+
+[weights]
+orcid_match = 100.0
+orcid_conflict = -100.0
+email_exact = 100.0
+given_gender_conflict = -100.0
+surname_conflict = -100.0
+shortened_primary_surname = -3.0
+common_first_name = 3.0
+common_first_name_one_extra_initial = 2.0
+uncommon_first_name = 6.0
+given_conflict_initial_overlap = -3.0
+given_conflict_initials_conflict = -15.0
+given_conflict_blocker_penalty = -25.0
+shared_initials_two = 5.0
+shared_initials_more_than_two = 10.0
+initials_conflict = -10.0
+current_affiliation_id_match = 4.0
+shared_coauthors_one = 4.0
+shared_coauthors_two = 7.0
+shared_coauthors_three_or_more = 10.0
+grant_number_match = 10.0
+publication_address_match = 2.0
+# The specific weight also scales weighted publication ASJC overlap.
+specific_asjc_overlap = 3.0
+parent_asjc_overlap = 1.5
+journal_match = 6.0
+self_citation = 10.0
+# Scores for counts of one, two, three, four, and five or more.
+bibliographic_coupling = [2.0, 4.0, 6.0, 8.0, 10.0]
+co_citation = [2.0, 3.0, 4.0, 5.0, 6.0]
