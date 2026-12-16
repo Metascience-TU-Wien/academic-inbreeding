@@ -9,7 +9,7 @@ import pytest
 
 from acib.name_disambiguation.clustering import cluster_authors
 from acib.name_disambiguation.parsing import author_records_from_frame
-from acib.name_disambiguation.scoring_context import build_publication_evidence_index
+from acib.name_disambiguation.scoring.context import build_publication_evidence_index
 
 _GAP = "publication_range_gap_conflict"
 

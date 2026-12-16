@@ -21,7 +21,7 @@ from acib.constants import (
     GIVEN_NAME_PREFERRED,
     RESEARCHER_ID,
 )
-from acib.name_disambiguation.input import validate_matching_artifact
+from acib.name_disambiguation.input.loading import validate_matching_artifact
 from acib.name_matching.config import NameMatchingConfig, NameMatchingOutputs
 from acib.name_matching.constants import SURNAME_PREFERRED
 from acib.name_matching.input import prepare_name_matching_inputs

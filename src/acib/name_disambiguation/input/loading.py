@@ -28,7 +28,7 @@ from acib.name_disambiguation.current_affiliations import (
     CurrentAffiliationIndex,
     index_current_affiliations,
 )
-from acib.name_disambiguation.history import scopus_aliases_from_profiles
+from acib.name_disambiguation.input.history import scopus_aliases_from_profiles
 from acib.name_disambiguation.models import StructuredProfileName
 from acib.name_disambiguation.normalization import strip_parenthesized_given_name_text
 from acib.name_disambiguation.parsing import (

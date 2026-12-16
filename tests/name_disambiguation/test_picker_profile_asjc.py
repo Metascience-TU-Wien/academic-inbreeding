@@ -5,7 +5,7 @@
 import pandas as pd
 import pytest
 
-from acib.name_disambiguation.input import _index_picker_profile_asjc
+from acib.name_disambiguation.input.loading import _index_picker_profile_asjc
 from acib.name_disambiguation.service import disambiguate_batches
 
 

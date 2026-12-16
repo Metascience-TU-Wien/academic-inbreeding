@@ -11,8 +11,7 @@ from collections.abc import Sequence
 import pandas as pd
 
 from acib.constants import RESEARCHER_ID
-
-from .constants import (
+from acib.name_disambiguation.constants import (
     COMPONENTS,
     CONFIDENCE,
     DECISION_LABEL,
@@ -41,15 +40,18 @@ from .constants import (
     TEMPORAL_HARD_CONFLICT_LABELS,
     TEMPORAL_HARD_GAP_YEARS,
 )
-from .models import AuthorRecord, PairwiseDecision, ScoreComponent
-from .name_alignment import (
+from acib.name_disambiguation.models import (
+    AuthorRecord,
+    PairwiseDecision,
+    ScoreComponent,
+)
+from acib.name_disambiguation.name_alignment import (
     align_preferred_names_for_scoring,
     align_title_name_for_scoring,
 )
-from .parsing import author_records_from_frame
-from .scoring_common import SEVERE_CONFLICT_LABELS, sigmoid
-from .scoring_config import DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
-from .scoring_context import (
+from acib.name_disambiguation.parsing import author_records_from_frame
+from acib.name_disambiguation.scoring.common import SEVERE_CONFLICT_LABELS, sigmoid
+from acib.name_disambiguation.scoring.context import (
     FirstNameFrequencyIndex,
     PublicationEvidenceIndex,
     ScoringContext,
@@ -58,7 +60,7 @@ from .scoring_context import (
     build_scoring_context,
     pair_scoring_weights,
 )
-from .scoring_evidence import (
+from acib.name_disambiguation.scoring.evidence import (
     score_author_linked_address,
     score_citation_relationships,
     score_current_affiliation_id,
@@ -71,12 +73,13 @@ from .scoring_evidence import (
     score_subject_areas,
     score_weighted_specific_subject_areas,
 )
-from .scoring_name import (
+from acib.name_disambiguation.scoring.name import (
     AuthorNames,
     build_author_names,
     score_name_evidence,
     score_shortened_primary_surname,
 )
+from acib.name_disambiguation.scoring_config import DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR
 
 
 def score_all_pairs(

@@ -24,7 +24,7 @@ from acib.constants import (
     RESEARCHER_ID,
     SURNAME_PREFERRED,
 )
-from acib.name_disambiguation.scoring_evidence import (
+from acib.name_disambiguation.scoring.evidence import (
     normalize_current_affiliation_id,
     parse_current_affiliation_id_values,
 )
@@ -35,7 +35,7 @@ from acib.name_matching.constants import (
     RESEARCHER_NAME,
 )
 
-_logger = structlog.get_logger(__name__)
+_logger = structlog.get_logger("acib.name_disambiguation.history")
 _PROFILE_COLUMNS = (
     *(
         column

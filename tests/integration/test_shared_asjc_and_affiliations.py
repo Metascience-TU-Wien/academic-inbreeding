@@ -9,12 +9,9 @@ import pandas as pd
 import pytest
 
 from acib.mobility import classification, input as mobility_input
-from acib.name_disambiguation import (
-    parsing,
-    scoring_context,
-    selection_evidence,
-    service,
-)
+from acib.name_disambiguation import parsing, service
+from acib.name_disambiguation.scoring import context as scoring_context
+from acib.name_disambiguation.selection import evidence as selection_evidence
 
 
 @pytest.mark.parametrize(

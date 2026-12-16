@@ -3,7 +3,9 @@
 import pandas as pd
 import pytest
 
-from acib.name_disambiguation.data import prepare_disambiguation_author_frame
+from acib.name_disambiguation.input.candidates import (
+    prepare_disambiguation_author_frame,
+)
 from acib.name_disambiguation.parsing import (
     author_from_row,
     normalize_initials,
@@ -12,7 +14,7 @@ from acib.name_disambiguation.parsing import (
     parse_subject_areas,
     prepare_author_frame,
 )
-from acib.name_disambiguation.scoring import score_all_pairs, score_pair
+from acib.name_disambiguation.scoring.pairs import score_all_pairs, score_pair
 
 
 @pytest.mark.parametrize(

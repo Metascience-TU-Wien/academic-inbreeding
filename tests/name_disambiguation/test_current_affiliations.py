@@ -11,7 +11,8 @@ from acib.name_disambiguation.current_affiliations import (
     index_current_affiliations,
 )
 from acib.name_disambiguation.parsing import author_from_row
-from acib.name_disambiguation.scoring import build_scoring_context, score_pair
+from acib.name_disambiguation.scoring.context import build_scoring_context
+from acib.name_disambiguation.scoring.pairs import score_pair
 from acib.name_disambiguation.scoring_config import PairScoringWeights
 
 

@@ -5,28 +5,28 @@
 from __future__ import annotations
 
 from acib.common.names import surname_tokens
-
-from ..constants import SHORTENED_PRIMARY_SURNAME_LABEL
-from ..models import (
+from acib.name_disambiguation.constants import SHORTENED_PRIMARY_SURNAME_LABEL
+from acib.name_disambiguation.models import (
     AuthorRecord,
     ScoreComponent,
 )
-from ..scoring_common import (
+from acib.name_disambiguation.scoring.common import (
     core_surname_tokens_from_values,
     first_match,
     preview_values,
     surname_compatible,
     unique_values,
 )
-from ..scoring_config import (
-    DEFAULT_PAIR_SCORING_WEIGHTS,
-    PairScoringWeights,
-)
-from ..scoring_context import (
+from acib.name_disambiguation.scoring.context import (
     ScoringContext,
     pair_scoring_weights,
 )
-from ..scoring_evidence import current_affiliations_for_scoring
+from acib.name_disambiguation.scoring.evidence import current_affiliations_for_scoring
+from acib.name_disambiguation.scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    PairScoringWeights,
+)
+
 from .forms import (
     AuthorNames,
     _ordered_given_tokens,

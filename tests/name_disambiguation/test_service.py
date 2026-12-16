@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from acib.name_disambiguation.output import (
+from acib.name_disambiguation.output.writing import (
     collect_final_selections,
     collect_pair_decisions,
 )

@@ -18,9 +18,8 @@ from acib.common.names import (
     surname_compatible as _shared_surname_compatible,
     surname_tokens,
 )
-
-from .normalization import normalize_disambiguation_name
-from .parsing import parse_embedded_json
+from acib.name_disambiguation.normalization import normalize_disambiguation_name
+from acib.name_disambiguation.parsing import parse_embedded_json
 
 _SURNAME_PARTICLES = {
     "da",

@@ -10,10 +10,10 @@ _LAZY_EXPORTS = {
     "NameDisambiguationInputs": (".results", "NameDisambiguationInputs"),
     "NameDisambiguationResult": (".results", "NameDisambiguationResult"),
     "compute_name_disambiguation": (".workflow", "compute_name_disambiguation"),
-    "load_name_disambiguation_inputs": (".input", "load_name_disambiguation_inputs"),
-    "prepare_name_disambiguation_inputs": (".input", "prepare_name_disambiguation_inputs"),
+    "load_name_disambiguation_inputs": (".input.loading", "load_name_disambiguation_inputs"),
+    "prepare_name_disambiguation_inputs": (".input.loading", "prepare_name_disambiguation_inputs"),
     "run_name_disambiguation": (".workflow", "run_name_disambiguation"),
-    "save_name_disambiguation_results": (".output", "save_name_disambiguation_results"),
+    "save_name_disambiguation_results": (".output.writing", "save_name_disambiguation_results"),
 }
 
 __all__ = [

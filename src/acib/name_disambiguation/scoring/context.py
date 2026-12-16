@@ -19,6 +19,11 @@ from acib.constants import (
     GIVEN_NAME,
     SUBJECT_AREAS as SUBJECT_AREA_COLUMN,
 )
+from acib.name_disambiguation.asjc import (
+    asjc_entry,
+    is_level_two_asjc_code,
+    level_two_asjc_code,
+)
 from acib.name_disambiguation.author_addresses import (
     PublicationAddressRows,
     index_publication_address_rows,
@@ -41,23 +46,21 @@ from acib.name_disambiguation.constants import (
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     TEMPORAL_HARD_GAP_YEARS,
 )
-
-from .asjc import asjc_entry, is_level_two_asjc_code, level_two_asjc_code
-from .current_affiliations import CurrentAffiliationIndex
-from .models import AuthorRecord, StructuredProfileName
-from .parsing import (
+from acib.name_disambiguation.current_affiliations import CurrentAffiliationIndex
+from acib.name_disambiguation.models import AuthorRecord, StructuredProfileName
+from acib.name_disambiguation.parsing import (
     author_from_row,
     parse_subject_area_triplet_codes,
     parse_subject_areas,
 )
-from .scoring_common import (
+from acib.name_disambiguation.scoring.common import (
     canonical_first_name,
     extract_publication_field_values,
     normalize_identifier,
     normalize_text,
     parse_identifier_collection,
 )
-from .scoring_config import (
+from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
     DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
     PairScoringWeights,

@@ -14,12 +14,12 @@ from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
 )
-from acib.name_disambiguation.history import (
+from acib.name_disambiguation.input.history import (
     canonicalize_candidates,
     scopus_aliases_from_profiles,
 )
-from acib.name_disambiguation.input import prepare_name_disambiguation_inputs
-from acib.name_disambiguation.scoring_context import build_publication_evidence_index
+from acib.name_disambiguation.input.loading import prepare_name_disambiguation_inputs
+from acib.name_disambiguation.scoring.context import build_publication_evidence_index
 from acib.name_disambiguation.workflow import compute_name_disambiguation
 
 

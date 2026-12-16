@@ -15,15 +15,14 @@ from acib.constants import (
     AFFILIATION_IDS_CURRENT,
     AFFILIATION_IDS_CURRENT_PARENT,
 )
-
-from .asjc import (
+from acib.name_disambiguation.asjc import (
     asjc_entry,
     describe_codes,
     is_level_two_asjc_code,
     level_two_asjc_codes,
 )
-from .author_addresses import coauthor_address_pairs
-from .constants import (
+from acib.name_disambiguation.author_addresses import coauthor_address_pairs
+from acib.name_disambiguation.constants import (
     ARTICLE_GRANT_NUMBER,
     ARTICLE_GRANT_NUMBERS,
     ARTICLE_JOURNAL,
@@ -36,19 +35,25 @@ from .constants import (
     TEMPORAL_HARD_SPAN_YEARS,
     TEMPORAL_SPAN_CONFLICT_LABEL,
 )
-from .current_affiliations import CurrentAffiliations, lookup_current_affiliations
-from .models import AuthorRecord, ScoreComponent
-from .scoring_common import (
+from acib.name_disambiguation.current_affiliations import (
+    CurrentAffiliations,
+    lookup_current_affiliations,
+)
+from acib.name_disambiguation.models import AuthorRecord, ScoreComponent
+from acib.name_disambiguation.scoring.common import (
     normalize_identifier,
     normalize_text,
     parse_collection_field,
     preview_values,
 )
-from .scoring_config import DEFAULT_PAIR_SCORING_WEIGHTS, PairScoringWeights
-from .scoring_context import (
+from acib.name_disambiguation.scoring.context import (
     PublicationEvidenceIndex,
     ScoringContext,
     pair_scoring_weights,
+)
+from acib.name_disambiguation.scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    PairScoringWeights,
 )
 
 

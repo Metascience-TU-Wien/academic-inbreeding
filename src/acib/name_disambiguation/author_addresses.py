@@ -20,7 +20,7 @@ from acib.constants import (
     EID,
 )
 from acib.name_disambiguation.constants import AUTHOR_IDS
-from acib.name_disambiguation.scoring_common import normalize_identifier
+from acib.name_disambiguation.scoring.common import normalize_identifier
 from acib.schemas.affiliations import parse_nullable_affiliation_ids
 
 _CITY = "city"

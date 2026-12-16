@@ -10,17 +10,16 @@ import pandas as pd
 from acib.common.names import _p4_full_given_names_compatible, split_name
 from acib.common.subjects import normalize_organization_name, organization_names
 from acib.constants import UNIVERSITY_NAME
+from acib.name_disambiguation.asjc import level_two_asjc_code
+from acib.name_disambiguation.models import AuthorRecord
+from acib.name_disambiguation.name_alignment import align_shifted_preferred_surname
+from acib.name_disambiguation.normalization import strip_parenthesized_given_name_text
+from acib.name_disambiguation.scoring.context import PublicationEvidenceIndex
 from acib.name_matching.constants import ORGANIZATION_NAME
 from acib.name_matching.matching import (
     _first_full_given_name,
     _structured_variant_match,
 )
-
-from .asjc import level_two_asjc_code
-from .models import AuthorRecord
-from .name_alignment import align_shifted_preferred_surname
-from .normalization import strip_parenthesized_given_name_text
-from .scoring_context import PublicationEvidenceIndex
 
 ASJC_SPECIFIC_COMPATIBILITY = frozenset(
     {(1105, 2303), (1203, 3310), (2404, 2726), (1909, 2205), (2741, 3614)}

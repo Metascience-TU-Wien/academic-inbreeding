@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..constants import (
+from acib.name_disambiguation.constants import (
     EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     GIVEN_NAME_VARIANT_MATCH_LABEL,
     INITIALS_CONFLICT_LABEL,
@@ -16,22 +16,23 @@ from ..constants import (
     SHARED_INITIALS_TWO_LABEL,
     TRANSPOSED_NAME_FIELDS_LABEL,
 )
-from ..gender import (
+from acib.name_disambiguation.gender import (
     combine_gender_evidence,
     genders_conflict,
     infer_gender_from_given_name,
 )
-from ..models import ScoreComponent
-from ..name_alignment import PreferredNameAlignment
-from ..parsing import initials_from_given_name
-from ..scoring_config import (
-    DEFAULT_PAIR_SCORING_WEIGHTS,
-    PairScoringWeights,
-)
-from ..scoring_context import (
+from acib.name_disambiguation.models import ScoreComponent
+from acib.name_disambiguation.name_alignment import PreferredNameAlignment
+from acib.name_disambiguation.parsing import initials_from_given_name
+from acib.name_disambiguation.scoring.context import (
     ScoringContext,
     pair_scoring_weights,
 )
+from acib.name_disambiguation.scoring_config import (
+    DEFAULT_PAIR_SCORING_WEIGHTS,
+    PairScoringWeights,
+)
+
 from .forms import (
     AuthorNames,
     _is_exact_name_field_swap,

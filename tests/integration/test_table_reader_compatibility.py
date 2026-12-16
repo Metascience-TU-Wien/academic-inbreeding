@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from acib.mobility.input import _read_mobility_dataframe
-from acib.name_disambiguation.input import read_dataframe
+from acib.name_disambiguation.input.loading import read_dataframe
 from acib.regression.input import read_table
 
 

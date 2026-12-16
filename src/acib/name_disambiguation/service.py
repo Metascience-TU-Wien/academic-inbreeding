@@ -21,27 +21,17 @@ from acib.name_disambiguation.constants import (
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     TEMPORAL_HARD_GAP_YEARS,
 )
+from acib.name_disambiguation.input.candidates import (
+    prepare_disambiguation_author_frame,
+)
+from acib.name_disambiguation.scoring.context import build_scoring_context
+from acib.name_disambiguation.scoring.pairs import score_all_pairs
 from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
     DEFAULT_REQUIRE_INITIAL_ONLY_ANCHOR,
     PairScoringWeights,
 )
-
-from .clustering import cluster_authors
-from .current_affiliations import CurrentAffiliationIndex
-from .data import prepare_disambiguation_author_frame
-from .models import (
-    BatchDisambiguationResult,
-    StructuredProfileName,
-)
-from .scoring import score_all_pairs
-from .scoring_context import build_scoring_context
-from .selection import (
-    apply_publication_span_quality_control,
-    publication_span,
-    select_final_author,
-)
-from .selection_evidence import (
+from acib.name_disambiguation.selection.evidence import (
     asjc_code_matches_cluster,
     build_final_selection_scores,
     cluster_subject_codes_by_cluster,
@@ -55,6 +45,18 @@ from .selection_evidence import (
     full_given_name_tokens,
     infer_researcher_gender,
     scopus_affiliation_ids_for_university,
+)
+from acib.name_disambiguation.selection.picker import (
+    apply_publication_span_quality_control,
+    publication_span,
+    select_final_author,
+)
+
+from .clustering import cluster_authors
+from .current_affiliations import CurrentAffiliationIndex
+from .models import (
+    BatchDisambiguationResult,
+    StructuredProfileName,
 )
 
 __all__ = [

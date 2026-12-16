@@ -9,8 +9,11 @@ from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
 )
-from acib.name_disambiguation.output import write_all_outputs
-from acib.name_disambiguation.reporting import render_json_report, render_text_report
+from acib.name_disambiguation.output.reporting import (
+    render_json_report,
+    render_text_report,
+)
+from acib.name_disambiguation.output.writing import write_all_outputs
 from acib.name_disambiguation.service import disambiguate_batches
 
 

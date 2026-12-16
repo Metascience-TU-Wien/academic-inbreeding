@@ -9,11 +9,11 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..models import (
+from acib.name_disambiguation.models import (
     AuthorRecord,
     NameVariant,
 )
-from ..scoring_common import (
+from acib.name_disambiguation.scoring.common import (
     compose_full_name,
     first_match,
     given_name_compatible,

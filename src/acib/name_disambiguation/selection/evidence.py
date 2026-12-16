@@ -26,6 +26,11 @@ from acib.constants import (
     SUBJECT_AREAS,
     UNIVERSITY_NAME as UNIVERSITY_NAME_COLUMN,
 )
+from acib.name_disambiguation.asjc import (
+    is_level_two_asjc_code,
+    level_two_asjc_code,
+    level_two_asjc_codes,
+)
 from acib.name_disambiguation.constants import (
     ARTICLE_PARENT_SUBJECT_CODES,
     ARTICLE_PARENT_SUBJECT_COVERAGE,
@@ -80,43 +85,37 @@ from acib.name_disambiguation.constants import (
     SUBJECT_AREAS_PARSED,
     UNIVERSITY_AFFILIATION_IDS,
 )
-from acib.name_matching.constants import (
-    NAME,
-    RESEARCHER_NAME,
-    SCOPUS_ID_MAPPING,
-)
-
-from .asjc import (
-    is_level_two_asjc_code,
-    level_two_asjc_code,
-    level_two_asjc_codes,
-)
-from .current_affiliations import (
+from acib.name_disambiguation.current_affiliations import (
     CurrentAffiliationIndex,
     lookup_current_affiliations,
 )
-from .gender import (
+from acib.name_disambiguation.gender import (
     GenderEvidence,
     combine_gender_evidence,
     genders_conflict,
     infer_gender_from_full_name,
     infer_gender_from_given_name,
 )
-from .name_alignment import align_shifted_preferred_surname
-from .normalization import strip_parenthesized_given_name_text
-from .parsing import (
+from acib.name_disambiguation.name_alignment import align_shifted_preferred_surname
+from acib.name_disambiguation.normalization import strip_parenthesized_given_name_text
+from acib.name_disambiguation.parsing import (
     author_from_row,
     parse_embedded_json,
     parse_subject_area_triplet_codes,
 )
-from .scoring_common import (
+from acib.name_disambiguation.scoring.common import (
     normalize_person_name,
     parse_collection_field,
 )
-from .scoring_context import PublicationEvidenceIndex
-from .scoring_evidence import (
+from acib.name_disambiguation.scoring.context import PublicationEvidenceIndex
+from acib.name_disambiguation.scoring.evidence import (
     normalize_current_affiliation_id,
     parse_current_affiliation_id_values,
+)
+from acib.name_matching.constants import (
+    NAME,
+    RESEARCHER_NAME,
+    SCOPUS_ID_MAPPING,
 )
 
 _INFERRED_ASJC_PARENT_CODES_COLUMN = "inferred_asjc_parent_codes"

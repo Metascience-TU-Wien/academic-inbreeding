@@ -14,25 +14,25 @@ from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ORCID,
 )
-from acib.name_disambiguation.data import (
+from acib.name_disambiguation.input.candidates import (
     original_given_name_corpus,
     prepare_disambiguation_author_frame,
 )
-from acib.name_disambiguation.history import (
+from acib.name_disambiguation.input.history import (
     canonicalize_candidates,
     scopus_aliases_from_profiles,
 )
-from acib.name_disambiguation.input import (
+from acib.name_disambiguation.input.loading import (
     NameDisambiguationInputs,
     load_name_disambiguation_inputs,
     read_dataframe as _read_dataframe,
     validate_matching_artifact as _validate_matching_artifact,
 )
-from acib.name_disambiguation.output import (
+from acib.name_disambiguation.output.reporting import render_text_report
+from acib.name_disambiguation.output.writing import (
     collect_name_disambiguation_result,
     save_name_disambiguation_results,
 )
-from acib.name_disambiguation.reporting import render_text_report
 from acib.name_disambiguation.results import NameDisambiguationResult
 from acib.name_disambiguation.service import (
     cluster_subject_codes_by_cluster,

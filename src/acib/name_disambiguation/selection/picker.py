@@ -38,15 +38,14 @@ from acib.name_disambiguation.constants import (
     TEMPORAL_HARD_SPAN_YEARS,
     UNIVERSITY_AFFILIATION_IDS,
 )
-from acib.name_matching.constants import RESEARCHER_NAME
-
-from .models import FinalAuthorSelection
-from .parsing import (
+from acib.name_disambiguation.models import FinalAuthorSelection
+from acib.name_disambiguation.parsing import (
     author_from_row,
     parse_subject_area_triplet_codes,
     parse_subject_areas,
 )
-from .picker_compatibility import (
+from acib.name_disambiguation.scoring.context import PublicationEvidenceIndex
+from acib.name_disambiguation.selection.compatibility import (
     REPORTED_COMPATIBILITY_STAFF_CODES,
     has_own_target_publication,
     institutional_compatibility_links,
@@ -54,8 +53,7 @@ from .picker_compatibility import (
     reported_compatibility_pairs,
     specific_compatibility_pairs,
 )
-from .scoring_context import PublicationEvidenceIndex
-from .selection_evidence import (
+from acib.name_disambiguation.selection.evidence import (
     build_final_selection_scores,
     cluster_subject_codes_by_cluster,
     current_affiliation_ids_by_author,
@@ -65,6 +63,7 @@ from .selection_evidence import (
     extract_scopus_asjc_codes,
     infer_researcher_gender,
 )
+from acib.name_matching.constants import RESEARCHER_NAME
 
 
 def apply_publication_span_quality_control(

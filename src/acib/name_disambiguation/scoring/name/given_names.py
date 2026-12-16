@@ -11,16 +11,15 @@ from acib.common.names import (
     surname_tokens,
     unmatched_name_tokens,
 )
-
-from ..constants import (
+from acib.name_disambiguation.constants import (
     GIVEN_CONFLICT_INITIAL_OVERLAP_LABEL,
     GIVEN_NAME_VARIANT_MATCH_LABEL,
     INITIALS_CONFLICT_LABEL,
     PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
     PREFERRED_GIVEN_NAME_INITIAL_OVERLAP_LABEL,
 )
-from ..models import ScoreComponent
-from ..scoring_common import (
+from acib.name_disambiguation.models import ScoreComponent
+from acib.name_disambiguation.scoring.common import (
     canonical_first_name,
     first_match,
     full_given_names_conflict,
@@ -28,12 +27,13 @@ from ..scoring_common import (
     given_name_compatible,
     initials_conflict,
 )
-from ..scoring_config import PairScoringWeights
-from ..scoring_context import (
+from acib.name_disambiguation.scoring.context import (
     ScoringContext,
     is_general_first_name,
     pair_scoring_weights,
 )
+from acib.name_disambiguation.scoring_config import PairScoringWeights
+
 from .forms import (
     AuthorNames,
     _ordered_given_tokens,

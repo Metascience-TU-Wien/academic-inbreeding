@@ -4,21 +4,22 @@
 
 from __future__ import annotations
 
-from ..constants import (
+from acib.name_disambiguation.constants import (
     INITIALS_CONFLICT_LABEL,
     SHARED_INITIALS_ONE_LABEL,
     SHARED_INITIALS_TWO_LABEL,
 )
-from ..models import ScoreComponent
-from ..scoring_common import (
+from acib.name_disambiguation.models import ScoreComponent
+from acib.name_disambiguation.scoring.common import (
     best_initials_pair,
     count_shared_initials,
     initials_conflict,
 )
-from ..scoring_config import (
+from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
     PairScoringWeights,
 )
+
 from .forms import (
     AuthorNames,
     _ordered_given_tokens,

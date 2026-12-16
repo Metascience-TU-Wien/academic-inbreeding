@@ -38,9 +38,12 @@ from acib.name_disambiguation.constants import (
     SELECTED_HISTORY,
 )
 from acib.name_disambiguation.models import BatchDisambiguationResult
-from acib.name_disambiguation.reporting import render_json_report, render_text_report
+from acib.name_disambiguation.output.reporting import (
+    render_json_report,
+    render_text_report,
+)
 from acib.name_disambiguation.results import NameDisambiguationResult
-from acib.name_disambiguation.scoring_evidence import (
+from acib.name_disambiguation.scoring.evidence import (
     normalize_current_affiliation_id,
     parse_current_affiliation_id_values,
 )
