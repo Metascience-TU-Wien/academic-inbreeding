@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Format text summaries for linear and alternative regression estimators."""
+"""Format and log summaries for linear and alternative regression estimators."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import structlog
 
 from acib.common.significance import (
     SIGNIFICANCE_NOTE_TEXT,
@@ -21,6 +22,8 @@ from .predictions import (
     average_comparison_for_binary_indicator,
     average_predictions_for_binary_indicator,
 )
+
+_logger = structlog.get_logger("acib.regression.models")
 
 
 def format_regression_summary(
@@ -314,3 +317,35 @@ def format_float(value: Any, *, digits: int) -> str:
         return f"{number:.{max(digits - 1, 1)}e}"
     text = f"{number:.{digits}f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def log_regression_summary(
+    *,
+    fit: Any,
+    data: pd.DataFrame,
+    dependent_variable: str,
+    model_id: str,
+    formula: str,
+    model_type: str = "ols",
+    inflation_formula: str | None = None,
+) -> None:
+    """
+    Log a formatted R-style regression summary for one fitted model.
+
+    :param fit: Fitted statsmodels result object.
+    :param data: Model-specific dataframe used for fitting.
+    :param dependent_variable: Dependent variable name.
+    :param model_id: Model specification identifier.
+    :param formula: Formula used to fit the model.
+    :return: None.
+    """
+    summary = format_regression_summary(
+        fit=fit,
+        data=data,
+        dependent_variable=dependent_variable,
+        model_id=model_id,
+        formula=formula,
+        model_type=model_type,
+        inflation_formula=inflation_formula,
+    )
+    _logger.info(f"Regression model summary\n{summary}")

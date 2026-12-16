@@ -9,6 +9,7 @@ import pytest
 
 from acib.regression import models, suite
 from acib.regression.analysis_config import RegressionSuiteConfig
+from acib.regression.models import batch
 from acib.regression.models.specs import RegressionModelSpec
 
 
@@ -57,7 +58,7 @@ def test_zinb_inflation_columns_preserve_sample_and_order(
 
     with pytest.raises(_ReachedEstimator):
         if entry_point == "function":
-            monkeypatch.setattr(models, "fit_regression_model", inspect_fit)
+            monkeypatch.setattr(batch, "fit_regression_model", inspect_fit)
             models.fit_regression_models(
                 data=data,
                 dependent_variables=["y"],

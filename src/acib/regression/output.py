@@ -97,3 +97,30 @@ def write_regression_suite_outputs(
     latex_dir.mkdir(parents=True, exist_ok=True)
     for filename, content in (latex_tables or {}).items():
         (latex_dir / filename).write_text(content + "\n", encoding="utf-8")
+
+
+def write_regression_outputs(
+    *,
+    coefficients: pd.DataFrame,
+    fit_statistics: pd.DataFrame,
+    formulas: dict[str, str],
+    outputs: RegressionOutputs,
+) -> None:
+    """Write the core regression outputs to their configured artifacts.
+
+    :param coefficients: Coefficient table returned by ``fit_regression_models``.
+    :param fit_statistics: Fit-statistics table returned by ``fit_regression_models``.
+    :param formulas: Mapping of model keys to formula strings.
+    :param outputs: Regression stage's explicit output paths.
+    """
+    for frame, path in (
+        (coefficients, outputs.model_coefficients),
+        (fit_statistics, outputs.model_fit_statistics),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_csv(path, index=False)
+    outputs.model_formulas.parent.mkdir(parents=True, exist_ok=True)
+    outputs.model_formulas.write_text(
+        "\n".join(f"{key}: {formula}" for key, formula in sorted(formulas.items())) + "\n",
+        encoding="utf-8",
+    )
