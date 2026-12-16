@@ -71,6 +71,7 @@ _structured_variant_match = _compound._structured_variant_match
 _logger = structlog.getLogger(__name__)
 _INPUT_RESEARCHER_GIVEN_NAME_COLUMN = "_input_researcher_given_name"
 _INPUT_RESEARCHER_SURNAME_COLUMN = "_input_researcher_surname"
+_WESTERN_SURNAME_PARTICLES = {"van", "von", "de", "der", "den", "la", "le", "di", "da", "del"}
 
 
 def simple_name_merge(
@@ -227,17 +228,16 @@ def _western_name_to_comma_format(value: object) -> str:
     tokens = name.split()
     if len(tokens) == 1:
         return f"{tokens[0]}, "
-    particles = {"van", "von", "de", "der", "den", "la", "le", "di", "da", "del"}
-    if tokens[0].lower() in particles:
+    if tokens[0].lower() in _WESTERN_SURNAME_PARTICLES:
         index = 1
-        while index < len(tokens) and tokens[index].lower() in particles:
+        while index < len(tokens) and tokens[index].lower() in _WESTERN_SURNAME_PARTICLES:
             index += 1
         if index < len(tokens) and tokens[index][0].isupper() and not tokens[index].endswith("."):
             index += 1
         return f"{' '.join(tokens[:index])}, {' '.join(tokens[index:])}"
     surname_tokens = [tokens[-1]]
     index = len(tokens) - 2
-    while index >= 0 and tokens[index].lower() in particles:
+    while index >= 0 and tokens[index].lower() in _WESTERN_SURNAME_PARTICLES:
         surname_tokens.insert(0, tokens[index])
         index -= 1
     return f"{' '.join(surname_tokens)}, {' '.join(tokens[:index + 1])}"

@@ -11,6 +11,8 @@ from acib.name_matching.constants import (
     RESEARCHER_NAME,
 )
 
+_EXACT_NAME_COLUMN = "_exact"
+
 
 def exact_name_merge(researcher_df: pd.DataFrame, author_df: pd.DataFrame) -> pd.DataFrame:
     """Merge names equal after lowercase and surrounding-whitespace normalization.
@@ -20,9 +22,8 @@ def exact_name_merge(researcher_df: pd.DataFrame, author_df: pd.DataFrame) -> pd
     :return: Inner-joined exact matches.
     """
     researcher, author = researcher_df.copy(), author_df.copy()
-    EXACT_NAME_COLUMN = "_exact"
-    researcher[EXACT_NAME_COLUMN] = (
+    researcher[_EXACT_NAME_COLUMN] = (
         researcher[RESEARCHER_NAME].astype("string").str.lower().str.strip()
     )
-    author[EXACT_NAME_COLUMN] = author[AUTHOR_NAME].astype("string").str.lower().str.strip()
-    return researcher.merge(author, on=EXACT_NAME_COLUMN, how="inner")
+    author[_EXACT_NAME_COLUMN] = author[AUTHOR_NAME].astype("string").str.lower().str.strip()
+    return researcher.merge(author, on=_EXACT_NAME_COLUMN, how="inner")

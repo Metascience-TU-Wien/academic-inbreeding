@@ -27,6 +27,38 @@ from acib.name_matching.strategies._tokens import (
 _NORMALIZED_NAME_COLUMN = "norm_name"
 _FUZZY_TOKEN_SIMILARITY_THRESHOLD = 0.8
 _FUZZY_CANDIDATE_OVERLAP_THRESHOLD = 0.5
+_FUZZY_TITLE_SEQUENCES = (
+    ("univ", "prof"),
+    ("dr", "rer", "nat"),
+    ("dr", "med"),
+    ("dr", "techn"),
+    ("dipl", "ing"),
+    ("ph", "d"),
+    ("m", "sc"),
+    ("b", "sc"),
+    ("m", "a"),
+    ("m", "b", "a"),
+    ("s", "j"),
+    ("o", "p"),
+)
+_FUZZY_SINGLE_TITLES = {
+    "di",
+    "dipl",
+    "ing",
+    "maga",
+    "mag",
+    "dr",
+    "prof",
+    "phd",
+    "msc",
+    "bsc",
+    "ma",
+    "mba",
+    "sj",
+    "op",
+}
+_FUZZY_AMBIGUOUS_TITLE_SUFFIXES = {("di",), ("d", "i"), ("m", "a"), ("s", "j"), ("o", "p")}
+_FUZZY_SURNAME_PARTICLES = {"de", "del", "da", "dos", "van", "von", "la", "der"}
 
 
 def normalize_name(name: str) -> list[str]:
@@ -64,38 +96,6 @@ def names_match(
     if not name_a or not name_b:
         return False, 0.0
 
-    title_sequences = (
-        ("univ", "prof"),
-        ("dr", "rer", "nat"),
-        ("dr", "med"),
-        ("dr", "techn"),
-        ("dipl", "ing"),
-        ("ph", "d"),
-        ("m", "sc"),
-        ("b", "sc"),
-        ("m", "a"),
-        ("m", "b", "a"),
-        ("s", "j"),
-        ("o", "p"),
-    )
-    single_titles = {
-        "di",
-        "dipl",
-        "ing",
-        "maga",
-        "mag",
-        "dr",
-        "prof",
-        "phd",
-        "msc",
-        "bsc",
-        "ma",
-        "mba",
-        "sj",
-        "op",
-    }
-    ambiguous_suffixes = {("di",), ("d", "i"), ("m", "a"), ("s", "j"), ("o", "p")}
-
     def strip_titles(value: str) -> str:
         """Remove recognized title tokens at name boundaries."""
         parts = [part.strip() for part in value.split(",")]
@@ -112,7 +112,7 @@ def names_match(
                 if not tokens:
                     continue
                 matched = 0
-                for sequence in sorted(title_sequences, key=len, reverse=True):
+                for sequence in sorted(_FUZZY_TITLE_SEQUENCES, key=len, reverse=True):
                     if index == 0 and tuple(tokens[: len(sequence)]) == sequence:
                         matched = len(sequence)
                         break
@@ -128,7 +128,7 @@ def names_match(
                     break
 
                 token = tokens[0] if index == 0 else tokens[-1]
-                if token in single_titles:
+                if token in _FUZZY_SINGLE_TITLES:
                     remaining = tokens[1:] if index == 0 else tokens[:-1]
                     if remaining or len(parts) > 1:
                         tokens_by_part[index] = remaining
@@ -137,7 +137,7 @@ def names_match(
 
                 if index == len(parts) - 1 and len(parts) > 1:
                     suffix = tuple(tokens[-2:]) if len(tokens) >= 2 else tuple(tokens)
-                    if suffix in ambiguous_suffixes and any(tokens_by_part[:-1]):
+                    if suffix in _FUZZY_AMBIGUOUS_TITLE_SUFFIXES and any(tokens_by_part[:-1]):
                         tokens_by_part[index] = tokens[: -len(suffix)]
                         changed = True
                         break
@@ -298,7 +298,6 @@ def _compound_surname_fallback_score(
         return 0.0
 
     best_score = 0.0
-    surname_particles = {"de", "del", "da", "dos", "van", "von", "la", "der"}
     for surname_a, given_a in variants_a:
         for surname_b, given_b in variants_b:
             surname_set_a = set(surname_a)
@@ -306,7 +305,7 @@ def _compound_surname_fallback_score(
             shared_surname = {
                 token
                 for token in surname_set_a & surname_set_b
-                if len(token) >= 3 and token not in surname_particles
+                if len(token) >= 3 and token not in _FUZZY_SURNAME_PARTICLES
             }
             if not shared_surname:
                 continue

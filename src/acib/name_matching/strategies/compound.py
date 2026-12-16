@@ -27,6 +27,10 @@ from acib.name_matching.constants import (
 )
 from acib.name_matching.strategies._tokens import _name_tokens
 
+_SURNAME_TEMP_COLUMN = "_s"
+_GIVEN_TEMP_COLUMN = "_g"
+_SURNAME_TOKEN_TEMP_COLUMN = "_st"
+_GIVEN_TOKEN_TEMP_COLUMN = "_g_split"
 _P4_DISPLACED_GIVEN_NAME_ROLE_TOKENS = frozenset({"bernadette", "johann"})
 _METADATA_ARTIFACTS = frozenset({"and", "und", "wien"})
 _P4_SURNAME_FIELD_ARTIFACTS = frozenset(
@@ -50,34 +54,30 @@ def compound_name_merge(
     authors, researchers = author_df.copy(), researcher_df.copy()
     if authors.empty or researchers.empty:
         return authors.iloc[0:0].copy()
-    SURNAME_TEMP_COLUMN = "_s"
-    GIVEN_TEMP_COLUMN = "_g"
-    SURNAME_TOKEN_TEMP_COLUMN = "_st"
-    GIVEN_TOKEN_TEMP_COLUMN = "_g_split"
-    authors[[SURNAME_TEMP_COLUMN, GIVEN_TEMP_COLUMN]] = authors[AUTHOR_NAME].apply(
+    authors[[_SURNAME_TEMP_COLUMN, _GIVEN_TEMP_COLUMN]] = authors[AUTHOR_NAME].apply(
         lambda value: pd.Series(split_name(value))
     )
-    researchers[[SURNAME_TEMP_COLUMN, GIVEN_TEMP_COLUMN]] = researchers[RESEARCHER_NAME].apply(
+    researchers[[_SURNAME_TEMP_COLUMN, _GIVEN_TEMP_COLUMN]] = researchers[RESEARCHER_NAME].apply(
         lambda value: pd.Series(split_name(value))
     )
-    authors[SURNAME_TOKEN_TEMP_COLUMN] = authors[SURNAME_TEMP_COLUMN].apply(
+    authors[_SURNAME_TOKEN_TEMP_COLUMN] = authors[_SURNAME_TEMP_COLUMN].apply(
         lambda value: list(surname_match_keys(value)) if isinstance(value, str) else []
     )
-    researchers[SURNAME_TOKEN_TEMP_COLUMN] = researchers[SURNAME_TEMP_COLUMN].apply(
+    researchers[_SURNAME_TOKEN_TEMP_COLUMN] = researchers[_SURNAME_TEMP_COLUMN].apply(
         lambda value: list(surname_match_keys(value)) if isinstance(value, str) else []
     )
-    author_expanded = authors.explode(SURNAME_TOKEN_TEMP_COLUMN)
-    researcher_expanded = researchers.explode(SURNAME_TOKEN_TEMP_COLUMN)
+    author_expanded = authors.explode(_SURNAME_TOKEN_TEMP_COLUMN)
+    researcher_expanded = researchers.explode(_SURNAME_TOKEN_TEMP_COLUMN)
     swapped = author_expanded.copy()
-    swapped[GIVEN_TOKEN_TEMP_COLUMN] = swapped[GIVEN_TEMP_COLUMN].str.split(" ")
+    swapped[_GIVEN_TOKEN_TEMP_COLUMN] = swapped[_GIVEN_TEMP_COLUMN].str.split(" ")
     swapped = (
-        swapped.explode(GIVEN_TOKEN_TEMP_COLUMN)
-        .drop(columns=SURNAME_TOKEN_TEMP_COLUMN)
-        .rename(columns={GIVEN_TOKEN_TEMP_COLUMN: SURNAME_TOKEN_TEMP_COLUMN})
+        swapped.explode(_GIVEN_TOKEN_TEMP_COLUMN)
+        .drop(columns=_SURNAME_TOKEN_TEMP_COLUMN)
+        .rename(columns={_GIVEN_TOKEN_TEMP_COLUMN: _SURNAME_TOKEN_TEMP_COLUMN})
     )
     author_expanded = pd.concat([author_expanded, swapped], ignore_index=True)
     candidates = researcher_expanded.merge(
-        author_expanded, on=SURNAME_TOKEN_TEMP_COLUMN, how="inner", suffixes=("_r", "_a")
+        author_expanded, on=_SURNAME_TOKEN_TEMP_COLUMN, how="inner", suffixes=("_r", "_a")
     )
     mask = candidates.apply(
         lambda row: compound_match(

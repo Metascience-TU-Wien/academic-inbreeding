@@ -122,6 +122,11 @@ ORGANIZATION_ASJC_SOURCE_COLUMNS = (ORGANIZATION_NAME, "institute_name", "facult
 _INFERRED_ASJC_PREFIX = "inferred_asjc_"
 _INFERRED_ASJC_FLAG = "has_inferred_asjc"
 _PERSON_ROLE_COLUMN = "person_role"
+_MATCHING_METADATA_COLUMNS = {
+    RESEARCHER_ID,
+    RESEARCHER_NAME,
+    *MATCHING_OUTPUT_COLUMNS,
+}
 
 
 def normalize_existing_scopus_author_id(value: object) -> object:
@@ -395,13 +400,8 @@ def compute_name_matching(
     # contains projected researcher fields used during matching, some of which
     # overlap with the original input metadata; retain only match-owned output
     # fields before joining so pandas suffix precedence cannot replace metadata.
-    matching_metadata_columns = {
-        RESEARCHER_ID,
-        RESEARCHER_NAME,
-        *MATCHING_OUTPUT_COLUMNS,
-    }
     resolved = resolved.loc[
-        :, [column for column in resolved.columns if column in matching_metadata_columns]
+        :, [column for column in resolved.columns if column in _MATCHING_METADATA_COLUMNS]
     ]
     researcher_output_metadata = _without_inferred_asjc(metadata)
     researcher_output_metadata[RESEARCHER_ID] = researcher_metadata[RESEARCHER_ID].array
