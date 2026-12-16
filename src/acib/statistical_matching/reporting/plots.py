@@ -34,12 +34,14 @@ _ZERO = "#6F6A60"
 _THRESHOLD = "#8E887F"
 _CONTROL = "#2E86C1"
 _TREATED = "#E95A0C"
+_BALANCE_X_UPPER_LIMIT = 0.42
 _METHOD_COLORS = {"PSM": "#2F5D7C", "IPTW": "#B23A48", "CEM": "#5B8E7D", "EB": "#C08A35"}
 _COVARIATE_LABELS = {
     "academic_age": "Academic age",
     "first_year": "First pub. year",
     "title[Ao. Prof.]": "Ao. Prof.",
     "title[Ass. Prof.]": "Ass. Prof.",
+    "title[FH-Ass. Prof.]": "FH-Ass. Prof.",
     "title[FH-Prof.]": "FH-Prof.",
     "title[Full Prof.]": "Full Prof.",
     "multi_area_share": "Multidiscip.",
@@ -194,9 +196,9 @@ def write_balance_plot(
                 "alpha": 0.92,
             },
         )
-        upper_limit = max(0.4, threshold * 1.05)
+        upper_limit = max(_BALANCE_X_UPPER_LIMIT, threshold * 1.05)
         ax.set_xlim(0, upper_limit)
-        if upper_limit == 0.4:
+        if upper_limit == _BALANCE_X_UPPER_LIMIT:
             ax.xaxis.set_major_locator(FixedLocator(np.arange(0, 0.401, 0.1).tolist()))
             ax.xaxis.set_minor_locator(MultipleLocator(0.05))
         else:

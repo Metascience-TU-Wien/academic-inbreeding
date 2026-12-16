@@ -171,7 +171,7 @@ If absent, it builds regression input without fitting regression models.
 | `treatment_variable` | Nonempty string; `is_inbred` | Treatment column. |
 | `treated_value` | Boolean; `true` | Value identifying the treated group. |
 | `estimand` | Nonempty string; `ATT` | The implemented estimand is ATT; this observational estimand does not itself establish causal identification. |
-| `exclude_titles` | String array; `["FH-Ass. Prof."]` | Title values excluded before method analysis. |
+| `exclude_titles` | String array; `[]` | Title values explicitly excluded before method analysis. No titles are excluded by default. |
 | `balance_threshold` | Positive number; `0.10` | Diagnostic threshold on absolute standardized mean differences; exceeding it is not an automatic run failure. |
 | `covariance_type` | Nonempty string; `"HC3"` | Covariance estimator for outcome models. |
 | `drop_missing` | Boolean; `true` | Missing analysis values are dropped before method calculations. |

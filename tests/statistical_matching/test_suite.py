@@ -11,8 +11,15 @@ from matplotlib.figure import Figure
 from pandera.errors import SchemaError
 
 from acib.regression.constants import N_COAUTHORS_50
+from acib.statistical_matching.config import (
+    StatisticalMatchingConfig,
+    StatisticalMatchingOutputs,
+)
 from acib.statistical_matching.constants import DEFAULT_METHODS
-from acib.statistical_matching.data import encoded_covariates
+from acib.statistical_matching.data import (
+    encoded_covariates,
+    prepare_matching_data,
+)
 from acib.statistical_matching.reporting import statistical_matching_console_table
 from acib.statistical_matching.reporting.latex import statistical_matching_latex_table
 from acib.statistical_matching.schemas import validate_matching_input, validate_output
@@ -21,6 +28,19 @@ from acib.statistical_matching.suite import StatisticalMatchingSuite, fit_suite
 from acib.statistical_matching.workflow import run_statistical_matching
 
 from .conftest import matching_config
+
+
+def test_default_config_retains_fh_assistant_professors(tmp_path: Path) -> None:
+    """Keep FH assistant professors unless the analysis explicitly excludes that title."""
+    data = pd.DataFrame({"title": ["FH-Ass. Prof.", "Full Prof."], "is_inbred": [True, False]})
+    config = StatisticalMatchingConfig(
+        input_path=tmp_path / "input.csv",
+        outputs=StatisticalMatchingOutputs(tmp_path / "outputs"),
+    )
+    prepared = prepare_matching_data(
+        data, treatment_variable=config.treatment_variable, exclude_titles=config.exclude_titles
+    )
+    assert prepared["title"].tolist() == ["FH-Ass. Prof.", "Full Prof."]
 
 
 def test_cem_only_does_not_fit_overlap_model_and_plots_configured_threshold(

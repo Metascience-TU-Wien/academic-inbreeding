@@ -5,6 +5,8 @@
 from pathlib import Path
 
 import pandas as pd
+import pytest
+from matplotlib.figure import Figure
 
 from acib.statistical_matching.reporting.plots import (
     write_balance_plot,
@@ -74,6 +76,44 @@ def test_balance_only_writer_does_not_touch_propensity_plots(tmp_path: Path) -> 
     write_balance_plot(_balance(), _summary(), tmp_path, ("PSM", "IPTW", "CEM", "EB"), 0.10)
     assert pooled.read_bytes() == b"keep pooled"
     assert method.read_bytes() == b"keep method"
+
+
+def test_balance_plot_keeps_red_point_visible_and_uses_short_title_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the original tick labels while fitting a point just beyond 0.4."""
+    data = _balance()
+    mask = data["method"].eq("PSM") & data["covariate"].eq("title[Ao. Prof.]")
+    data.loc[mask, ["diff_adjusted", "abs_diff_adjusted"]] = 0.4012
+    data.loc[mask, "balanced"] = False
+    data = pd.concat(
+        [
+            data,
+            data.loc[data["covariate"].eq("title[FH-Prof.]")].assign(
+                covariate="title[FH-Ass. Prof.]"
+            ),
+        ],
+        ignore_index=True,
+    )
+    saved: list[Figure] = []
+
+    def capture_figure(fig: Figure, path: Path, **_kwargs: object) -> None:
+        """Capture the figure at the existing output path."""
+        assert path == tmp_path / "covariate_balance.png"
+        saved.append(fig)
+
+    monkeypatch.setattr(Figure, "savefig", capture_figure)
+    write_balance_plot(data, _summary(), tmp_path, ("PSM", "IPTW", "CEM", "EB"), 0.10)
+
+    (fig,) = saved
+    ax = fig.axes[0]
+    assert ax.get_xlim() == pytest.approx((0.0, 0.42))
+    assert ax.get_xticks().tolist() == pytest.approx([0.0, 0.1, 0.2, 0.3, 0.4])
+    assert 0.4012 in ax.collections[1].get_offsets()[:, 0].tolist()
+    labels = [label.get_text() for label in ax.get_yticklabels()]
+    assert "FH-Ass. Prof." in labels
+    assert "title[FH-Ass. Prof.]" not in labels
+    assert "Ao. Prof." in labels and "Full Prof." in labels
 
 
 def test_complete_plot_writer_emits_propensity_plots(tmp_path: Path) -> None:

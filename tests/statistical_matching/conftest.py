@@ -74,6 +74,7 @@ def synthetic_matching_data(synthetic_regression_metadata: dict[str, int]) -> pd
 
 
 def matching_config(tmp_path: Path, **kwargs: Any) -> StatisticalMatchingConfig:
-    """Build config with distinct temporary artifact paths."""
+    """Build an isolated config preserving the exclusion for the legacy golden sample."""
     outputs = StatisticalMatchingOutputs(directory=tmp_path / "outputs")
+    kwargs.setdefault("exclude_titles", ("FH-Ass. Prof.",))
     return StatisticalMatchingConfig(input_path=tmp_path / "input.csv", outputs=outputs, **kwargs)
