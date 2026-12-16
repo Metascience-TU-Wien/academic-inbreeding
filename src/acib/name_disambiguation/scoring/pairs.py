@@ -60,18 +60,26 @@ from acib.name_disambiguation.scoring.context import (
     build_scoring_context,
     pair_scoring_weights,
 )
-from acib.name_disambiguation.scoring.evidence import (
+from acib.name_disambiguation.scoring.evidence.affiliations import (
     score_author_linked_address,
-    score_citation_relationships,
     score_current_affiliation_id,
+    score_publication_address,
+)
+from acib.name_disambiguation.scoring.evidence.metadata import (
     score_email_evidence,
     score_grant_numbers,
     score_journal_overlap,
-    score_publication_address,
-    score_publication_range_consistency,
+)
+from acib.name_disambiguation.scoring.evidence.network import (
+    score_citation_relationships,
     score_shared_coauthors,
+)
+from acib.name_disambiguation.scoring.evidence.subjects import (
     score_subject_areas,
     score_weighted_specific_subject_areas,
+)
+from acib.name_disambiguation.scoring.evidence.temporal import (
+    score_publication_range_consistency,
 )
 from acib.name_disambiguation.scoring.name import (
     AuthorNames,

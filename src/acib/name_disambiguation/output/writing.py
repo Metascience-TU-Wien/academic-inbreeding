@@ -43,7 +43,7 @@ from acib.name_disambiguation.output.reporting import (
     render_text_report,
 )
 from acib.name_disambiguation.results import NameDisambiguationResult
-from acib.name_disambiguation.scoring.evidence import (
+from acib.name_disambiguation.scoring.evidence.affiliations import (
     normalize_current_affiliation_id,
     parse_current_affiliation_id_values,
 )

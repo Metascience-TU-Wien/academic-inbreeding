@@ -24,7 +24,7 @@ from acib.constants import (
     RESEARCHER_ID,
     SURNAME_PREFERRED,
 )
-from acib.name_disambiguation.scoring.evidence import (
+from acib.name_disambiguation.scoring.evidence.affiliations import (
     normalize_current_affiliation_id,
     parse_current_affiliation_id_values,
 )

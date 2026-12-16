@@ -21,7 +21,9 @@ from acib.name_disambiguation.scoring.context import (
     ScoringContext,
     pair_scoring_weights,
 )
-from acib.name_disambiguation.scoring.evidence import current_affiliations_for_scoring
+from acib.name_disambiguation.scoring.evidence.affiliations import (
+    current_affiliations_for_scoring,
+)
 from acib.name_disambiguation.scoring_config import (
     DEFAULT_PAIR_SCORING_WEIGHTS,
     PairScoringWeights,
