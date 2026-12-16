@@ -1,5 +1,7 @@
 # Copyright © 2026 TU Wien
 
+"""Fit regression models and expose the existing model utilities."""
+
 from __future__ import annotations
 
 import warnings
@@ -9,13 +11,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import structlog
-from scipy import stats
 
-from acib.common.significance import (
-    SIGNIFICANCE_NOTE_TEXT,
-    format_p_value,
-    significance_code,
-)
 from acib.constants import (
     ABSOLUTE_P_TOP_1,
     ABSOLUTE_P_TOP_5,
@@ -27,23 +23,24 @@ from acib.regression.config import (
     RegressionOutputs,
     is_ols_model_type,
 )
-from acib.regression.constants import (
-    DEFAULT_REGRESSION_DEPENDENT_VARIABLES,
-)
+from acib.regression.constants import DEFAULT_REGRESSION_DEPENDENT_VARIABLES
 from acib.regression.data import (
     add_zinb_inflation_columns,
     model_frame,
     prepare_regression_data,
     required_columns_from_formula,
 )
-from acib.regression.fit_quality import (
-    PSEUDO_R_SQUARED,
-    PSEUDO_R_SQUARED_METHOD,
-    pseudo_r_squared,
-    pseudo_r_squared_method,
+from acib.regression.specs import (
+    RegressionModelSpec,
+    regression_model_specs,
 )
-from acib.regression.specs import RegressionModelSpec, regression_model_specs
 from acib.regression.transformations import transform_formula
+
+from . import (
+    predictions as _predictions,
+    result_rows as _result_rows,
+    summaries as _summaries,
+)
 
 __all__ = [
     "RegressionModelSpec",
@@ -52,6 +49,28 @@ __all__ = [
     "regression_model_specs",
     "required_columns_from_formula",
 ]
+
+# Preserve the existing explicit imports without widening __all__.
+average_comparison_for_binary_indicator = _predictions.average_comparison_for_binary_indicator
+average_prediction_row = _predictions.average_prediction_row
+average_predictions_for_binary_indicator = _predictions.average_predictions_for_binary_indicator
+design_matrix_for_fit = _predictions.design_matrix_for_fit
+linear_combination_estimate = _predictions.linear_combination_estimate
+coefficient_rows_from_fit = _result_rows.coefficient_rows_from_fit
+fit_aic = _result_rows.fit_aic
+fit_bic = _result_rows.fit_bic
+fit_row_from_fit = _result_rows.fit_row_from_fit
+r_lm_aic = _result_rows.r_lm_aic
+r_lm_bic = _result_rows.r_lm_bic
+coefficient_summary_rows = _summaries.coefficient_summary_rows
+format_average_comparison = _summaries.format_average_comparison
+format_average_predictions = _summaries.format_average_predictions
+format_coefficients = _summaries.format_coefficients
+format_dependent_summary = _summaries.format_dependent_summary
+format_fit_statistics = _summaries.format_fit_statistics
+format_float = _summaries.format_float
+format_regression_summary = _summaries.format_regression_summary
+format_residuals = _summaries.format_residuals
 
 _logger = structlog.getLogger(__name__)
 
@@ -670,112 +689,6 @@ def validate_mle_fit(
     return diagnostics
 
 
-def coefficient_rows_from_fit(
-    fit: Any, dependent_variable: str, model_id: str
-) -> list[dict[str, Any]]:
-    """
-    Convert fitted model coefficients into long-form output rows.
-
-    :param fit: Fitted statsmodels result object.
-    :param dependent_variable: Dependent variable name.
-    :param model_id: Model specification identifier.
-    :return: Long-form coefficient rows for CSV output.
-    """
-    conf_int = fit.conf_int()
-    rows = []
-    for term in fit.params.index:
-        rows.append(
-            {
-                "dependent_variable": dependent_variable,
-                "model_id": model_id,
-                "term": term,
-                "estimate": fit.params[term],
-                "std_error": fit.bse[term],
-                "t_value": getattr(fit, "tvalues", fit.params)[term],
-                "p_value": fit.pvalues[term],
-                "conf_low": conf_int.loc[term, 0],
-                "conf_high": conf_int.loc[term, 1],
-                "n_obs": int(fit.nobs),
-                "r_squared": getattr(fit, "rsquared", np.nan),
-                "adj_r_squared": getattr(fit, "rsquared_adj", np.nan),
-                "aic": fit_aic(fit),
-                "bic": fit_bic(fit),
-            }
-        )
-    return rows
-
-
-def fit_row_from_fit(
-    fit: Any, dependent_variable: str, model_id: str, formula: str, *, model_type: str
-) -> dict[str, Any]:
-    """
-    Convert fitted model diagnostics into one fit-statistics output row.
-
-    :param fit: Fitted statsmodels result object.
-    :param dependent_variable: Dependent variable name.
-    :param model_id: Model specification identifier.
-    :param formula: Formula used to fit the model.
-    :param model_type: Configured estimator identifier.
-    :return: Fit-statistics row for CSV output.
-    """
-    row = {
-        "dependent_variable": dependent_variable,
-        "model_id": model_id,
-        "formula": formula,
-        "n_obs": int(fit.nobs),
-        "r_squared": getattr(fit, "rsquared", np.nan),
-        "adj_r_squared": getattr(fit, "rsquared_adj", np.nan),
-        "aic": fit_aic(fit),
-        "bic": fit_bic(fit),
-        "f_statistic": getattr(fit, "fvalue", np.nan),
-        "f_pvalue": getattr(fit, "f_pvalue", np.nan),
-    }
-    if method := pseudo_r_squared_method(model_type):
-        row[PSEUDO_R_SQUARED] = pseudo_r_squared(fit, model_type)
-        row[PSEUDO_R_SQUARED_METHOD] = method
-    return row
-
-
-def r_lm_aic(fit: Any) -> float:
-    """
-    Return AIC using R's ``AIC.lm`` parameter count.
-
-    Statsmodels OLS reports AIC with the fitted regression coefficients only. R's ``AIC.lm``
-    additionally counts the Gaussian residual scale parameter, so the value is larger by 2.
-    """
-    return float(fit.aic + 2)
-
-
-def r_lm_bic(fit: Any) -> float:
-    """
-    Return BIC using R's ``BIC.lm`` parameter count.
-
-    R's ``BIC.lm`` counts one additional residual scale parameter compared with statsmodels,
-    increasing BIC by ``log(nobs)``.
-    """
-    return float(fit.bic + np.log(float(fit.nobs)))
-
-
-def fit_aic(fit: Any) -> float:
-    """Return AIC using the source-compatible OLS parameter count."""
-    if hasattr(fit, "rsquared"):
-        return r_lm_aic(fit)
-    return float(getattr(fit, "aic", np.nan))
-
-
-def fit_bic(fit: Any) -> float:
-    """Return BIC using the source-compatible OLS parameter count."""
-    if hasattr(fit, "rsquared"):
-        return r_lm_bic(fit)
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message=r"The bic value is computed using the deviance formula\..*",
-            category=FutureWarning,
-        )
-        return float(getattr(fit, "bic", np.nan))
-
-
 def log_regression_summary(
     *,
     fit: Any,
@@ -806,421 +719,6 @@ def log_regression_summary(
         inflation_formula=inflation_formula,
     )
     _logger.info(f"Regression model summary\n{summary}")
-
-
-def format_regression_summary(
-    *,
-    fit: Any,
-    data: pd.DataFrame,
-    dependent_variable: str,
-    model_id: str,
-    formula: str,
-    model_type: str = "ols",
-    inflation_formula: str | None = None,
-) -> str:
-    """
-    Build the complete formatted regression summary text.
-
-    :param fit: Fitted statsmodels result object.
-    :param data: Model-specific dataframe used for fitting.
-    :param dependent_variable: Dependent variable name.
-    :param model_id: Model specification identifier.
-    :param formula: Formula used to fit the model.
-    :return: R-style formatted regression summary.
-    """
-    if not is_ols_model_type(model_type):
-        extra = f"\nInflation formula: {inflation_formula}" if inflation_formula else ""
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=r"The bic value is computed using the deviance formula\..*",
-                category=FutureWarning,
-            )
-            fitted_summary = _format_native_summary(fit)
-        return (
-            f"Dependent variable: {dependent_variable} | Model: {model_id} ({model_type})\n"
-            f"Formula: {formula}{extra}\n\n{fitted_summary}"
-        )
-    response = formula.split("~", maxsplit=1)[0].strip()
-    dependent = pd.to_numeric(data[response], errors="coerce")
-    average_predictions = average_predictions_for_binary_indicator(
-        fit=fit,
-        data=data,
-        variable="is_inbred",
-    )
-    average_comparison = average_comparison_for_binary_indicator(
-        fit=fit,
-        data=data,
-        variable="is_inbred",
-    )
-    model_label = f"{model_id} (olshc3)" if model_type == "olshc3" else model_id
-    sections = [
-        f"Dependent variable: {dependent_variable} | Model: {model_label}",
-        *(
-            ["Covariance estimator: HC3 (heteroskedasticity-robust)."]
-            if model_type == "olshc3"
-            else []
-        ),
-        "",
-        "Call:",
-        f"lm(formula = {formula}, data = df)",
-        "",
-        format_residuals(fit),
-        "",
-        format_coefficients(fit),
-        "---",
-        SIGNIFICANCE_NOTE_TEXT,
-        "",
-        format_fit_statistics(fit),
-    ]
-    if average_predictions:
-        sections.extend(["", format_average_predictions(average_predictions, variable="is_inbred")])
-    if average_comparison is not None:
-        sections.extend(["", format_average_comparison(average_comparison)])
-    sections.extend(["", format_dependent_summary(dependent_variable, dependent)])
-    return "\n".join(sections)
-
-
-def _format_native_summary(fit: Any) -> str:
-    """Keep the native summary layout but replace p-value cells from full-precision values.
-
-    :param fit: Fitted alternative-estimator result providing native summary tables.
-    :return: Model summary with the shared p-value presentation and significance note.
-    :raises ValueError: If a native coefficient table does not match the fitted parameters.
-    """
-    summary = fit.summary()
-    p_values = np.asarray(fit.pvalues, dtype=float).reshape(-1)
-    for table in summary.tables:
-        for row_idx, row in enumerate(table):
-            for col_idx, cell in enumerate(row):
-                label = str(cell.data).strip()
-                if label == "LLR p-value:":
-                    row[col_idx + 1].data = format_p_value(fit.llr_pvalue, symbols=True)
-                elif label in {"P>|z|", "P>|t|"}:
-                    parameter_rows = table[row_idx + 1 :]
-                    if len(parameter_rows) != len(p_values):
-                        raise ValueError("Native summary and fitted p-value counts differ.")
-                    for parameter_row, value in zip(parameter_rows, p_values, strict=True):
-                        parameter_row[col_idx].data = format_p_value(value, symbols=True)
-    return f"{summary.as_text()}\n\n{SIGNIFICANCE_NOTE_TEXT}"
-
-
-def format_residuals(fit: Any) -> str:
-    """
-    Format residual quantiles like R's ``summary.lm`` output.
-
-    :param fit: Fitted statsmodels result object.
-    :return: R-style residual quantile section.
-    """
-    quantiles = pd.Series(fit.resid).quantile([0, 0.25, 0.5, 0.75, 1])
-    labels = ["Min", "1Q", "Median", "3Q", "Max"]
-    values = [
-        quantiles.loc[0],
-        quantiles.loc[0.25],
-        quantiles.loc[0.5],
-        quantiles.loc[0.75],
-        quantiles.loc[1],
-    ]
-    return "\n".join(
-        [
-            "Residuals:",
-            " ".join(f"{label:>10}" for label in labels),
-            " ".join(f"{format_float(value, digits=5):>10}" for value in values),
-        ]
-    )
-
-
-def format_coefficients(fit: Any) -> str:
-    """
-    Format coefficient estimates, uncertainty, tests, and significance codes.
-
-    :param fit: Fitted statsmodels result object.
-    :return: R-style coefficient table with significance codes.
-    """
-    rows = coefficient_summary_rows(fit)
-    term_width = max(len(""), *(len(row["term"]) for row in rows))
-    lines = [
-        "Coefficients:",
-        (
-            f"{'':<{term_width}} {'Estimate':>12} {'Std. Error':>12} "
-            f"{'t value':>9} {'Pr(>|t|)':>10}   "
-        ),
-    ]
-    for row in rows:
-        lines.append(
-            f"{row['term']:<{term_width}} "
-            f"{format_float(row['estimate'], digits=7):>12} "
-            f"{format_float(row['std_error'], digits=7):>12} "
-            f"{format_float(row['t_value'], digits=3):>9} "
-            f"{format_p_value(row['p_value']):>10} "
-            f"{row['significance']}"
-        )
-    return "\n".join(lines)
-
-
-def format_fit_statistics(fit: Any) -> str:
-    """
-    Format residual error, R-squared, and F-statistic diagnostics.
-
-    :param fit: Fitted statsmodels result object.
-    :return: R-style fit-statistics section.
-    """
-    return "\n".join(
-        [
-            (
-                f"Residual standard error: {format_float(np.sqrt(fit.scale), digits=4)} "
-                f"on {int(fit.df_resid)} degrees of freedom"
-            ),
-            (
-                f"Multiple R-squared:  {format_float(fit.rsquared, digits=5)},\t"
-                f"Adjusted R-squared:  {format_float(fit.rsquared_adj, digits=5)}"
-            ),
-            (
-                f"F-statistic: {format_float(fit.fvalue, digits=4)} on {int(fit.df_model)} "
-                f"and {int(fit.df_resid)} DF,  "
-                f"p-value: {format_p_value(fit.f_pvalue, symbols=True)}"
-            ),
-        ]
-    )
-
-
-def format_average_predictions(rows: list[dict[str, Any]], *, variable: str) -> str:
-    """
-    Format average prediction rows for a binary scenario variable.
-
-    :param rows: Average-prediction rows.
-    :param variable: Binary variable used for the prediction scenarios.
-    :return: Formatted average-prediction table.
-    """
-    lines = [
-        f"Average predictions for {variable}:",
-        (
-            f"{variable:>10} {'Estimate':>10} {'Std. Error':>11} {'z':>8} "
-            f"{'Pr(>|z|)':>10} {'2.5 %':>9} {'97.5 %':>9}"
-        ),
-    ]
-    for row in rows:
-        lines.append(
-            f"{row[variable]!s:>10} "
-            f"{format_float(row['estimate'], digits=4):>10} "
-            f"{format_float(row['std_error'], digits=4):>11} "
-            f"{format_float(row['z_value'], digits=3):>8} "
-            f"{format_p_value(row['p_value'], symbols=True):>10} "
-            f"{format_float(row['conf_low'], digits=4):>9} "
-            f"{format_float(row['conf_high'], digits=4):>9}"
-        )
-    lines.append("Type: response")
-    return "\n".join(lines)
-
-
-def format_average_comparison(row: dict[str, Any]) -> str:
-    """
-    Format the average comparison table for a binary scenario variable.
-
-    :param row: Average-comparison row.
-    :return: Formatted average-comparison table.
-    """
-    return "\n".join(
-        [
-            f"Average comparison for {row['term']}:",
-            (
-                f"{'Estimate':>10} {'Std. Error':>11} {'z':>8} "
-                f"{'Pr(>|z|)':>10} {'2.5 %':>9} {'97.5 %':>9}"
-            ),
-            (
-                f"{format_float(row['estimate'], digits=4):>10} "
-                f"{format_float(row['std_error'], digits=4):>11} "
-                f"{format_float(row['z_value'], digits=3):>8} "
-                f"{format_p_value(row['p_value'], symbols=True):>10} "
-                f"{format_float(row['conf_low'], digits=4):>9} "
-                f"{format_float(row['conf_high'], digits=4):>9}"
-            ),
-            f"Term: {row['term']}",
-            "Type: response",
-            f"Comparison: {row['comparison']}",
-        ]
-    )
-
-
-def format_dependent_summary(dependent_variable: str, dependent: pd.Series) -> str:
-    """
-    Format simple descriptive statistics for the dependent variable.
-
-    :param dependent_variable: Dependent variable name.
-    :param dependent: Dependent variable values used for fitting.
-    :return: Formatted mean, median, and standard deviation section.
-    """
-    return "\n".join(
-        [
-            f"mean(df[[{dependent_variable!r}]])   {format_float(dependent.mean(), digits=7)}",
-            f"median(df[[{dependent_variable!r}]]) {format_float(dependent.median(), digits=7)}",
-            f"sd(df[[{dependent_variable!r}]])     {format_float(dependent.std(ddof=1), digits=7)}",
-        ]
-    )
-
-
-def coefficient_summary_rows(fit: Any) -> list[dict[str, Any]]:
-    """
-    Build coefficient rows used by the formatted log summary.
-
-    :param fit: Fitted statsmodels result object.
-    :return: Coefficient rows used by the formatted log summary.
-    """
-    rows = []
-    for term in fit.params.index:
-        p_value = float(fit.pvalues[term])
-        rows.append(
-            {
-                "term": term,
-                "estimate": float(fit.params[term]),
-                "std_error": float(fit.bse[term]),
-                "t_value": float(fit.tvalues[term]),
-                "p_value": p_value,
-                "significance": significance_code(p_value),
-            }
-        )
-    return rows
-
-
-def average_predictions_for_binary_indicator(
-    *,
-    fit: Any,
-    data: pd.DataFrame,
-    variable: str,
-) -> list[dict[str, Any]]:
-    """
-    Estimate average predictions after setting a binary variable to false and true.
-
-    :param fit: Fitted statsmodels result object.
-    :param data: Model-specific dataframe used for fitting.
-    :param variable: Binary variable for the prediction scenarios.
-    :return: Average-prediction rows for ``False`` and ``True`` scenarios.
-    """
-    if variable not in data.columns:
-        return []
-    return [
-        average_prediction_row(fit=fit, data=data, variable=variable, value=value)
-        for value in (False, True)
-    ]
-
-
-def average_prediction_row(
-    *,
-    fit: Any,
-    data: pd.DataFrame,
-    variable: str,
-    value: bool,
-) -> dict[str, Any]:
-    """
-    Estimate one average prediction scenario for a binary variable.
-
-    :param fit: Fitted statsmodels result object.
-    :param data: Model-specific dataframe used for fitting.
-    :param variable: Binary variable for the prediction scenario.
-    :param value: Scenario value assigned to the binary variable.
-    :return: Average-prediction row with estimate, standard error, z-value, p-value,
-    and confidence interval.
-    """
-    scenario = data.copy()
-    scenario[variable] = value
-    exog = design_matrix_for_fit(fit=fit, data=scenario)
-    weights = np.asarray(exog).mean(axis=0)
-    estimate, std_error = linear_combination_estimate(fit=fit, weights=weights)
-    z_value = estimate / std_error if std_error else np.nan
-    p_value = float(2 * stats.norm.sf(abs(z_value))) if np.isfinite(z_value) else np.nan
-    return {
-        variable: value,
-        "estimate": estimate,
-        "std_error": std_error,
-        "z_value": z_value,
-        "p_value": p_value,
-        "conf_low": estimate - 1.96 * std_error,
-        "conf_high": estimate + 1.96 * std_error,
-    }
-
-
-def average_comparison_for_binary_indicator(
-    *,
-    fit: Any,
-    data: pd.DataFrame,
-    variable: str,
-) -> dict[str, Any] | None:
-    """
-    Estimate the average ``True - False`` comparison for a binary variable.
-
-    :param fit: Fitted statsmodels result object.
-    :param data: Model-specific dataframe used for fitting.
-    :param variable: Binary variable used for the ``True - False`` comparison.
-    :return: Average-comparison row, or ``None`` when the variable is unavailable.
-    """
-    if variable not in data.columns:
-        return None
-    false_data = data.copy()
-    true_data = data.copy()
-    false_data[variable] = False
-    true_data[variable] = True
-    false_weights = np.asarray(design_matrix_for_fit(fit=fit, data=false_data)).mean(axis=0)
-    true_weights = np.asarray(design_matrix_for_fit(fit=fit, data=true_data)).mean(axis=0)
-    estimate, std_error = linear_combination_estimate(fit=fit, weights=true_weights - false_weights)
-    z_value = estimate / std_error if std_error else np.nan
-    p_value = float(2 * stats.norm.sf(abs(z_value))) if np.isfinite(z_value) else np.nan
-    return {
-        "term": variable,
-        "comparison": "True - False",
-        "estimate": estimate,
-        "std_error": std_error,
-        "z_value": z_value,
-        "p_value": p_value,
-        "conf_low": estimate - 1.96 * std_error,
-        "conf_high": estimate + 1.96 * std_error,
-    }
-
-
-def design_matrix_for_fit(*, fit: Any, data: pd.DataFrame) -> Any:
-    """
-    Recreate the fitted model's design matrix for scenario data.
-
-    :param fit: Fitted statsmodels result object.
-    :param data: Scenario dataframe.
-    :return: Patsy design matrix aligned to the fitted model.
-    """
-    from patsy import build_design_matrices
-
-    design_info = fit.model.data.design_info
-    return build_design_matrices([design_info], data, return_type="dataframe")[0]
-
-
-def linear_combination_estimate(*, fit: Any, weights: np.ndarray) -> tuple[float, float]:
-    """
-    Estimate a linear combination of fitted model parameters.
-
-    :param fit: Fitted statsmodels result object.
-    :param weights: Linear-combination weights over model parameters.
-    :return: Estimate and standard error for the linear combination.
-    """
-    covariance = np.asarray(fit.cov_params())
-    estimate = float(weights @ np.asarray(fit.params))
-    variance = float(weights @ covariance @ weights.T)
-    return estimate, float(np.sqrt(max(variance, 0)))
-
-
-def format_float(value: Any, *, digits: int) -> str:
-    """
-    Format a numeric value for compact regression-summary output.
-
-    :param value: Numeric value to format.
-    :param digits: Number of decimal digits for fixed-point formatting.
-    :return: Compact formatted number.
-    """
-    if value is None or pd.isna(value):
-        return "NA"
-    number = float(value)
-    if not np.isfinite(number):
-        return str(number)
-    if number != 0 and (abs(number) < 1e-4 or abs(number) >= 1e5):
-        return f"{number:.{max(digits - 1, 1)}e}"
-    text = f"{number:.{digits}f}"
-    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def write_regression_outputs(
