@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
+from acib.mobility.analysis.spells import detect_publication_mobility_spell
 from acib.mobility.constants import (
     N_AUTHOR_AWAY_YEARS_ABROAD,
     N_AUTHOR_AWAY_YEARS_ABROAD_PERIOD,
@@ -21,7 +22,6 @@ from acib.mobility.preparation import (
     build_affiliation_metadata,
     prepare_author_publications,
 )
-from acib.mobility.spells import detect_publication_mobility_spell
 
 _HOME_INSTITUTION = 10
 

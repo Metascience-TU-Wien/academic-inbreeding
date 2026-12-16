@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from acib.mobility import classification, input as mobility_input
+from acib.mobility import input as mobility_input
+from acib.mobility.analysis import classification
 from acib.name_disambiguation import parsing, service
 from acib.name_disambiguation.scoring import context as scoring_context
 from acib.name_disambiguation.selection.evidence import (

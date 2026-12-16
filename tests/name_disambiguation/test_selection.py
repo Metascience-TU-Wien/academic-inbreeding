@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import pytest
 
-from acib.name_disambiguation.current_affiliations import CurrentAffiliations
+from acib.name_disambiguation.affiliations.current import CurrentAffiliations
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
 from acib.name_disambiguation.scoring.context import (
     ScoringContext,

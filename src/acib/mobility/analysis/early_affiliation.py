@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Mobility early affiliation functions."""
+"""Estimate early-career affiliation evidence for mobility analysis."""
 
 from __future__ import annotations
 

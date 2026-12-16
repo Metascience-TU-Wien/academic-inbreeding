@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Source-style plots for statistical-matching diagnostics and effects."""
+"""Render source-style plots for statistical-matching diagnostics and effects."""
 
 from __future__ import annotations
 

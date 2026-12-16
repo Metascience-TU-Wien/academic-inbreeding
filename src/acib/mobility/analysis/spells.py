@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Mobility spells functions."""
+"""Infer mobility spells from publication affiliation observations."""
 
 from __future__ import annotations
 

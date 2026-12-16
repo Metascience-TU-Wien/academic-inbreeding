@@ -143,8 +143,10 @@ def fit_suite(data: pd.DataFrame, config: StatisticalMatchingConfig) -> Statisti
             )
         }
     )
-    from acib.statistical_matching.latex import latex_tables
-    from acib.statistical_matching.reporting import statistical_matching_console_table
+    from acib.statistical_matching.reporting.console import (
+        statistical_matching_console_table,
+    )
+    from acib.statistical_matching.reporting.latex import latex_tables
 
     diagnostic_keys = sorted({key for row in diagnostics for key in row})
     diagnostic_frame = pd.DataFrame(

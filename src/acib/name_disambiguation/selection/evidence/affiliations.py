@@ -14,7 +14,7 @@ from acib.constants import (
     AUTHOR_ID as AUTHOR_SCOPUS_ID_COLUMN,
     UNIVERSITY_NAME as UNIVERSITY_NAME_COLUMN,
 )
-from acib.name_disambiguation.current_affiliations import (
+from acib.name_disambiguation.affiliations.current import (
     CurrentAffiliationIndex,
     lookup_current_affiliations,
 )

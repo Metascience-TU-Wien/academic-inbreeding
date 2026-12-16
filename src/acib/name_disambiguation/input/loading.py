@@ -13,20 +13,20 @@ from acib.common.geography import CityCountry
 from acib.common.names import normalize_person_name
 from acib.common.tables import read_table
 from acib.constants import AFFILIATION_ID, AUTHOR_ID, GIVEN_NAME, SUBJECT_AREAS, SURNAME
-from acib.name_disambiguation.asjc import asjc_entry
-from acib.name_disambiguation.author_addresses import (
+from acib.name_disambiguation.affiliations.addresses import (
     build_address_indices,
     read_affiliation_layer,
 )
+from acib.name_disambiguation.affiliations.current import (
+    CurrentAffiliationIndex,
+    index_current_affiliations,
+)
+from acib.name_disambiguation.asjc import asjc_entry
 from acib.name_disambiguation.config import NameDisambiguationConfig
 from acib.name_disambiguation.constants import (
     ARTICLE_AUTHOR_EVIDENCE_INPUT_COLUMNS,
     ARTICLE_REFERENCE_INPUT_COLUMNS,
     ORCID,
-)
-from acib.name_disambiguation.current_affiliations import (
-    CurrentAffiliationIndex,
-    index_current_affiliations,
 )
 from acib.name_disambiguation.input.history import scopus_aliases_from_profiles
 from acib.name_disambiguation.models import StructuredProfileName

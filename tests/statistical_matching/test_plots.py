@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from acib.statistical_matching.plots import write_balance_plot, write_matching_plots
+from acib.statistical_matching.reporting.plots import (
+    write_balance_plot,
+    write_matching_plots,
+)
 
 
 def _balance() -> pd.DataFrame:
@@ -103,3 +106,31 @@ def test_complete_plot_writer_emits_propensity_plots(tmp_path: Path) -> None:
     )
     assert all(path.is_file() for path in paths)
     assert len(by_method) == 16
+
+
+def test_absolute_effect_plot_uses_prepared_estimates(tmp_path: Path) -> None:
+    """Render the absolute effects without requiring propensity scores or a fitted model."""
+    effects = pd.DataFrame(
+        [
+            {"method": "PSM", "outcome": "n_public", "estimate": 2, "ci_lower": 0, "ci_upper": 4},
+            {"method": "CEM", "outcome": "n_public", "estimate": 1, "ci_lower": -1, "ci_upper": 3},
+        ]
+    )
+    paths = write_matching_plots(
+        _balance(),
+        _summary(),
+        pd.DataFrame(),
+        pd.DataFrame(),
+        effects,
+        ("n_public",),
+        {"n_public": "Publications"},
+        ("PSM", "CEM"),
+        "is_inbred",
+        0.1,
+        tmp_path,
+    )
+    assert paths == (
+        tmp_path / "covariate_balance.png",
+        tmp_path / "absolute_outcome_effects.png",
+    )
+    assert all(path.is_file() for path in paths)

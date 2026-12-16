@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from acib.common.geography import CityCountry
-from acib.name_disambiguation.current_affiliations import CurrentAffiliationIndex
+from acib.name_disambiguation.affiliations.current import CurrentAffiliationIndex
 from acib.name_disambiguation.models import (
     BatchDisambiguationResult,
     StructuredProfileName,

@@ -13,12 +13,12 @@ import pandas as pd
 
 from acib.common.geography import CityCountry
 from acib.constants import AUTHOR_ID as AUTHOR_SCOPUS_ID_COLUMN
+from acib.name_disambiguation.affiliations.current import CurrentAffiliationIndex
 from acib.name_disambiguation.constants import (
     DEFAULT_WEIGHTED_ASJC_MERGE_THRESHOLD,
     DEFAULT_WEIGHTED_ASJC_MIN_PUBLICATIONS,
     TEMPORAL_HARD_GAP_YEARS,
 )
-from acib.name_disambiguation.current_affiliations import CurrentAffiliationIndex
 from acib.name_disambiguation.models import (
     AuthorRecord,
     StructuredProfileName,

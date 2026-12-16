@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Build address evidence from original Scopus author-affiliation links."""
+"""Build location evidence from original Scopus author-affiliation links."""
 
 from __future__ import annotations
 

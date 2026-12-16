@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Resolve current profile affiliations for pair scoring and final selection."""
+"""Resolve current profile affiliation evidence for scoring and selection."""
 
 from dataclasses import dataclass
 

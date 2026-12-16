@@ -9,7 +9,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from acib.constants import SURNAME_PREFERRED
-from acib.name_disambiguation.author_addresses import coauthor_address_pairs
+from acib.name_disambiguation.affiliations.addresses import coauthor_address_pairs
 from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,

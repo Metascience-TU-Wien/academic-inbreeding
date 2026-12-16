@@ -15,8 +15,8 @@ from acib.constants import (
     AFFILIATION_IDS_CURRENT,
     AFFILIATION_IDS_CURRENT_PARENT,
 )
-from acib.name_disambiguation.author_addresses import coauthor_address_pairs
-from acib.name_disambiguation.current_affiliations import (
+from acib.name_disambiguation.affiliations.addresses import coauthor_address_pairs
+from acib.name_disambiguation.affiliations.current import (
     CurrentAffiliations,
     lookup_current_affiliations,
 )

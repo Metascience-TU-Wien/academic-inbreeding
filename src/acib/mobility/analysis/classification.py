@@ -24,6 +24,9 @@ from acib.name_matching.constants import (
     SCOPUS_ID_MAPPING,
 )
 
+from ..models import (
+    InbreedingDetection,
+)
 from .early_affiliation import (
     affiliation_set_at_date,
     first_publication_affiliation_estimate,
@@ -32,9 +35,6 @@ from .early_affiliation import (
     institution_sets,
     normalized_int_set,
     parse_text_list,
-)
-from .models import (
-    InbreedingDetection,
 )
 
 

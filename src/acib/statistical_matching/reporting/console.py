@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Fixed-width console reporting for statistical-matching effects."""
+"""Render fixed-width console summaries of statistical-matching effects."""
 
 from __future__ import annotations
 

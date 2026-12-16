@@ -13,8 +13,8 @@ from pandera.errors import SchemaError
 from acib.regression.constants import N_COAUTHORS_50
 from acib.statistical_matching.constants import DEFAULT_METHODS
 from acib.statistical_matching.data import encoded_covariates
-from acib.statistical_matching.latex import statistical_matching_latex_table
 from acib.statistical_matching.reporting import statistical_matching_console_table
+from acib.statistical_matching.reporting.latex import statistical_matching_latex_table
 from acib.statistical_matching.schemas import validate_matching_input, validate_output
 from acib.statistical_matching.strategies import fit_strategy
 from acib.statistical_matching.suite import StatisticalMatchingSuite, fit_suite

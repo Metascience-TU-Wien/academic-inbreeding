@@ -31,7 +31,7 @@ from acib.name_disambiguation.constants import (
     SELECTED_DISAMBIGUATED_CLUSTER_ID as DISAMBIGUATED_AUTHOR_ID_COLUMN,
 )
 
-from .early_affiliation import (
+from .analysis.early_affiliation import (
     _AFFILIATION_METADATA_COLUMNS,
 )
 

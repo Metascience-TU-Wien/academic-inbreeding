@@ -8,6 +8,7 @@ import pytest
 from acib.common.geography import CityCountry
 from acib.common.names import compound_match
 from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
+from acib.name_disambiguation.affiliations.current import CurrentAffiliations
 from acib.name_disambiguation.constants import (
     EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
@@ -15,7 +16,6 @@ from acib.name_disambiguation.constants import (
     SUBJECT_AREA_OVERLAP_LABEL,
     TRANSPOSED_NAME_FIELDS_LABEL,
 )
-from acib.name_disambiguation.current_affiliations import CurrentAffiliations
 from acib.name_disambiguation.models import (
     AuthorRecord,
     PairwiseDecision,

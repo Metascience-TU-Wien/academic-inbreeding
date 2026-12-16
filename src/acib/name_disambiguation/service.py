@@ -52,8 +52,8 @@ from acib.name_disambiguation.selection.picker import (
     select_final_author,
 )
 
+from .affiliations.current import CurrentAffiliationIndex
 from .clustering import cluster_authors
-from .current_affiliations import CurrentAffiliationIndex
 from .models import (
     BatchDisambiguationResult,
     StructuredProfileName,

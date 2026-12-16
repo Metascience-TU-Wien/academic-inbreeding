@@ -2,14 +2,16 @@
 
 """Check original current-affiliation evidence and hierarchy boundaries."""
 
+import pickle
+
 import pandas as pd
 import pytest
 
-from acib.name_disambiguation.constants import SHORTENED_PRIMARY_SURNAME_LABEL
-from acib.name_disambiguation.current_affiliations import (
+from acib.name_disambiguation.affiliations.current import (
     CurrentAffiliations,
     index_current_affiliations,
 )
+from acib.name_disambiguation.constants import SHORTENED_PRIMARY_SURNAME_LABEL
 from acib.name_disambiguation.parsing import author_from_row
 from acib.name_disambiguation.scoring.context import build_scoring_context
 from acib.name_disambiguation.scoring.pairs import score_pair
@@ -62,6 +64,20 @@ def test_current_affiliation_index_distinguishes_unavailable_and_empty_evidence(
     assert index_current_affiliations(profiles.assign(current_affiliation=True), None) == {
         "11": CurrentAffiliations(frozenset({"901"}), frozenset())
     }
+
+
+def test_scoring_context_preserves_current_affiliations_when_serialized() -> None:
+    """Keep the original current links when serializing the context for workers."""
+    profiles = pd.DataFrame(
+        {"author_id": ["101"], "affiliation_id": [921], "current_affiliation": [True]}
+    )
+    index = index_current_affiliations(profiles, None)
+    assert index == {"101": CurrentAffiliations(frozenset({"921"}), frozenset())}
+
+    context = build_scoring_context(current_affiliations=index)
+    restored = pickle.loads(pickle.dumps(context))
+
+    assert restored.current_affiliations == index
 
 
 @pytest.mark.parametrize("right_direct", ["901", "902"])

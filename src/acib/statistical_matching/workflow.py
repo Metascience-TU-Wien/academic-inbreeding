@@ -10,7 +10,7 @@ from acib.common.tables import read_table
 from acib.pipeline.config import load_statistical_matching_config
 from acib.statistical_matching.config import StatisticalMatchingConfig
 from acib.statistical_matching.constants import DEFAULT_METHODS
-from acib.statistical_matching.plots import write_matching_plots
+from acib.statistical_matching.reporting.plots import write_matching_plots
 from acib.statistical_matching.schemas import validate_matching_input
 from acib.statistical_matching.suite import StatisticalMatchingResult, fit_suite
 

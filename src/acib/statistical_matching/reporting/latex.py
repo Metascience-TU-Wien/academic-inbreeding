@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""LaTeX tables for configured relative and absolute matching outcomes."""
+"""Render LaTeX tables for configured relative and absolute matching outcomes."""
 
 from __future__ import annotations
 

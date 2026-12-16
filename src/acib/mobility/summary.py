@@ -107,24 +107,24 @@ from acib.name_matching.constants import (
     RESEARCHER_NAME as RESEARCHER_PROCESSED_NAME_COLUMN,
 )
 
-from . import classification as _classification_module
+from .analysis import classification as _classification_module
+from .analysis.classification import (
+    _detect_inbreeding_proxy,
+    academic_age_years,
+    first_value,
+)
+from .analysis.early_affiliation import (
+    first_publication_year,
+    institution_sets,
+)
+from .analysis.spells import (
+    detect_publication_mobility_spell,
+)
 from .article_summary import (
     article_general_asjc_subject_area_publication_counts,
     article_general_asjc_subject_areas,
     author_article_eids,
     coauthor_summary,
-)
-from .classification import (
-    _detect_inbreeding_proxy,
-    academic_age_years,
-    first_value,
-)
-from .early_affiliation import (
-    first_publication_year,
-    institution_sets,
-)
-from .spells import (
-    detect_publication_mobility_spell,
 )
 
 

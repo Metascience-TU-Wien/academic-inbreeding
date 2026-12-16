@@ -18,7 +18,7 @@ from acib.constants import (
     EID as EID_COLUMN,
     SUBJECT_AREAS as SUBJECT_AREA_COLUMN,
 )
-from acib.name_disambiguation.author_addresses import (
+from acib.name_disambiguation.affiliations.addresses import (
     PublicationAddressRows,
     index_publication_address_rows,
 )
