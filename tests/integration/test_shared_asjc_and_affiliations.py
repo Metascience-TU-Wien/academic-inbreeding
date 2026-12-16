@@ -11,7 +11,9 @@ import pytest
 from acib.mobility import classification, input as mobility_input
 from acib.name_disambiguation import parsing, service
 from acib.name_disambiguation.scoring import context as scoring_context
-from acib.name_disambiguation.selection import evidence as selection_evidence
+from acib.name_disambiguation.selection.evidence import (
+    affiliations as selection_affiliations,
+)
 
 
 @pytest.mark.parametrize(
@@ -91,7 +93,7 @@ def test_university_lookup_preserves_match_precedence_and_stage_contracts(
         "null": [701],
     }
     monkeypatch.setattr(classification, "SCOPUS_ID_MAPPING", mapping)
-    monkeypatch.setattr(selection_evidence, "SCOPUS_ID_MAPPING", mapping)
+    monkeypatch.setattr(selection_affiliations, "SCOPUS_ID_MAPPING", mapping)
     assert classification.scopus_affiliation_ids_for_university(name) == mobility_ids
     assert service.scopus_affiliation_ids_for_university(name) == disambiguation_ids
 
