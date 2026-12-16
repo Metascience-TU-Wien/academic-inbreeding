@@ -193,7 +193,10 @@ def test_model9_plot_can_load_configured_csv_and_format(tmp_path: Path) -> None:
 
 def test_model9_predictions_from_fitted_suite_result() -> None:
     from acib.regression.analysis_config import RegressionSuiteConfig
-    from acib.regression.specs import PAPER_REGRESSION_MODEL_TERMS, RegressionModelSpec
+    from acib.regression.models.specs import (
+        PAPER_REGRESSION_MODEL_TERMS,
+        RegressionModelSpec,
+    )
     from acib.regression.suite import RegressionSuite
 
     outcomes = ("hazen_perc_med", "pp_top_10", "pp_top_5", "pp_top_1")

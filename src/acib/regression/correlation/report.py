@@ -16,18 +16,18 @@ from acib.regression.constants import (
     ACADEMIC_TITLE_MODEL_TERM,
     INBREEDING_COEFFICIENT_TERM,
 )
-from acib.regression.correlation_analysis import MODEL_ID, CorrelationDesign
-from acib.regression.correlation_diagnostics import (
+from acib.regression.correlation.analysis import MODEL_ID, CorrelationDesign
+from acib.regression.correlation.diagnostics import (
     DesignDiagnostics,
     correlation_matrix,
     design_diagnostics,
     pairwise_correlations,
 )
-from acib.regression.correlation_influence import (
+from acib.regression.correlation.influence import (
     INFLUENCE_LINK_FILENAME,
     link_covariate_influence,
 )
-from acib.regression.correlation_presentation import (
+from acib.regression.correlation.presentation import (
     correlation_latex,
     predictor_label,
     write_correlation_heatmap,

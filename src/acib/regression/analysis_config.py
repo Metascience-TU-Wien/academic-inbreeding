@@ -15,7 +15,7 @@ from acib.regression.constants import (
     REGRESSION_TITLE_EXCLUSIONS,
     RELATIVE_PERFORMANCE_OUTCOMES,
 )
-from acib.regression.specs import RegressionModelSpec, regression_model_specs
+from acib.regression.models.specs import RegressionModelSpec, regression_model_specs
 
 if TYPE_CHECKING:
     from acib.pipeline.config import RegressionConfig

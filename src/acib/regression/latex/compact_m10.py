@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from acib.common.significance import SIGNIFICANCE_NOTE_LATEX
 from acib.constants import N_PUBLIC
 from acib.regression.constants import INBREEDING_MODEL_TERM
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.presentation import (
     ACADEMIC_INBREEDING_LABEL,
     VARIABLE_DEFINITIONS_NOTE,

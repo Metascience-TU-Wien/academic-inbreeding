@@ -38,7 +38,7 @@ from acib.regression.constants import (
     N_COAUTHORS_50,
 )
 from acib.regression.data import model_frame
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.presentation import (
     COAFFILIATION_SHARE_LABEL,
     COAUTHOR_CORE_LABEL,

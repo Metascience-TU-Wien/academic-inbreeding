@@ -41,13 +41,13 @@ from acib.regression.constants import (
     N_COAUTHORS_50,
 )
 from acib.regression.fields import ASJC_DOMAIN_NAMES
-from acib.regression.fit_quality import (
+from acib.regression.models.fit_quality import (
     DEVIANCE_PSEUDO_R_SQUARED,
     HUBER_PSEUDO_R_SQUARED,
     pseudo_r_squared,
     pseudo_r_squared_method,
 )
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.presentation import (
     ACADEMIC_INBREEDING_LABEL,
     COAFFILIATION_SHARE_LABEL,

@@ -59,12 +59,12 @@ def main(argv: list[str] | None = None) -> None:
     """
     args = build_parser().parse_args(argv)
     if args.correlation_analysis:
-        from acib.regression.correlation_analysis import run_correlation_analysis
+        from acib.regression.correlation.analysis import run_correlation_analysis
 
         run_correlation_analysis(args.config, validate_paths=args.validate_paths)
         return
     if args.covariate_influence:
-        from acib.regression.covariate_influence import run_covariate_influence
+        from acib.regression.covariate.influence import run_covariate_influence
 
         run_covariate_influence(
             args.config,

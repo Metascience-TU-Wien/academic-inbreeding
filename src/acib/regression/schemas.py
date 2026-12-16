@@ -41,7 +41,7 @@ from acib.mobility.constants import (
 )
 from acib.mobility.schemas import MobilityAuthorInbreedingOutputSchema
 from acib.name_disambiguation.constants import AUTHOR_IDS
-from acib.regression.authorship import decode_authorship_positions
+from acib.regression.authorship.positions import decode_authorship_positions
 from acib.regression.constants import (
     ARTICLE_IMPACT_ID,
     AUTHORSHIP_POSITIONS,

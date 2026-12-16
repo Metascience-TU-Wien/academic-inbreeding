@@ -23,7 +23,7 @@ from acib.pipeline.config import (
 )
 from acib.regression import cli as regression_cli
 from acib.regression.analysis_config import RegressionSuiteConfig
-from acib.regression.authorship_outcomes import AUTHORSHIP_OUTCOMES
+from acib.regression.authorship.outcomes import AUTHORSHIP_OUTCOMES
 from acib.regression.build_cli import main as build_regression_main
 from acib.regression.config import (
     RegressionConfig,
@@ -31,7 +31,7 @@ from acib.regression.config import (
     RegressionOutputs,
 )
 from acib.regression.constants import AUTHORSHIP_POSITIONS
-from acib.regression.specs import RegressionModelSpec
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.suite import RegressionSuite, RegressionSuiteResult
 from acib.regression.workflow import run_regression_suite
 

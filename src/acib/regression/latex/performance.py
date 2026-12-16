@@ -37,7 +37,7 @@ from acib.regression.constants import (
     MOBILITY_SHARE_TERMS,
     N_COAUTHORS_50,
 )
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.presentation import VARIABLE_DEFINITIONS_NOTE
 from acib.regression.transformations import log10_heading_label
 

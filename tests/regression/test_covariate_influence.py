@@ -5,7 +5,7 @@
 import pandas as pd
 import pytest
 
-from acib.regression.covariate_influence import (
+from acib.regression.covariate.influence import (
     OUTCOME_ORDER,
     rank_covariate_influence,
     summarize_covariate_influence,

@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Identify a researcher's roles in a publication's ordered author slots."""
+"""Identify a researcher's roles in ordered publication author slots."""
 
 import json
 from collections.abc import Collection, Sequence

@@ -20,7 +20,7 @@ from acib.constants import (
 )
 from acib.regression.constants import OUTCOME_DISPLAY_LABELS
 from acib.regression.data import required_columns_from_formula
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.transformations import (
     log10_label,
     transform_formula,

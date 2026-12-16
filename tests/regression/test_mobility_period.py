@@ -12,16 +12,16 @@ from pandera.errors import SchemaErrors
 from acib.regression.analysis_config import RegressionSuiteConfig
 from acib.regression.config import RegressionOutputs
 from acib.regression.input import aggregate_regression_input
-from acib.regression.schemas import (
-    RegressionInputOutputSchema,
-    RegressionMobilityAuthorInputSchema,
-)
-from acib.regression.specs import (
+from acib.regression.models.specs import (
     MODEL9_PERIOD_TERMS,
     MODEL9_REFERENCE_TERMS,
     PAPER_REGRESSION_MODEL_TERMS,
     RegressionModelSpec,
     regression_model_specs,
+)
+from acib.regression.schemas import (
+    RegressionInputOutputSchema,
+    RegressionMobilityAuthorInputSchema,
 )
 from acib.regression.suite import RegressionSuite
 

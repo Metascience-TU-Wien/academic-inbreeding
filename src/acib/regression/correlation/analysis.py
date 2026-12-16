@@ -42,7 +42,7 @@ from acib.regression.suite import RegressionSuite
 from acib.regression.transformations import transformed_column
 
 if TYPE_CHECKING:
-    from acib.regression.model import FittedRegressionModel
+    from acib.regression.models.fitted import FittedRegressionModel
 
 MODEL_ID = "m9"
 INTERCEPT = "Intercept"
@@ -181,7 +181,7 @@ def run_correlation_analysis(config_path: str | Path, *, validate_paths: bool = 
     :raises FileNotFoundError: If the regression input is unavailable and cannot be built.
     """
     from acib.pipeline.dependencies import ensure_stage_dependencies
-    from acib.regression.correlation_report import write_correlation_reports
+    from acib.regression.correlation.report import write_correlation_reports
 
     config = load_regression_config(config_path)
     outputs = config.outputs.correlation_analysis

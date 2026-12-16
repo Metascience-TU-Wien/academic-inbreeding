@@ -30,7 +30,7 @@ from acib.regression.data import (
     prepare_regression_data,
     required_columns_from_formula,
 )
-from acib.regression.specs import (
+from acib.regression.models.specs import (
     RegressionModelSpec,
     regression_model_specs,
 )
@@ -239,7 +239,7 @@ def fit_regression_models(
                 model_type=outcome_model_type,
                 inflation_formula=(inflation_formula if outcome_model_type == "zinb" else None),
             )
-            from acib.regression.model import FittedRegressionModel
+            from acib.regression.models.fitted import FittedRegressionModel
 
             fitted_model = FittedRegressionModel(
                 dependent_variable=dependent_variable,

@@ -9,11 +9,11 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from acib.regression.correlation_diagnostics import (
+from acib.regression.correlation.diagnostics import (
     correlation_matrix,
     design_diagnostics,
 )
-from acib.regression.correlation_presentation import correlation_latex
+from acib.regression.correlation.presentation import correlation_latex
 
 
 def test_correlations_match_reference_and_keep_constants_undefined() -> None:

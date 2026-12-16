@@ -20,10 +20,10 @@ from acib.regression.latex import (
     model_comparison_latex_table,
     performance_latex_table,
 )
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.plots.model9_inbreeding_predictions import (
     Model9InbreedingPredictionPlot,
 )
-from acib.regression.specs import RegressionModelSpec
 from acib.regression.suite import RegressionSuite
 
 _MEDIAN = "median_coauthors_per_publication"

@@ -30,7 +30,7 @@ from acib.regression.constants import (
     MOBILITY_SHARE_TERMS,
     N_COAUTHORS_50,
 )
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.transformations import log10_heading_label
 
 from ._rows import (

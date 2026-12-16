@@ -11,8 +11,8 @@ import pandas as pd
 from acib.constants import HAZEN_PERCENTILE
 from acib.regression.config import RegressionOutputs
 from acib.regression.constants import INBREEDING_COEFFICIENT_TERM
-from acib.regression.correlation_analysis import INTERCEPT, MODEL_ID, CorrelationDesign
-from acib.regression.covariate_influence import LEAVE_ONE_OUT, SINGLE_ADJUSTMENT
+from acib.regression.correlation.analysis import INTERCEPT, MODEL_ID, CorrelationDesign
+from acib.regression.covariate.influence import LEAVE_ONE_OUT, SINGLE_ADJUSTMENT
 
 INFLUENCE_LINK_FILENAME = "correlation_covariate_influence.csv"
 

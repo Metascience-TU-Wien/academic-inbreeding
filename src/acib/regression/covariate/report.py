@@ -19,7 +19,7 @@ from acib.regression.constants import (
     LOG1P_MEDIAN_COAUTHORS_PER_PUBLICATION,
     N_COAUTHORS_50,
 )
-from acib.regression.covariate_influence import (
+from acib.regression.covariate.influence import (
     LEAVE_ONE_OUT,
     OUTCOME_ORDER,
     SINGLE_ADJUSTMENT,

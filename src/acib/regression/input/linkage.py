@@ -27,7 +27,7 @@ from acib.name_disambiguation.constants import (
     SELECTED_AUTHOR_IDS,
     SELECTED_DISAMBIGUATED_CLUSTER_ID as SELECTED_CLUSTER_ID,
 )
-from acib.regression.authorship import (
+from acib.regression.authorship.positions import (
     AuthorshipPosition,
     publication_authorship_positions,
 )

@@ -15,10 +15,11 @@ from scipy import stats
 
 from acib.pipeline import dependencies
 from acib.pipeline.config import load_regression_config
-from acib.regression import correlation_analysis, covariate_influence
 from acib.regression.analysis_config import regression_suite_config_from_pipeline_config
 from acib.regression.cli import main
 from acib.regression.config import RegressionConfig
+from acib.regression.correlation import analysis as correlation_analysis
+from acib.regression.covariate import influence as covariate_influence
 from acib.regression.latex import LatexModelColumn, title_contrast_weights
 from acib.regression.suite import RegressionSuite
 

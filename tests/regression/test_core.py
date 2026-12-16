@@ -52,7 +52,7 @@ from acib.regression.models import (
     required_columns_from_formula,
     validate_mle_fit,
 )
-from acib.regression.specs import (
+from acib.regression.models.specs import (
     MODEL9_LOG_ROBUSTNESS_TERMS,
     MODEL9_REFERENCE_TERMS,
     PAPER_REGRESSION_MODEL_TERMS,

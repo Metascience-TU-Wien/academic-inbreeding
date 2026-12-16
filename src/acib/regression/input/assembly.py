@@ -24,7 +24,7 @@ from acib.regression.fields import (
     FieldShareResult,
     professor_field_shares,
 )
-from acib.regression.history import resolve_mobility_proxy_history
+from acib.regression.input.history import resolve_mobility_proxy_history
 
 from .aggregation import (
     aggregate_regression_input,

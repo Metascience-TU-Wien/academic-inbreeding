@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from acib.regression.authorship_outcomes import build_authorship_regression_inputs
+from acib.regression.authorship.outcomes import build_authorship_regression_inputs
 
 
 @pytest.mark.parametrize("persisted", [False, True])

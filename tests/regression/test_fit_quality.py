@@ -7,10 +7,10 @@ from scipy.optimize import minimize_scalar
 from statsmodels.genmod.families import NegativeBinomial
 
 from acib.regression.analysis_config import RegressionSuiteConfig
-from acib.regression.fit_quality import pseudo_r_squared
 from acib.regression.latex import model_comparison_latex_table
 from acib.regression.models import fit_regression_model
-from acib.regression.specs import RegressionModelSpec
+from acib.regression.models.fit_quality import pseudo_r_squared
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.suite import RegressionSuite
 
 

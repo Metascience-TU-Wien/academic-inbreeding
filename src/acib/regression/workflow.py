@@ -14,7 +14,7 @@ from acib.regression.analysis_config import (
     RegressionSuiteConfig,
     regression_suite_config_from_pipeline_config,
 )
-from acib.regression.authorship_outcomes import (
+from acib.regression.authorship.outcomes import (
     AUTHORSHIP_OUTCOMES,
     build_authorship_regression_inputs,
 )

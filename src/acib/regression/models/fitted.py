@@ -1,5 +1,7 @@
 # Copyright © 2026 TU Wien
 
+"""Expose fitted regression results and reportable model effects."""
+
 from __future__ import annotations
 
 import re
@@ -14,14 +16,16 @@ from scipy import stats
 
 from acib.regression.config import is_ols_model_type
 from acib.regression.data import required_columns_from_formula
-from acib.regression.models import (
+from acib.regression.models.predictions import (
     average_comparison_for_binary_indicator,
     average_predictions_for_binary_indicator,
+)
+from acib.regression.models.result_rows import (
     coefficient_rows_from_fit,
     fit_row_from_fit,
-    format_regression_summary,
 )
-from acib.regression.specs import RegressionModelSpec
+from acib.regression.models.specs import RegressionModelSpec
+from acib.regression.models.summaries import format_regression_summary
 from acib.regression.transformations import log10_description
 
 

@@ -33,7 +33,7 @@ from acib.regression.constants import (
     IMPACT_ASJC_FIELD_COLUMN,
 )
 from acib.regression.fields import impact_asjc_subject_area
-from acib.regression.history import remap_publication_author_slots
+from acib.regression.input.history import remap_publication_author_slots
 
 _PUBLICATION_AUTHOR_IDS = "_publication_author_ids"
 _ORDERED_PUBLICATION_AUTHOR_SLOTS = "_ordered_publication_author_slots"

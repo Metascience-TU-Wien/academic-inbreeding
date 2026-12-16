@@ -1,6 +1,6 @@
 # Copyright © 2026 TU Wien
 
-"""Compute estimator-specific fit diagnostics against intercept-only baselines."""
+"""Compute estimator-specific fit quality against intercept-only baselines."""
 
 from typing import Any
 

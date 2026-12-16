@@ -22,6 +22,7 @@ from matplotlib.figure import Figure
 from patsy import build_design_matrices
 
 from acib.regression.constants import TITLE
+from acib.regression.models.specs import PAPER_REGRESSION_MODEL_TERMS
 from acib.regression.plots.professor_violin import DEFAULT_PROFESSOR_TITLE_ORDER
 from acib.regression.plots.style import (
     BACKGROUND_COLOR,
@@ -29,7 +30,6 @@ from acib.regression.plots.style import (
     GRID_COLOR,
     INBREEDING_COLORS,
 )
-from acib.regression.specs import PAPER_REGRESSION_MODEL_TERMS
 from acib.regression.transformations import log10_label
 
 DEFAULT_OUTPUT_BASENAME = "model9_inbreeding_predictions"
@@ -156,7 +156,7 @@ class Model9InbreedingPredictionPlot:
         """
         try:
             from acib.regression.analysis_config import RegressionSuiteConfig
-            from acib.regression.specs import RegressionModelSpec
+            from acib.regression.models.specs import RegressionModelSpec
             from acib.regression.suite import RegressionSuite
         except ImportError as exc:
             raise ImportError("Model 9 plotting requires the regression suite modules.") from exc

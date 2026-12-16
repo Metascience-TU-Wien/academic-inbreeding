@@ -38,7 +38,7 @@ from acib.regression.constants import (
     N_COAUTHORS_50,
 )
 from acib.regression.data import required_columns_from_formula
-from acib.regression.model import FittedRegressionModel
+from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.presentation import (
     DOMESTIC_MOBILITY_LABEL,
     INTERNATIONAL_MOBILITY_LABEL,

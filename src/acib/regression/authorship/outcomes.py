@@ -5,7 +5,7 @@
 import pandas as pd
 
 from acib.constants import EID, N_PUBLIC, RESEARCHER_ID
-from acib.regression.authorship import (
+from acib.regression.authorship.positions import (
     SINGLE_FIRST_LAST_POSITIONS,
     decode_authorship_positions,
 )

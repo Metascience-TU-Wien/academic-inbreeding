@@ -46,8 +46,8 @@ from acib.regression.constants import (
 )
 from acib.regression.data import model_frame
 from acib.regression.input import read_table
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.schemas import RegressionInputOutputSchema
-from acib.regression.specs import RegressionModelSpec
 from acib.regression.suite import RegressionSuite, RegressionSuiteResult
 from acib.regression.transformations import transform_formula
 
@@ -294,7 +294,7 @@ def run_covariate_influence(
     :raises FileNotFoundError: If the regression input is absent and rebuild is disabled.
     """
     from acib.pipeline.dependencies import ensure_stage_dependencies
-    from acib.regression.covariate_influence_report import write_influence_reports
+    from acib.regression.covariate.report import write_influence_reports
 
     config = load_regression_config(config_path)
     outputs = config.outputs.covariate_influence

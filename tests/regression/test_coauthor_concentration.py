@@ -9,8 +9,11 @@ from pandera.errors import SchemaError
 
 from acib.regression.data import prepare_regression_data
 from acib.regression.input import build_regression_input
+from acib.regression.models.specs import (
+    MODEL9_REFERENCE_TERMS,
+    PAPER_REGRESSION_MODEL_TERMS,
+)
 from acib.regression.schemas import RegressionInputOutputSchema
-from acib.regression.specs import MODEL9_REFERENCE_TERMS, PAPER_REGRESSION_MODEL_TERMS
 
 
 def _articles(author_lists: list[str]) -> pd.DataFrame:

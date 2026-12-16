@@ -28,9 +28,10 @@ from acib.regression.data import (
     prepare_regression_data,
 )
 from acib.regression.descriptives import descriptive_statistics_latex_table
-from acib.regression.fit_quality import PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD
-from acib.regression.model import FittedRegressionModel
 from acib.regression.models import fit_regression_model, validate_mle_fit
+from acib.regression.models.fit_quality import PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD
+from acib.regression.models.fitted import FittedRegressionModel
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.output import write_regression_suite_outputs
 from acib.regression.plots.model9_inbreeding_predictions import (
     DEFAULT_OUTPUT_BASENAME as MODEL9_PREDICTION_OUTPUT_BASENAME,
@@ -41,7 +42,6 @@ from acib.regression.plots.professor_violin import (
     ProfessorImpactViolinPlot,
     ProfessorViolinPlotConfig,
 )
-from acib.regression.specs import RegressionModelSpec
 from acib.regression.tables import (
     aic_bic_table,
     best_models_by_metric,

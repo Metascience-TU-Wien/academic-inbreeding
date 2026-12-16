@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from acib.regression.fit_quality import (
+from acib.regression.models.fit_quality import (
     PSEUDO_R_SQUARED,
     PSEUDO_R_SQUARED_METHOD,
     pseudo_r_squared,

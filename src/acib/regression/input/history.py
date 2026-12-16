@@ -22,7 +22,7 @@ from acib.name_disambiguation.constants import (
     SELECTED_HISTORY,
 )
 
-_logger = structlog.get_logger(__name__)
+_logger = structlog.get_logger("acib.regression.history")
 
 
 def resolve_mobility_proxy_history(authors: pd.DataFrame) -> dict[str, str]:

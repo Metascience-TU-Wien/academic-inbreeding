@@ -9,7 +9,7 @@ import pytest
 
 from acib.regression import models, suite
 from acib.regression.analysis_config import RegressionSuiteConfig
-from acib.regression.specs import RegressionModelSpec
+from acib.regression.models.specs import RegressionModelSpec
 
 
 class _ReachedEstimator(Exception):
