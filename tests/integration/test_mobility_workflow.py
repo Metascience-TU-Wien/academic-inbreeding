@@ -212,7 +212,7 @@ def test_mobility_runs_independently_and_writes_only_configured_artifacts(
         article_path: articles,
     }
     monkeypatch.setattr(
-        "acib.mobility.input._read_mobility_dataframe",
+        "acib.mobility.input.loading._read_mobility_dataframe",
         lambda path, **_kwargs: frames[path].copy(),
     )
     affiliations.to_file(affiliation_path, driver="GPKG")
