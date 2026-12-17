@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [v0.12.0] – 2026-12-17
+
 Added
 
 - Configurable name-disambiguation scoring profiles and support for resolving
