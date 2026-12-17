@@ -10,7 +10,7 @@ from acib.common.significance import SIGNIFICANCE_NOTE_LATEX
 from acib.constants import N_PUBLIC
 from acib.regression.config import OLS_MODEL_TYPES
 from acib.regression.constants import ABSOLUTE_TOP_PERCENTILE_OUTCOMES
-from acib.regression.presentation import VARIABLE_DEFINITIONS_NOTE
+from acib.regression.presentation import AME_SANDWICH_SE_NOTE, VARIABLE_DEFINITIONS_NOTE
 
 from ..cells import (
     LatexModelColumn,
@@ -59,7 +59,10 @@ def performance_table_note(
         performance_type=performance_type,
         outcome_aliases=outcome_aliases,
     )
-    note += f"The dependent variables are {dependent_variable_description}. "
+    outcome_intro = (
+        "The dependent variable is" if len(outcomes) == 1 else ("The dependent variables are")
+    )
+    note += f"{outcome_intro} {dependent_variable_description}. "
     if len(model_types) > 1 and performance_type != "mixed":
         mapping = []
         for column in columns:
@@ -112,10 +115,7 @@ def is_nb_publications_with_ols_percentile_counts(
         and all(
             models.get(outcome) in OLS_MODEL_TYPES for outcome in ABSOLUTE_TOP_PERCENTILE_OUTCOMES
         )
-        and all(
-            str(getattr(getattr(column.model, "fit", None), "cov_type", "")).upper() == "HC3"
-            for column in columns
-        )
+        and all(column.model.model_type in {"nb", "olshc3"} for column in columns)
     )
 
 
@@ -129,8 +129,9 @@ def negative_binomial_publication_note(columns: list[LatexModelColumn]) -> str:
         r"\textit{Notes.} "
         r"Reported are average marginal effects (AMEs) from negative binomial regression (NB) "
         r"for Publications and ordinary least squares (OLS) regression coefficients (Coef.) "
-        r"for P(top 10\%), P(top 5\%), and P(top 1\%), with HC3 "
-        r"heteroskedasticity-robust standard errors (Robust SE) and $p$-values ($P$). "
+        r"for P(top 10\%), P(top 5\%), and P(top 1\%). "
+        r"OLS coefficients use HC3 heteroskedasticity-robust standard errors. "
+        f"{AME_SANDWICH_SE_NOTE}"
         r"The dependent variables are the number of publications per professor (Publications) "
         r"and the "
         r"fractionally counted numbers of publications in the top 10\%, top 5\%, and top 1\% "

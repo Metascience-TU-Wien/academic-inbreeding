@@ -142,7 +142,8 @@ def test_supplement_reuses_input_and_writes_manuscript_outputs(
     fit = pd.read_csv(supplement.model_fit_statistics)
     assert len(fit) == 160
     assert fit.n_obs.eq(len(professors)).all() and fit.design_full_rank.all()
-    assert fit.covariance_estimator.str.upper().eq("HC3").all()
+    assert set(fit.query("model_type == 'nb'").covariance_estimator) == {"HC0-type"}
+    assert set(fit.query("model_type == 'olshc3'").covariance_estimator) == {"HC3"}
     assert fit.query("model_type == 'nb'").mle_converged.eq(True).sum() == 20
     formulas = fit.query("dependent_variable == 'pp_top_10'").set_index("model_id").formula
     assert formulas["only_domestic"].endswith(" ~ C(is_inbred) + domestic_mobility_share")
@@ -176,7 +177,7 @@ def test_supplement_reuses_input_and_writes_manuscript_outputs(
     assert (
         r"\shortstack[c]{\textbf{log\textsubscript{10}[1 +}\\\textbf{PP(top 10\%)]}}" in manuscript
     )
-    assert r"\multirow{3}{3.8cm}{Academic age (mobility window)}" in manuscript
+    assert r"\multirow{3}{3.8cm}{Academic age}" in manuscript
     assert r"$\log_{10}[1+{}$ Co-affiliation share$]$" in manuscript
     assert r"\multirow{3}{3.8cm}{International mobility share}" in manuscript
     assert r"\textbf{International mobility share}" not in manuscript
@@ -193,8 +194,10 @@ def test_supplement_reuses_input_and_writes_manuscript_outputs(
     assert " only\n" not in manuscript and "Without " not in manuscript
     assert "Significance levels" in manuscript
     assert "not to attenuation" in manuscript
-    assert r"Table~\ref{tab:main_variables}" in manuscript
-    assert r"Table~\ref{tab:covariates}" in manuscript
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in manuscript
+    assert "OLS coefficients use HC3 heteroskedasticity-robust standard errors." in manuscript
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in manuscript
+    assert "delta method" in manuscript
     assert len(list(supplement.plots_dir.glob("*.pdf"))) == 2
     with pytest.raises(FileExistsError, match="already exist"):
         main(args)

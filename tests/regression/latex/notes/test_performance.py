@@ -53,7 +53,7 @@ def test_mixed_performance_note_preserves_units_inference_and_order() -> None:
     assert note.startswith(r"\textit{Notes.} Reported are regression coefficients")
     assert "P denotes p-value" not in note
     expected_order = (
-        "the mean weighted percentile rank (mwPR) and fractionally counted numbers",
+        "the mean weighted percentile rank (mwPR) and the fractional count of highly cited",
         "mwPR effects are expressed in percentile points",
         "Reported effects for log-transformed outcomes are in transformed outcome units",
         "p-values for OLS fits using Student's t reference distribution",

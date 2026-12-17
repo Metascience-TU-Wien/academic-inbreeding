@@ -5,6 +5,11 @@
 from __future__ import annotations
 
 from acib.regression.config import OLS_MODEL_TYPES
+from acib.regression.constants import SANDWICH_COVARIANCE_LABEL
+from acib.regression.presentation import (
+    AME_SANDWICH_SE_NOTE,
+    SANDWICH_COVARIANCE_DESCRIPTION,
+)
 
 from ..cells import (
     LatexModelColumn,
@@ -42,8 +47,9 @@ def table_estimator_note(columns: list[LatexModelColumn], *, has_p_column: bool 
     """
     model_types = tuple(dict.fromkeys(column.model.model_type for column in columns))
     estimators = join_labels(tuple(estimator_description(value) for value in model_types))
-    has_ames = any(value in {"frac", "ppml", "nb"} for value in model_types)
-    if len(model_types) == 1 and has_ames:
+    ame_types = {"frac", "ppml", "nb"}
+    has_ames = any(value in ame_types for value in model_types)
+    if model_types and all(value in ame_types for value in model_types):
         reported = f"Reported are average marginal effects (AMEs) from {estimators}. "
     elif len(model_types) == 1:
         reported = f"Reported are regression coefficients (Coef.) from {estimators}. "
@@ -87,11 +93,18 @@ def table_inference_note(columns: list[LatexModelColumn]) -> str:
         standard_errors = (
             "Standard errors are based on the H1 covariance estimator for Huber robust regression"
         )
+    elif unique_covariances == {SANDWICH_COVARIANCE_LABEL}:
+        return f"{AME_SANDWICH_SE_NOTE}P-values are from {_NORMAL_TESTS}. "
     else:
         covariance_details = []
         for model_type, estimators in covariance_by_type.items():
             estimator_name = estimator_description(model_type)
-            labels = join_labels(tuple(sorted(estimators)))
+            labels = join_labels(
+                tuple(
+                    SANDWICH_COVARIANCE_DESCRIPTION if value == SANDWICH_COVARIANCE_LABEL else value
+                    for value in sorted(estimators)
+                )
+            )
             covariance_details.append(f"{labels} for {estimator_name}")
         standard_errors = "Standard errors use the following covariance estimators: " + ", ".join(
             covariance_details
@@ -111,7 +124,8 @@ def table_inference_note(columns: list[LatexModelColumn]) -> str:
         tests = "p-values are based on t-tests"
     else:
         tests = f"p-values are from {_NORMAL_TESTS}"
-    return f"{standard_errors}; {tests}. "
+    ame_note = AME_SANDWICH_SE_NOTE if SANDWICH_COVARIANCE_LABEL in unique_covariances else ""
+    return f"{standard_errors}; {tests}. {ame_note}"
 
 
 def model_inference_note(model_types: dict[str, str]) -> str:
@@ -129,8 +143,6 @@ def model_inference_note(model_types: dict[str, str]) -> str:
             "OLS-HC3 uses HC3 heteroskedasticity-robust standard errors; "
             f"its $p$-values are from {_NORMAL_TESTS}"
         )
-    if "nb" in model_families:
-        notes.append("negative-binomial inference uses $z$-tests and HC3 robust standard errors")
     if model_families.intersection({"pr", "zinb"}):
         notes.append("count-model $p$-values are based on $z$-tests")
     if "huber" in model_families:
@@ -138,8 +150,10 @@ def model_inference_note(model_types: dict[str, str]) -> str:
             "Huber RLM uses HuberT with the H1 covariance estimator; $p$-values use the existing "
             "$z$-test inference"
         )
-    if model_families.intersection({"frac", "ppml"}):
-        notes.append("GLM AME inference uses delta-method $z$-tests and HC3 robust standard errors")
+    nonlinear = model_families.intersection({"nb", "frac", "ppml"})
+    if nonlinear:
+        estimators = join_labels(tuple(estimator_description(value) for value in sorted(nonlinear)))
+        notes.append(f"{estimators} use {SANDWICH_COVARIANCE_DESCRIPTION} and two-sided $z$-tests")
     if "frac" in model_families:
         notes.append(
             "fractional-logit AMEs are average derivatives for continuous predictors and "

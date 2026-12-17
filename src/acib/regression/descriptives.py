@@ -46,6 +46,7 @@ from acib.regression.presentation import (
     DOMESTIC_MOBILITY_LABEL,
     INTERNATIONAL_MOBILITY_LABEL,
     MEDIAN_COAUTHORS_LABEL,
+    PROFESSOR_TITLES_TABLE,
     VARIABLE_DEFINITIONS_NOTE,
 )
 
@@ -389,7 +390,7 @@ def _descriptive_notes(sample: pd.DataFrame) -> list[str]:
     if "title" in sample:
         note_parts.append(
             r"Full Prof. is the reference category for academic title; academic-title "
-            r"abbreviations are defined in Table~\ref{tab:prof_titles}."
+            f"abbreviations are defined in {PROFESSOR_TITLES_TABLE}."
         )
     note_parts.append(VARIABLE_DEFINITIONS_NOTE)
     return note_parts

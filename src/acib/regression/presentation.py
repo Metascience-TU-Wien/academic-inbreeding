@@ -2,6 +2,15 @@
 
 """Shared manuscript labels and references for regression tables."""
 
+from acib.regression.constants import SANDWICH_COVARIANCE_LABEL
+
+SANDWICH_COVARIANCE_DESCRIPTION = (
+    f"heteroskedasticity-robust sandwich covariance ({SANDWICH_COVARIANCE_LABEL})"
+)
+AME_SANDWICH_SE_NOTE = (
+    "AME standard errors are calculated using the delta method based on the "
+    f"{SANDWICH_COVARIANCE_DESCRIPTION} matrix. "
+)
 ACADEMIC_INBREEDING_LABEL = "Academic inbreeding"
 COAFFILIATION_SHARE_LABEL = "Co-affiliation share"
 MEDIAN_COAUTHORS_LABEL = "Median coauthors"
@@ -14,8 +23,8 @@ COAUTHOR_CORE_LABEL = r"Coauthor core size ($>50\%$)"
 COAUTHOR_COVERAGE_LABEL = "Coauthor majority coverage"
 DOMESTIC_MOBILITY_LABEL = "Domestic mobility"
 INTERNATIONAL_MOBILITY_LABEL = "International mobility"
+PROFESSOR_TITLES_TABLE = "Table~1"
 VARIABLE_DEFINITIONS_NOTE = (
-    r"Definitions and calculations of the dependent variables and academic inbreeding are "
-    r"provided in Table~\ref{tab:main_variables}, and those of the additional covariates in "
-    r"Table~\ref{tab:covariates}."
+    "Definitions and calculations of the dependent variables and academic inbreeding are "
+    "provided in Table~3, and those of the additional covariates in Table~4."
 )

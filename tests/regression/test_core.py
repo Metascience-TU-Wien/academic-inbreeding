@@ -660,7 +660,7 @@ def test_huber_regression_matches_statsmodels_reference_with_robust_covariance()
     )
 
 
-def test_fractional_logit_matches_hc3_reference_and_rejects_out_of_range() -> None:
+def test_fractional_logit_matches_white_sandwich_reference_and_rejects_out_of_range() -> None:
     import statsmodels.api as sm
     from patsy import dmatrices
 
@@ -673,11 +673,13 @@ def test_fractional_logit_matches_hc3_reference_and_rejects_out_of_range() -> No
         endog.iloc[:, 0],
         exog,
         family=sm.families.Binomial(link=sm.families.links.Logit()),
-    ).fit(cov_type="HC3")
+    ).fit(cov_type="HC0")
 
     pd.testing.assert_series_equal(fitted.params, expected.params)
     pd.testing.assert_series_equal(fitted.bse, expected.bse)
+    np.testing.assert_array_equal(fitted.cov_params(), expected.cov_params())
     assert fitted.cov_type == "HC3"
+    assert fitted.model._acib_covariance_estimator == "HC0-type"
     rows = {row["term"]: row for row in coefficient_rows_from_fit(fitted, "share", "m1")}
     for term in fitted.params.index:
         assert rows[term]["conf_low"] == pytest.approx(expected.conf_int().loc[term, 0])
@@ -700,11 +702,13 @@ def test_ppml_matches_robust_poisson_reference_and_accepts_fractional_counts() -
     data = pd.DataFrame({"count": y, "x": x})
     fitted = fit_regression_model(model_type="ppml", formula="count ~ x", data=data)
     endog, exog = dmatrices("count ~ x", data, return_type="dataframe")
-    expected = sm.GLM(endog.iloc[:, 0], exog, family=sm.families.Poisson()).fit(cov_type="HC3")
+    expected = sm.GLM(endog.iloc[:, 0], exog, family=sm.families.Poisson()).fit(cov_type="HC0")
 
     pd.testing.assert_series_equal(fitted.params, expected.params)
     pd.testing.assert_series_equal(fitted.bse, expected.bse)
+    np.testing.assert_array_equal(fitted.cov_params(), expected.cov_params())
     assert fitted.cov_type == "HC3"
+    assert fitted.model._acib_covariance_estimator == "HC0-type"
     rows = {row["term"]: row for row in coefficient_rows_from_fit(fitted, "count", "m1")}
     for term in fitted.params.index:
         assert rows[term]["conf_low"] == pytest.approx(expected.conf_int().loc[term, 0])
@@ -1150,6 +1154,57 @@ def test_model7_fractional_ame_differentiates_quadratic_age_and_hides_square_row
     assert not effects.query("term == 'AME[I(academic_age ** 2)]'").shape[0]
 
 
+def test_model7_nb_age_ame_and_se_include_both_age_terms() -> None:
+    """Verify the analytic age derivative, full sandwich covariance, and S6 note."""
+    from scipy.stats import norm
+
+    from acib.regression.latex import LatexModelColumn
+
+    rng = np.random.default_rng(921)
+    age = rng.uniform(1, 40, size=500)
+    mean = np.exp(0.7 + 0.06 * age - 0.001 * age**2)
+    data = pd.DataFrame(
+        {"publication_history_years": age, "n_public": rng.negative_binomial(3, 3 / (3 + mean))}
+    )
+    quadratic = "I(publication_history_years ** 2)"
+    result = RegressionSuite(
+        data=data,
+        config=RegressionSuiteConfig(
+            dependent_variables=("n_public",),
+            model_specs=(RegressionModelSpec("m7", ("publication_history_years", quadratic)),),
+            model_types={"n_public": "nb"},
+            exclude_titles=(),
+        ),
+    ).fit()
+    model = result.models[("n_public", "m7")]
+    fit = model.fit
+    design = np.column_stack((np.ones(len(age)), age, age**2))
+    params = fit.params.loc[["Intercept", "publication_history_years", quadratic, "alpha"]]
+    mu = np.exp(design @ params.iloc[:3].to_numpy())
+    slopes = params.iloc[1] + 2 * params.iloc[2] * age
+    gradient = np.r_[np.mean((mu * slopes)[:, None] * design, axis=0), 0.0]
+    gradient[1:3] += (mu.mean(), np.mean(2 * age * mu))
+    bread = np.linalg.inv(-fit.model.hessian(params.to_numpy()))
+    scores = fit.model.score_obs(params.to_numpy())
+    covariance = bread @ (scores.T @ scores) @ bread.T
+    assert covariance[1, 2] != 0
+    np.testing.assert_allclose(fit.cov_params(), covariance, rtol=1e-8, atol=1e-12)
+    effect = model.coefficients.set_index("term").loc["AME[publication_history_years]"]
+    expected_se = np.sqrt(gradient @ covariance @ gradient)
+    assert effect["covariance_estimator"] == "HC0-type"
+    assert effect["estimate"] == pytest.approx(np.mean(mu * slopes), rel=1e-6)
+    assert effect["std_error"] == pytest.approx(expected_se, rel=1e-6)
+    assert effect["p_value"] == pytest.approx(
+        2 * norm.sf(abs(np.mean(mu * slopes) / expected_se)), rel=1e-5
+    )
+    assert LatexModelColumn("n_public", model).term(quadratic) is None
+    table = model_comparison_latex_table(
+        result.models, dependent_variable="n_public", model_ids=("m7",)
+    )
+    assert "In M7, the model includes both linear and quadratic academic age." in table
+    assert "incorporates both terms; no separate AME is reported for the quadratic term." in table
+
+
 def test_ols_hc3_and_alternative_results_write_to_separate_files(
     tmp_path: Path,
 ) -> None:
@@ -1226,21 +1281,18 @@ def test_latex_p_value_cells_use_shared_reporting_policy() -> None:
 
 
 def test_model_inference_note_keeps_model_family_semantics() -> None:
-    assert model_inference_note({"n_public": "nb", "P_top10": "ols"}) == (
-        "OLS uses conventional standard errors and $t$-test inference; "
-        "negative-binomial inference uses "
-        "$z$-tests and HC3 robust standard errors; negative-binomial tables report average "
-        "marginal effects."
-    )
+    mixed_note = model_inference_note({"n_public": "nb", "P_top10": "ols"})
+    assert "OLS uses conventional standard errors and $t$-test inference" in mixed_note
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in mixed_note
+    assert "two-sided $z$-tests" in mixed_note
+    assert "negative-binomial tables report average marginal effects" in mixed_note
+    assert "HC3" not in mixed_note
     assert "OLS-HC3 uses HC3 heteroskedasticity-robust standard errors" in model_inference_note(
         {"pp_top_10": "olshc3"}
     )
     assert "fractional-logit AMEs" in model_inference_note({"pp_top_10": "frac"})
     assert "HuberT with the H1 covariance estimator" in model_inference_note(
         {"hazen_perc_med": "huber"}
-    )
-    assert "negative-binomial inference uses $z$-tests and HC3" in model_inference_note(
-        {"n_public": "nb"}
     )
 
 
@@ -1763,9 +1815,10 @@ def test_ols_estimates_match_original_implementation() -> None:
 
 
 def test_model_comparison_outcome_families_have_distinct_inference_notes() -> None:
-    assert "negative-binomial inference uses $z$-tests and HC3" in model_inference_note(
-        {"n_public": "nb"}
-    )
+    note = model_inference_note({"n_public": "nb"})
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in note
+    assert "two-sided $z$-tests" in note
+    assert "HC3" not in note
     assert "OLS uses conventional standard errors" in model_inference_note({"pp_top_10": "ols"})
 
 
@@ -1904,6 +1957,8 @@ def test_each_outcome_selects_only_its_configured_estimator(
     assert generated_ids.issubset(set(robustness_coefficients.model_id))
     assert generated_ids.issubset(set(robustness_statistics.model_id))
     assert robustness_statistics.pseudo_r_squared.notna().all()
+    assert set(robustness_statistics.covariance_estimator) == {"HC0-type"}
+    assert set(robustness_coefficients.covariance_estimator) == {"HC0-type"}
     assert set(robustness_statistics.pseudo_r_squared_method) == {"deviance"}
     assert primary_coefficients.empty
     assert {"effect_type", "effect_units", "covariance_estimator"}.issubset(
@@ -1919,6 +1974,17 @@ def test_each_outcome_selects_only_its_configured_estimator(
     assert r"Deviance-based pseudo-$R^2$" in absolute_table
     assert not list(outputs.latex_dir.glob("*frac*.tex"))
     assert not list(outputs.latex_dir.glob("*ppml*.tex"))
+    from acib.regression.latex import LatexModelColumn, table_estimator_note
+
+    note = table_estimator_note(
+        [
+            LatexModelColumn(outcome, result.models[(outcome, "m1")])
+            for outcome in ("hazen_perc_med", "P_top10")
+        ]
+    )
+    assert "average marginal effects (AMEs) from fractional logit" in note
+    assert "Poisson pseudo-maximum likelihood (PPML)" in note
+    assert "coefficients" not in note
 
 
 def test_mixed_estimator_performance_table_labels_each_outcome_correctly() -> None:
@@ -2075,8 +2141,10 @@ def test_source_model10_full_specification_table_and_note_are_renderable(
     assert "AMEs are average derivatives for continuous predictors" in table
     assert "average discrete differences for categorical predictors" in table
     assert "HC3 heteroskedasticity-robust standard errors (Robust SE)" in table
-    assert r"Table~\ref{tab:main_variables}" in table
-    assert r"Table~\ref{tab:covariates}" in table
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in table
+    assert "delta method" in table
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in table
+    assert "academic-title abbreviations are defined in Table~1" in table
 
 
 def test_source_model_comparison_tables_keep_all_specification_assertions(
@@ -2197,6 +2265,8 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
         assert r"\textbf{M1}" in comparison and r"\textbf{M9}" in comparison
         assert "fractional publication-count units" in comparison
         assert "reported in percentage points" not in comparison
+        assert "The dependent variable" in comparison
+        assert "The dependent variables are" not in comparison
     from acib.regression.config import RegressionOutputs
 
     outputs = RegressionOutputs(directory=tmp_path / "regression")
@@ -2232,8 +2302,11 @@ def test_n_public_negative_binomial_comparison_uses_full_rows_without_adjusted_r
     assert r"Adjusted $R^2$" not in table
     assert "Publications AMEs are expressed in publication-count units" in table
     assert "average marginal effects (AMEs)" in table
-    assert "HC3 heteroskedasticity-robust standard errors (Robust SE)" in table
-    assert "p-values are based on $z$-tests" in table
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in table
+    assert "delta method" in table
+    assert "HC3" not in table
+    assert "P-values are based on two-sided $z$-tests" in table
+    assert "In M7, the model includes both linear and quadratic academic age" not in table
     assert "pseudo-$R^2$" not in table
     assert result.fit_statistics.pseudo_r_squared.notna().all()
     assert "provided in Table~3, and those of the additional covariates in Table~4." in table

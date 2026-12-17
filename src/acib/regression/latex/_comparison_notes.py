@@ -16,7 +16,11 @@ from acib.constants import (
 )
 from acib.regression.config import OLS_MODEL_TYPES
 from acib.regression.constants import ABSOLUTE_TOP_PERCENTILE_OUTCOMES
-from acib.regression.presentation import VARIABLE_DEFINITIONS_NOTE
+from acib.regression.presentation import (
+    AME_SANDWICH_SE_NOTE,
+    PROFESSOR_TITLES_TABLE,
+    VARIABLE_DEFINITIONS_NOTE,
+)
 
 from ._rows import pseudo_r_squared_note
 from .cells import (
@@ -30,6 +34,12 @@ from .notes import (
     _NORMAL_TESTS,
     _transformation_note,
     performance_table_note,
+)
+
+_QUADRATIC_AGE_AME_NOTE = (
+    "In M7, the model includes both linear and quadratic academic age. The reported AME "
+    "for academic age incorporates both terms; no separate AME is reported for the "
+    "quadratic term. "
 )
 
 
@@ -82,18 +92,13 @@ def model_comparison_postamble(
         )
         notes = notes.rstrip() + (
             f" {spec_description} denote different regression specifications. "
-            "Dashes indicate terms omitted from a specification. "
+            "Dashes indicate that no separate estimate is reported. "
         )
         notes += (
             "AIC denotes the Akaike information criterion; BIC denotes the Bayesian information "
             "criterion. Lower AIC and BIC indicate a preferable balance between model fit and "
             "complexity for comparable models fitted to the same outcome and sample. "
         )
-    notes = (
-        notes.replace(r"Table~\ref{tab:prof_titles}", "Table~1")
-        .replace(r"Table~\ref{tab:main_variables}", "Table~3")
-        .replace(r"Table~\ref{tab:covariates}", "Table~4")
-    )
     notes = notes.rstrip() + pseudo_r_squared_note(columns)
     return [
         r"\bottomrule",
@@ -147,6 +152,15 @@ def model_comparison_n_public_nb_note(columns: list[LatexModelColumn]) -> str:
         if len(spec_labels) > 1 and spec_labels == [f"M{index}" for index in range(1, 11)]
         else join_labels(tuple(spec_labels))
     )
+    age_note = (
+        _QUADRATIC_AGE_AME_NOTE
+        if any(
+            column.model.model_id == "m7"
+            and "I(publication_history_years ** 2)" in column.model.formula
+            for column in columns
+        )
+        else ""
+    )
     return (
         r"\textit{Notes.} "
         + sample_note
@@ -154,16 +168,18 @@ def model_comparison_n_public_nb_note(columns: list[LatexModelColumn]) -> str:
         r"(NB). The dependent variable is the number of publications per professor "
         r"(Publications). Publications AMEs are expressed in publication-count units and "
         r"represent changes in the expected number of publications. "
-        r"HC3 heteroskedasticity-robust standard errors (Robust SE) are calculated using the "
-        r"delta method; p-values are based on $z$-tests. Full Professor (Full Prof.) is the "
+        f"{AME_SANDWICH_SE_NOTE}"
+        r"P-values are based on two-sided $z$-tests. Full Professor (Full Prof.) is the "
         r"reference category for academic title; academic-title abbreviations are defined in "
-        r"Table~1. Research-field composition is represented by fractional publication shares "
+        f"{PROFESSOR_TITLES_TABLE}. Research-field composition is represented by fractional "
+        r"publication shares "
         r"across 27 major fields of the All Science Journal Classification (ASJC), with "
         r"Medicine as the reference field because it has the largest overall publication share. "
         f"{SIGNIFICANCE_NOTE_LATEX} "
         f"{_transformation_note(columns)}{VARIABLE_DEFINITIONS_NOTE} {spec_description} "
-        r"denote different regression specifications. Dashes indicate terms omitted from a "
-        r"specification. AIC denotes the Akaike information criterion; BIC denotes the "
+        r"denote different regression specifications. Dashes indicate that no separate "
+        f"estimate is reported. {age_note}AIC denotes the Akaike information criterion; "
+        r"BIC denotes the "
         r"Bayesian information criterion. Lower AIC and BIC indicate a preferable balance "
         r"between model fit and complexity for comparable models fitted to the same outcome "
         r"and sample."
@@ -228,7 +244,8 @@ def model_comparison_relative_ols_note(
         + rf"HC3 heteroskedasticity-robust standard errors (Robust SE); p-values are from "
         rf"{_NORMAL_TESTS}. Full "
         r"Professor (Full Prof.) is the reference category for academic title; academic-title "
-        r"abbreviations are defined in Table~1. Research-field composition is represented by "
+        f"abbreviations are defined in {PROFESSOR_TITLES_TABLE}. "
+        r"Research-field composition is represented by "
         r"fractional publication shares across 27 major fields of the All Science Journal "
         r"Classification (ASJC), with Medicine as the reference field because it has the "
         rf"largest overall publication share. {SIGNIFICANCE_NOTE_LATEX} "

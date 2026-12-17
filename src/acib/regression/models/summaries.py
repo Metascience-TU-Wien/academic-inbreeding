@@ -112,7 +112,11 @@ def _format_native_summary(fit: Any) -> str:
         for row_idx, row in enumerate(table):
             for col_idx, cell in enumerate(row):
                 label = str(cell.data).strip()
-                if label == "LLR p-value:":
+                if label == "Covariance Type:":
+                    row[col_idx + 1].data = getattr(
+                        fit.model, "_acib_covariance_estimator", row[col_idx + 1].data
+                    )
+                elif label == "LLR p-value:":
                     row[col_idx + 1].data = format_p_value(fit.llr_pvalue, symbols=True)
                 elif label in {"P>|z|", "P>|t|"}:
                     parameter_rows = table[row_idx + 1 :]

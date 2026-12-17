@@ -25,7 +25,11 @@ from acib.regression.covariate.influence import (
     SINGLE_ADJUSTMENT,
 )
 from acib.regression.latex import latex_integer, latex_row, outcome_label
-from acib.regression.presentation import COAUTHOR_CORE_LABEL, VARIABLE_DEFINITIONS_NOTE
+from acib.regression.presentation import (
+    AME_SANDWICH_SE_NOTE,
+    COAUTHOR_CORE_LABEL,
+    VARIABLE_DEFINITIONS_NOTE,
+)
 from acib.regression.suite import RegressionSuiteResult
 from acib.regression.transformations import (
     log10_description,
@@ -38,9 +42,11 @@ from acib.regression.transformations import (
 SINGLE_COVARIATE_ATTENUATION_FILENAME = "single_covariate_attenuation.tex"
 _MANUSCRIPT_ATTENUATION_NOTE = (
     r"For each model and outcome, reported are, from top to bottom, the regression coefficient "
-    r"(Coef.) or average marginal effect (AME) for academic inbreeding, the corresponding HC3 "
-    r"heteroskedasticity-robust standard error in parentheses, and the signed attenuation (\%) "
-    r"relative to the unadjusted estimate. Estimators are ordinary least squares (OLS) and "
+    r"(Coef.) or average marginal effect (AME) for academic inbreeding, its standard error "
+    r"in parentheses, and the signed attenuation (\%) relative to the unadjusted estimate. "
+    r"OLS coefficients use HC3 heteroskedasticity-robust standard errors. "
+    f"{AME_SANDWICH_SE_NOTE}"
+    r"Estimators are ordinary least squares (OLS) and "
     r"negative binomial regression (NB). Each single-covariate model includes academic inbreeding "
     r"and the indicated covariate or covariate block; the fully adjusted model includes all "
     r"covariates. Attenuation is calculated as $100(1-\hat{\beta}_j/\hat{\beta}_0)$, where "
@@ -79,8 +85,10 @@ _ATTENUATION_NOTE = (
 )
 _INFERENCE_NOTE = (
     r"Cells report the academic-inbreeding OLS coefficient or Publications "
-    r"negative-binomial average marginal effect, with HC3 robust standard errors "
-    r"in parentheses. Publications compares predicted counts; mwPR is in percentile points. "
+    r"negative-binomial average marginal effect, with standard errors in parentheses. "
+    r"OLS coefficients use HC3 heteroskedasticity-robust standard errors. "
+    f"{AME_SANDWICH_SE_NOTE}"
+    r"Publications compares predicted counts; mwPR is in percentile points. "
     r"Log-transformed outcome effects are on their fitted scales. "
     f"{SIGNIFICANCE_NOTE_LATEX}"
 )
@@ -129,7 +137,7 @@ def _manuscript_adjustment_label(model_id: str, adjustment: str) -> str:
     if model_id == "m9":
         return "Fully adjusted"
     if model_id == "only_age":
-        return "Academic age (mobility window)"
+        return "Academic age"
     if model_id == "only_coauthor_core":
         return rf"$\log_{{10}}[1+{{}}$ {COAUTHOR_CORE_LABEL}$]$ and majority coverage"
     label = adjustment.removesuffix(" only")

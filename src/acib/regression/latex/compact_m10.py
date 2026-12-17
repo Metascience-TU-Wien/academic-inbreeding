@@ -12,6 +12,8 @@ from acib.regression.constants import INBREEDING_MODEL_TERM
 from acib.regression.models.fitted import FittedRegressionModel
 from acib.regression.presentation import (
     ACADEMIC_INBREEDING_LABEL,
+    AME_SANDWICH_SE_NOTE,
+    PROFESSOR_TITLES_TABLE,
     VARIABLE_DEFINITIONS_NOTE,
 )
 from acib.regression.transformations import log10_heading_label
@@ -246,12 +248,13 @@ def model10_without_international_mobility_note(
         r"citation-impact percentiles; their effects are expressed in percentage points. AMEs "
         r"for Publications represent changes in the expected number of publications, whereas "
         r"coefficients for P(top 10\%), P(top 5\%), and P(top 1\%) represent changes in "
-        r"fractionally counted numbers of highly cited publications. HC3 heteroskedasticity-"
-        rf"robust standard errors (Robust SE); $p$-values are from {_NORMAL_TESTS}. "
+        r"fractionally counted numbers of highly cited publications. OLS coefficients use HC3 "
+        r"heteroskedasticity-robust standard errors (Robust SE). "
+        rf"{AME_SANDWICH_SE_NOTE}$p$-values are from {_NORMAL_TESTS}. "
         r"AMEs are average derivatives for continuous "
         r"predictors and average discrete differences for categorical predictors. Full Prof. "
         r"(Full Professor) is the reference category for academic title; all academic-title "
-        r"abbreviations are defined in Table~\ref{tab:prof_titles}. Research-field composition "
+        f"abbreviations are defined in {PROFESSOR_TITLES_TABLE}. Research-field composition "
         r"is represented by fractional publication shares across 27 major fields of the All "
         r"Science Journal Classification (ASJC), with Medicine as the reference field because "
         r"it has the largest overall publication share. All models include the explanatory "

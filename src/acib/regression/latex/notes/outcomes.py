@@ -72,10 +72,16 @@ def outcome_description(
         ]
         if percentile_outcomes:
             names = join_labels(tuple(labels[outcome] for outcome in percentile_outcomes))
-            descriptions.append(
-                f"the proportions of publications in the respective citation-impact percentiles "
-                f"({names})"
-            )
+            if len(percentile_outcomes) == 1:
+                descriptions.append(
+                    f"the proportion of publications in the indicated citation-impact "
+                    f"percentile ({names})"
+                )
+            else:
+                descriptions.append(
+                    "the proportions of publications in the respective citation-impact "
+                    f"percentiles ({names})"
+                )
     else:
         if N_PUBLIC in outcomes:
             descriptions.append("the number of publications (Publications)")
@@ -84,9 +90,12 @@ def outcome_description(
         ]
         if count_outcomes:
             names = join_labels(tuple(labels[outcome] for outcome in count_outcomes))
-            descriptions.append(
-                f"fractionally counted numbers of highly cited publications ({names})"
-            )
+            if len(count_outcomes) == 1:
+                descriptions.append(f"the fractional count of highly cited publications ({names})")
+            else:
+                descriptions.append(
+                    f"fractionally counted numbers of highly cited publications ({names})"
+                )
     return " and ".join(descriptions)
 
 

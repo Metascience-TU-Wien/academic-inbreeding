@@ -38,7 +38,11 @@ from acib.regression.constants import (
     N_COAUTHORS_50,
 )
 from acib.regression.models.fitted import FittedRegressionModel
-from acib.regression.presentation import VARIABLE_DEFINITIONS_NOTE
+from acib.regression.presentation import (
+    AME_SANDWICH_SE_NOTE,
+    PROFESSOR_TITLES_TABLE,
+    VARIABLE_DEFINITIONS_NOTE,
+)
 from acib.regression.transformations import log10_heading_label
 
 from ._rows import (
@@ -470,7 +474,7 @@ def table_postamble(
             r"reported in percentile points; those for the PP indicators are reported in "
             rf"percentage points. {SIGNIFICANCE_NOTE_LATEX} "
             r"Academic-title abbreviations are defined in "
-            r"Table~\ref{tab:prof_titles}. "
+            f"{PROFESSOR_TITLES_TABLE}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic title. OLS $p$-values are "
             rf"from {_NORMAL_TESTS}; HC3 standard errors are heteroskedasticity-robust. ASJC "
@@ -491,11 +495,10 @@ def table_postamble(
             r"calculated as discrete differences for categorical variables and derivatives for "
             r"continuous variables. The three highly cited publication indicators are estimated "
             r"using ordinary least squares (OLS), with coefficients expressed in fractional "
-            r"publication-count units. All models use HC3 heteroskedasticity-robust standard "
-            r"errors. Negative binomial AME standard errors are calculated using the delta method, "
-            rf"and all $p$-values are from {_NORMAL_TESTS}. "
+            r"publication-count units. OLS coefficients use HC3 heteroskedasticity-robust "
+            rf"standard errors. {AME_SANDWICH_SE_NOTE}All $p$-values are from {_NORMAL_TESTS}. "
             rf"{SIGNIFICANCE_NOTE_LATEX} Academic-title abbreviations are defined "
-            r"in Table~\ref{tab:prof_titles}. "
+            f"in {PROFESSOR_TITLES_TABLE}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for "
             r"academic title. ASJC field composition is represented by fractional publication "
@@ -523,8 +526,7 @@ def table_postamble(
                 " For nonlinear estimators, continuous effects are average derivatives and "
                 "categorical effects are average discrete changes versus the reference category. "
                 "Fractional-logit AMEs are restored to the original outcome scale; PPML and NB "
-                "AMEs use outcome units. HC3 robust standard errors and delta-method inference "
-                "are used for these AMEs."
+                f"AMEs use outcome units. {AME_SANDWICH_SE_NOTE.rstrip()}"
             )
         if nonlinear_types and linear_types:
             estimator_descriptions = []
@@ -545,7 +547,7 @@ def table_postamble(
             f"{effect_description}. {outcome_note}Outcomes: {outcome_labels}."
             f"{nonlinear_note} "
             rf"{SIGNIFICANCE_NOTE_LATEX} Academic-title abbreviations are defined in "
-            r"Table~\ref{tab:prof_titles}. "
+            f"{PROFESSOR_TITLES_TABLE}. "
             f"{VARIABLE_DEFINITIONS_NOTE} "
             r"Full Prof.\ is the reference category for academic "
             f"title. {inference_note} "

@@ -9,7 +9,10 @@ from acib.regression.constants import (
     MOBILITY_RATIO_TERMS,
 )
 from acib.regression.data import required_columns_from_formula
-from acib.regression.presentation import LOG1P_MEDIAN_COAUTHORS_NOTE
+from acib.regression.presentation import (
+    LOG1P_MEDIAN_COAUTHORS_NOTE,
+    PROFESSOR_TITLES_TABLE,
+)
 from acib.regression.transformations import (
     log10_label,
     log10_notes,
@@ -65,7 +68,7 @@ def table_context_note(columns: list[LatexModelColumn]) -> str:
         notes.append(
             r"Full Prof. (Full Professor) is the reference category for academic title; "
             r"all academic-title "
-            r"abbreviations are defined in Table~\ref{tab:prof_titles}."
+            f"abbreviations are defined in {PROFESSOR_TITLES_TABLE}."
         )
     share_types = {column.model.share_control_type for column in columns}
     if "detailed_asjc_shares" in share_types:

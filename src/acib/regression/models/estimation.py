@@ -20,6 +20,7 @@ from acib.regression.config import (
     NEGATIVE_BINOMIAL_MODEL_TYPES,
     is_ols_model_type,
 )
+from acib.regression.constants import SANDWICH_COVARIANCE_LABEL
 
 from .diagnostics import (
     _validate_glm_fit,
@@ -100,9 +101,15 @@ def _attach_fit_metadata(
     fit.model._acib_outcome_transformation = outcome_transformation
     fit.model._acib_reporting_scale = reporting_scale
     fit.model._acib_model_type = model_type
-    fit.model._acib_covariance_estimator = (
-        "H1" if model_type == "huber" else getattr(fit, "cov_type", "nonrobust")
-    )
+    covariance = getattr(fit, "cov_type", "nonrobust")
+    if model_type == "huber":
+        covariance = fit.model.cov
+    elif (
+        model_type in {"nb", "frac", "ppml"} and covariance == "HC3" and not hasattr(fit, "cov_HC3")
+    ):
+        # Statsmodels 0.14 falls back to the uncorrected White sandwich.
+        covariance = SANDWICH_COVARIANCE_LABEL
+    fit.model._acib_covariance_estimator = covariance
     return fit
 
 

@@ -143,6 +143,10 @@ family. Supported identifiers:
 
 Nonlinear model parameters and reported AMEs are distinct. Continuous terms use
 average derivatives; categorical contrasts use average prediction differences.
+With Statsmodels 0.14.6, negative binomial, fractional logit, and PPML use
+heteroskedasticity-robust sandwich covariance (HC0-type), and their AME standard
+errors are calculated by the delta method. OLS-HC3 uses leverage-adjusted HC3;
+Huber regression uses H1. Regression exports report the estimator actually used.
 Estimator-specific response-domain and convergence rules apply. The regression
 configuration provides outcome metadata independently of statistical matching.
 
