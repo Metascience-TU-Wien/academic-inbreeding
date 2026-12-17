@@ -385,8 +385,9 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
                 if not pd.isna(count):
                     axis.text(
                         position + offset,
-                        7.0,
+                        1.005,
                         rf"$n$={int(count):,}",
+                        transform=axis.get_xaxis_transform(),
                         ha=alignment,
                         va="bottom",
                         fontsize=12.5,
@@ -405,7 +406,7 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
         axis.set_xlim(-0.65, len(data.title_order) - 0.35)
         axis.set_xticks(np.arange(len(data.title_order)))
         axis.set_xticklabels(data.title_order, fontsize=20)
-        axis.set_ylabel("wPR [%]", fontsize=20)
+        axis.set_ylabel("wPR (percentile points)", fontsize=20)
         axis.set_xlabel(cast(str, None))
         if len(config.metrics) > 1:
             axis.text(
@@ -439,7 +440,7 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
             markerfacecolor="white",
             markeredgecolor="#111111",
             markersize=10,
-            label="mwPR(F) [%] (Non-Inbred, All, Inbred)",
+            label="mwPR(F) (Non-inbred, All, Inbred)",
         ),
     ]
     figure.subplots_adjust(left=0.075, right=0.995, top=0.98, bottom=0.20)

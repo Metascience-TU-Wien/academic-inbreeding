@@ -114,6 +114,31 @@ def test_professor_violin_writes_configured_png(tmp_path: Path) -> None:
     assert len(plot.axes) == 1
 
 
+def test_professor_violin_labels_existing_counts_just_above_the_axes() -> None:
+    """Keep distinct publication counts above the plot with the revised unit labels."""
+    plot = ProfessorImpactViolinPlot.from_dataframe(data=professor_plot_frame())
+    try:
+        (axis,) = plot.axes
+        assert axis.get_ylabel() == "wPR (percentile points)"
+        (legend,) = plot.figure.legends
+        assert [label.get_text() for label in legend.get_texts()] == [
+            "All",
+            "Non-inbred",
+            "Inbred",
+            "mwPR(F) (Non-inbred, All, Inbred)",
+        ]
+        plot.figure.canvas.draw()
+        counts = [text for text in axis.texts if text.get_text().startswith("$n$=")]
+        assert [text.get_text() for text in counts] == ["$n$=2", "$n$=1", "$n$=1"]
+        boxes = [text.get_window_extent() for text in counts]
+        assert all(0 < box.y0 - axis.bbox.y1 < 0.01 * axis.bbox.height for box in boxes)
+        assert not any(
+            box.overlaps(other) for i, box in enumerate(boxes) for other in boxes[i + 1 :]
+        )
+    finally:
+        plt.close(plot.figure)
+
+
 def test_professor_violin_halves_meet_and_share_an_area_scale() -> None:
     """Check that the colored shapes meet and peak widths reflect KDE spread."""
     data = pd.DataFrame(
