@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,7 @@ from matplotlib.figure import Figure
 from patsy import build_design_matrices
 
 from acib.regression.constants import TITLE
+from acib.regression.models.specs import PAPER_REGRESSION_MODEL_TERMS
 from acib.regression.plots.professor_violin import DEFAULT_PROFESSOR_TITLE_ORDER
 from acib.regression.plots.style import (
     BACKGROUND_COLOR,
@@ -29,7 +30,7 @@ from acib.regression.plots.style import (
     GRID_COLOR,
     INBREEDING_COLORS,
 )
-from acib.regression.specs import PAPER_REGRESSION_MODEL_TERMS
+from acib.regression.transformations import log10_label
 
 DEFAULT_OUTPUT_BASENAME = "model9_inbreeding_predictions"
 _PLOT_TEXT_COLOR = "#2D2A26"
@@ -47,6 +48,7 @@ class Model9InbreedingOutcome:
     scale: float = 1.0
     ticks: tuple[float, ...] = ()
     x_limits: tuple[float, float] | None = None
+    transformed: bool = False
 
 
 DEFAULT_MODEL9_INBREEDING_OUTCOMES = (
@@ -128,6 +130,12 @@ class Model9InbreedingPredictionPlot:
         :raises ValueError: If no predictions can be estimated.
         """
         settings = config or Model9InbreedingPredictionPlotConfig()
+        settings = replace(
+            settings,
+            outcomes=tuple(
+                _fitted_outcome(result, settings.model_id, outcome) for outcome in settings.outcomes
+            ),
+        )
         predictions = prediction_rows(result=result, config=settings)
         if predictions.empty:
             raise ValueError("No Model 9 inbreeding-status predictions could be estimated.")
@@ -148,7 +156,7 @@ class Model9InbreedingPredictionPlot:
         """
         try:
             from acib.regression.analysis_config import RegressionSuiteConfig
-            from acib.regression.specs import RegressionModelSpec
+            from acib.regression.models.specs import RegressionModelSpec
             from acib.regression.suite import RegressionSuite
         except ImportError as exc:
             raise ImportError("Model 9 plotting requires the regression suite modules.") from exc
@@ -193,6 +201,16 @@ class Model9InbreedingPredictionPlot:
         return paths
 
 
+def _fitted_outcome(
+    result: Any, model_id: str, outcome: Model9InbreedingOutcome
+) -> Model9InbreedingOutcome:
+    model = result.models.get((outcome.column, model_id))
+    label = log10_label(model.response_column, figure=True) if model is not None else None
+    if label is None:
+        return outcome
+    return replace(outcome, label=label, scale=1.0, ticks=(), x_limits=None, transformed=True)
+
+
 def prediction_rows(*, result: Any, config: Model9InbreedingPredictionPlotConfig) -> pd.DataFrame:
     """Calculate average adjusted predictions and confidence intervals.
 
@@ -205,6 +223,7 @@ def prediction_rows(*, result: Any, config: Model9InbreedingPredictionPlotConfig
         model = result.models.get((outcome.column, config.model_id))
         if model is None:
             continue
+        outcome = _fitted_outcome(result, config.model_id, outcome)
         model_data = model.model_data
         if config.title is not None:
             if TITLE not in model_data.columns:
@@ -331,10 +350,9 @@ def plot_model9_inbreeding_predictions(
             )
             if not config.group_by_title:
                 axis.text(
-                    row["conf_high"]
-                    + max((panel.conf_high.max() - panel.conf_low.min()) * 0.04, 0.05),
+                    row["conf_high"] + _prediction_label_offset(panel, outcome),
                     y_position,
-                    f"{row['estimate']:.1f}",
+                    f"{row['estimate']:.4f}" if outcome.transformed else f"{row['estimate']:.1f}",
                     ha="left",
                     va="center",
                     fontsize=18,
@@ -395,7 +413,14 @@ def plot_model9_inbreeding_predictions(
             bbox_to_anchor=(0.5, 1.0),
         )
     figure.supxlabel(
-        "Average adjusted prediction [%]", fontsize=22, y=0.052, color=_PLOT_TEXT_COLOR
+        (
+            "Average adjusted prediction (axis scale shown in each panel)"
+            if any(outcome.transformed for outcome in config.outcomes)
+            else "Average adjusted prediction [%]"
+        ),
+        fontsize=22,
+        y=0.052,
+        color=_PLOT_TEXT_COLOR,
     )
     figure.subplots_adjust(
         left=0.16 if config.group_by_title else 0.14,
@@ -406,6 +431,11 @@ def plot_model9_inbreeding_predictions(
         hspace=0.38 if config.group_by_title else 0.32,
     )
     return figure, axes
+
+
+def _prediction_label_offset(panel: pd.DataFrame, outcome: Model9InbreedingOutcome) -> float:
+    span = panel.conf_high.max() - panel.conf_low.min()
+    return float(max(span * 0.04, 0.00005 if outcome.transformed else 0.05))
 
 
 def prediction_axis_limits(
@@ -423,8 +453,10 @@ def prediction_axis_limits(
     lower = float(panel["conf_low"].min())
     upper = float(panel["conf_high"].max())
     interval_span = upper - lower
-    scale = max(interval_span, abs(lower) * 0.02, abs(upper) * 0.02, 0.1)
-    label_offset = max(interval_span * 0.04, 0.05)
+    scale = max(
+        interval_span, abs(lower) * 0.02, abs(upper) * 0.02, 0.0001 if outcome.transformed else 0.1
+    )
+    label_offset = _prediction_label_offset(panel, outcome)
     label_end = upper + label_offset
 
     if outcome.x_limits is not None:

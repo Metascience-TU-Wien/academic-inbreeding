@@ -15,8 +15,9 @@ the people and publication records remain fictional.
   histories for mobility are stored in `article_authors.csv`.
 - `article_authors.csv`: one article-author evidence row for each synthetic EID,
   with author IDs, author-aligned affiliation IDs, cover dates, author names,
-  and subject-area metadata. Author and affiliation ID lists use semicolons as
-  delimiters in the mobility input format.
+  and subject-area metadata. All rows represent journal articles (`subtype=ar`),
+  so the input satisfies Mobility's publication-type filter. Author and affiliation
+  ID lists use semicolons as delimiters in the mobility input format.
 - `article_references.csv`: synthetic citation edges between existing EIDs.
 - `author_affiliations.gpkg`: a geospatial mapping containing only fictional
   synthetic affiliation IDs and parent institution metadata.
@@ -48,5 +49,13 @@ mobility stage, but not for downstream impact analyses.
 
 `config/pipeline_synthetic.toml` is the canonical example configuration for
 the synthetic matching, disambiguation, and mobility workflows. It declares
-these fixtures as external inputs and stores each stage's artifacts in its own directory under
-`data/output/synthetic/`, separate from earlier synthetic-run outputs.
+these fixtures as external inputs and stores their matching, disambiguation, and
+mobility artifacts in their own directories under `data/output/synthetic/`.
+
+The regression and statistical-matching notebooks use a separate, fully invented
+example data set. `acib.regression.synthetic` generates it only if
+`output/regression/author_regression_input.csv` is absent, using a fixed seed and
+no research records. Matching reads the same regression-owned CSV. Both stages'
+notebook outputs are under this directory's Git-ignored `output/` subdirectory.
+These examples demonstrate the workflow; they cannot reproduce Benchmark 02's
+estimates. No Zenodo download or checked-in regression CSV is needed.

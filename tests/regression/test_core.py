@@ -45,13 +45,14 @@ from acib.regression.models import (
     coefficient_rows_from_fit,
     fit_regression_model,
     fit_regression_models,
+    format_regression_summary,
     mle_fit_diagnostics,
     prepare_model_estimation_data,
     regression_model_specs,
     required_columns_from_formula,
     validate_mle_fit,
 )
-from acib.regression.specs import (
+from acib.regression.models.specs import (
     MODEL9_LOG_ROBUSTNESS_TERMS,
     MODEL9_REFERENCE_TERMS,
     PAPER_REGRESSION_MODEL_TERMS,
@@ -659,7 +660,7 @@ def test_huber_regression_matches_statsmodels_reference_with_robust_covariance()
     )
 
 
-def test_fractional_logit_matches_hc3_reference_and_rejects_out_of_range() -> None:
+def test_fractional_logit_matches_white_sandwich_reference_and_rejects_out_of_range() -> None:
     import statsmodels.api as sm
     from patsy import dmatrices
 
@@ -672,11 +673,13 @@ def test_fractional_logit_matches_hc3_reference_and_rejects_out_of_range() -> No
         endog.iloc[:, 0],
         exog,
         family=sm.families.Binomial(link=sm.families.links.Logit()),
-    ).fit(cov_type="HC3")
+    ).fit(cov_type="HC0")
 
     pd.testing.assert_series_equal(fitted.params, expected.params)
     pd.testing.assert_series_equal(fitted.bse, expected.bse)
+    np.testing.assert_array_equal(fitted.cov_params(), expected.cov_params())
     assert fitted.cov_type == "HC3"
+    assert fitted.model._acib_covariance_estimator == "HC0-type"
     rows = {row["term"]: row for row in coefficient_rows_from_fit(fitted, "share", "m1")}
     for term in fitted.params.index:
         assert rows[term]["conf_low"] == pytest.approx(expected.conf_int().loc[term, 0])
@@ -699,11 +702,13 @@ def test_ppml_matches_robust_poisson_reference_and_accepts_fractional_counts() -
     data = pd.DataFrame({"count": y, "x": x})
     fitted = fit_regression_model(model_type="ppml", formula="count ~ x", data=data)
     endog, exog = dmatrices("count ~ x", data, return_type="dataframe")
-    expected = sm.GLM(endog.iloc[:, 0], exog, family=sm.families.Poisson()).fit(cov_type="HC3")
+    expected = sm.GLM(endog.iloc[:, 0], exog, family=sm.families.Poisson()).fit(cov_type="HC0")
 
     pd.testing.assert_series_equal(fitted.params, expected.params)
     pd.testing.assert_series_equal(fitted.bse, expected.bse)
+    np.testing.assert_array_equal(fitted.cov_params(), expected.cov_params())
     assert fitted.cov_type == "HC3"
+    assert fitted.model._acib_covariance_estimator == "HC0-type"
     rows = {row["term"]: row for row in coefficient_rows_from_fit(fitted, "count", "m1")}
     for term in fitted.params.index:
         assert rows[term]["conf_low"] == pytest.approx(expected.conf_int().loc[term, 0])
@@ -715,6 +720,39 @@ def test_ppml_matches_robust_poisson_reference_and_accepts_fractional_counts() -
             formula="count ~ x",
             data=pd.DataFrame({"count": [0.2, 0.5, -0.1, 1.0], "x": range(4)}),
         )
+
+
+def test_ppml_native_summary_uses_full_precision_p_values() -> None:
+    x = np.linspace(-1.0, 1.0, 100)
+    # The slope gives a p-value just below 0.05 that displays as 0.0500.
+    y = np.exp(0.25 + 0.05191 * x) + (np.arange(100) % 3) / 4
+    data = pd.DataFrame({"count": y, "x": x})
+    formula = "count ~ x"
+    fit = fit_regression_model(model_type="ppml", formula=formula, data=data)
+
+    summary = format_regression_summary(
+        fit=fit,
+        data=data,
+        dependent_variable="count",
+        model_id="m1",
+        formula=formula,
+        model_type="ppml",
+    )
+
+    assert 0.04995 < fit.pvalues["x"] < 0.05
+    assert "Generalized Linear Model Regression Results" in summary
+    assert "P>|z|" in summary
+    coefficient_rows = {
+        parts[0]: parts
+        for line in summary.splitlines()
+        if (parts := line.split()) and parts[0] in {"Intercept", "x"}
+    }
+    assert coefficient_rows["Intercept"][4] == "0.0000**"
+    assert coefficient_rows["x"][4] == "0.0500*"
+    assert (
+        "Significance levels: * 0.005 <= p < 0.05 (suggestive evidence), "
+        "** p < 0.005 (statistically significant)."
+    ) in summary
 
 
 def test_estimator_response_preprocessing_preserves_source_and_nb_rounds_half_up() -> None:
@@ -852,6 +890,17 @@ def test_alternative_estimators_keep_the_ols_sample_and_scale_mwpr(family: str) 
     pd.testing.assert_series_equal(
         alternative.model_data["hazen_perc_med"], ols.model_data["hazen_perc_med"]
     )
+    if family == "huber":
+        table = model_comparison_latex_table(
+            {("hazen_perc_med", "m1"): alternative},
+            dependent_variable="hazen_perc_med",
+            model_ids=("m1",),
+        )
+        assert (
+            "Standard errors are based on the H1 covariance estimator for Huber robust "
+            r"regression; p-values are from two-sided tests based on the standard normal "
+            r"distribution ($z$-tests)." in table
+        )
 
 
 @pytest.mark.parametrize(
@@ -1105,6 +1154,57 @@ def test_model7_fractional_ame_differentiates_quadratic_age_and_hides_square_row
     assert not effects.query("term == 'AME[I(academic_age ** 2)]'").shape[0]
 
 
+def test_model7_nb_age_ame_and_se_include_both_age_terms() -> None:
+    """Verify the analytic age derivative, full sandwich covariance, and S6 note."""
+    from scipy.stats import norm
+
+    from acib.regression.latex import LatexModelColumn
+
+    rng = np.random.default_rng(921)
+    age = rng.uniform(1, 40, size=500)
+    mean = np.exp(0.7 + 0.06 * age - 0.001 * age**2)
+    data = pd.DataFrame(
+        {"publication_history_years": age, "n_public": rng.negative_binomial(3, 3 / (3 + mean))}
+    )
+    quadratic = "I(publication_history_years ** 2)"
+    result = RegressionSuite(
+        data=data,
+        config=RegressionSuiteConfig(
+            dependent_variables=("n_public",),
+            model_specs=(RegressionModelSpec("m7", ("publication_history_years", quadratic)),),
+            model_types={"n_public": "nb"},
+            exclude_titles=(),
+        ),
+    ).fit()
+    model = result.models[("n_public", "m7")]
+    fit = model.fit
+    design = np.column_stack((np.ones(len(age)), age, age**2))
+    params = fit.params.loc[["Intercept", "publication_history_years", quadratic, "alpha"]]
+    mu = np.exp(design @ params.iloc[:3].to_numpy())
+    slopes = params.iloc[1] + 2 * params.iloc[2] * age
+    gradient = np.r_[np.mean((mu * slopes)[:, None] * design, axis=0), 0.0]
+    gradient[1:3] += (mu.mean(), np.mean(2 * age * mu))
+    bread = np.linalg.inv(-fit.model.hessian(params.to_numpy()))
+    scores = fit.model.score_obs(params.to_numpy())
+    covariance = bread @ (scores.T @ scores) @ bread.T
+    assert covariance[1, 2] != 0
+    np.testing.assert_allclose(fit.cov_params(), covariance, rtol=1e-8, atol=1e-12)
+    effect = model.coefficients.set_index("term").loc["AME[publication_history_years]"]
+    expected_se = np.sqrt(gradient @ covariance @ gradient)
+    assert effect["covariance_estimator"] == "HC0-type"
+    assert effect["estimate"] == pytest.approx(np.mean(mu * slopes), rel=1e-6)
+    assert effect["std_error"] == pytest.approx(expected_se, rel=1e-6)
+    assert effect["p_value"] == pytest.approx(
+        2 * norm.sf(abs(np.mean(mu * slopes) / expected_se)), rel=1e-5
+    )
+    assert LatexModelColumn("n_public", model).term(quadratic) is None
+    table = model_comparison_latex_table(
+        result.models, dependent_variable="n_public", model_ids=("m7",)
+    )
+    assert "In M7, the model includes both linear and quadratic academic age." in table
+    assert "incorporates both terms; no separate AME is reported for the quadratic term." in table
+
+
 def test_ols_hc3_and_alternative_results_write_to_separate_files(
     tmp_path: Path,
 ) -> None:
@@ -1173,25 +1273,26 @@ def test_olshc3_uses_hc3_standard_errors_without_changing_ols_coefficients() -> 
     assert not np.allclose(ordinary.bse, robust.bse)
 
 
-def test_latex_significance_and_model_inference_keep_model_family_semantics() -> None:
-    assert format_p_value_cell(0.00001) == r"0.00\textsuperscript{***}"
-    assert format_p_value_cell(0.032519) == r"0.03\textsuperscript{*}"
-    assert format_p_value_cell(0.069892) == "0.07"
-    assert model_inference_note({"n_public": "nb", "P_top10": "ols"}) == (
-        "OLS uses conventional standard errors and $t$-test inference; "
-        "negative-binomial inference uses "
-        "$z$-tests and HC3 robust standard errors; negative-binomial tables report average "
-        "marginal effects."
-    )
+def test_latex_p_value_cells_use_shared_reporting_policy() -> None:
+    assert format_p_value_cell(0.004999) == r"0.0050\textsuperscript{**}"
+    assert format_p_value_cell(0.005) == r"0.0050\textsuperscript{*}"
+    assert format_p_value_cell(0.069892) == "0.0699"
+    assert format_p_value_cell(None) == format_p_value_cell(np.inf) == "{--}"
+
+
+def test_model_inference_note_keeps_model_family_semantics() -> None:
+    mixed_note = model_inference_note({"n_public": "nb", "P_top10": "ols"})
+    assert "OLS uses conventional standard errors and $t$-test inference" in mixed_note
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in mixed_note
+    assert "two-sided $z$-tests" in mixed_note
+    assert "negative-binomial tables report average marginal effects" in mixed_note
+    assert "HC3" not in mixed_note
     assert "OLS-HC3 uses HC3 heteroskedasticity-robust standard errors" in model_inference_note(
         {"pp_top_10": "olshc3"}
     )
     assert "fractional-logit AMEs" in model_inference_note({"pp_top_10": "frac"})
     assert "HuberT with the H1 covariance estimator" in model_inference_note(
         {"hazen_perc_med": "huber"}
-    )
-    assert "negative-binomial inference uses $z$-tests and HC3" in model_inference_note(
-        {"n_public": "nb"}
     )
 
 
@@ -1209,7 +1310,11 @@ def test_latex_performance_template_uses_requested_captions_and_robust_se_header
         ("hazen_perc_med",),
         models=cast(
             Any,
-            {("hazen_perc_med", "m9"): SimpleNamespace(model_type="olshc3")},
+            {
+                ("hazen_perc_med", "m9"): SimpleNamespace(
+                    model_type="olshc3", response_column="hazen_perc_med"
+                )
+            },
         ),
         model_id="m9",
     )
@@ -1236,6 +1341,8 @@ def test_absolute_performance_note_distinguishes_nb_ames_from_ols_coefficients()
                 SimpleNamespace(
                     model_type="nb" if outcome == "n_public" else "olshc3",
                     formula="outcome ~ title + academic_age",
+                    response_column=outcome,
+                    inflation_formula=None,
                     share_control_type="detailed_asjc_shares",
                     fit=SimpleNamespace(cov_type="HC3"),
                 ),
@@ -1260,7 +1367,9 @@ def test_absolute_performance_note_distinguishes_nb_ames_from_ols_coefficients()
     assert "Publications AMEs are expressed in publication-count units" in note
     assert "number of publications per professor (Publications)" in note
     assert "OLS coefficients for the P indicators represent changes in fractionally counted" in note
-    assert "OLS $p$-values are based on $t$-tests" in note
+    assert (
+        "OLS $p$-values are from two-sided tests based on the standard normal distribution" in note
+    )
     assert "negative binomial AME $p$-values are based on $z$-tests" in note
     assert "Full Prof. (Full Professor) is the reference category" in note
     assert "Adjusted $R^2$" not in note
@@ -1433,8 +1542,8 @@ def test_model_comparison_combines_mobility_rows_without_changing_model_terms() 
 
     table = result.latex_tables["model_comparison_outcome.tex"]
     assert table.count("\nDomestic mobility &") == table.count("\nInternational mobility &") == 1
-    assert r"Domestic mobility & \coef{2}{00}{***} & \coef{4}{00}{***}" in table
-    assert r"International mobility & \coef{3}{00}{***} & \coef{5}{00}{***}" in table
+    assert r"Domestic mobility & \coef{2}{00}{**} & \coef{4}{00}{**}" in table
+    assert r"International mobility & \coef{3}{00}{**} & \coef{5}{00}{**}" in table
     assert "Publication-based" not in table
     assert "author affiliations in M9 and publication-level affiliations" in table
 
@@ -1593,7 +1702,7 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
         }
     )
     table = descriptive_statistics_latex_table(data)
-    assert "\nmwPR\n& 50.0 & -- & 50.0 & 50.0\n& 65.0 & 7.1 & 60.0 & 70.0" in table
+    assert "\nmwPR\n& 50.0 & 50.0 & 50.0 & 50.0 & 50.0\n& 62.5 & 65.0 & 67.5 & 60.0 & 70.0" in table
     assert r"\addlinespace[4pt]" "\n\n" r"Coauthor majority coverage, \(n\) (\%)" in table
     assert r"\addlinespace[4pt]" "\n\n" r"Academic title, \(n\) (\%)" in table
     assert r"\vspace{2mm}" in table
@@ -1602,44 +1711,53 @@ def test_descriptive_statistics_keeps_group_sample_and_scaled_mwpr_summary() -> 
         r"\caption{Descriptive statistics of the professor-level analytical sample by "
         r"academic inbreeding status (\(n=3\))}" in table
     )
-    assert r"\multicolumn{4}{c}{\textbf{Non-inbred}}" in table
-    assert r"\multicolumn{4}{c}{\textbf{Inbred}}" in table
-    assert r"Professors, \(n\) & \multicolumn{4}{l}{1} & \multicolumn{4}{l}{2}" in table
-    assert r"PP(top 10\%) (\%) & 10.0 & -- & 10.0 & 10.0 & 25.0 & 7.1 & 20.0 & 30.0" in table
-    assert r"Publications & 4 & -- & 4 & 4 & 7 & 1 & 6 & 8" in table
+    assert r"\multicolumn{5}{c@{\hspace{12pt}}}{\textbf{Non-inbred}}" in table
+    assert r"\multicolumn{5}{c}{\textbf{Inbred}}" in table
+    assert r"*{5}{l} @{\hspace{13pt}} *{5}{l}" in table
+    assert r"\cmidrule(lr){2-6} \cmidrule(lr){7-11}" in table
+    assert r"\textbf{P25} & \textbf{P50} & \textbf{P75}" in table
+    assert (
+        r"Professors, \(n\) & \multicolumn{5}{l@{\hspace{12pt}}}{1} & \multicolumn{5}{l}{2}"
+        in table
+    )
+    assert (
+        r"PP(top 10\%) (\%) & 10.0 & 10.0 & 10.0 & 10.0 & 10.0"
+        r" & 22.5 & 25.0 & 27.5 & 20.0 & 30.0" in table
+    )
+    assert "Publications & 4 & 4 & 4 & 4 & 4 & 6.5 & 7 & 7.5 & 6 & 8" in table
     assert r"P(top 10\%) &" in table
     assert r"P(top 5\%) &" in table
     assert r"P(top 1\%) &" in table
     assert r"Co-affiliation share (\%)" in table
     assert "Mean coauthors per publication [-]" not in table
     assert r"\textbf{Covariates}" in table
+    assert "Median coauthors & 1.0 & 1.0 & 1.0 & 1.0 & 1.0 & 3.5 & 4.0 & 4.5 & 3.0 & 5.0" in table
+    assert r"Coauthor core size ($>50\%$) & 1 & 1 & 1 & 1 & 1 & 2.5 & 3 & 3.5 & 2 & 4" in table
     assert (
-        r"$\ln(1+\text{Median coauthors})$ & 0.69 & -- & 0.69 & 0.69"
-        r" & 1.59 & 0.29 & 1.39 & 1.79" in table
-    )
-    assert r"Coauthor core size ($>50\%$) & 1.0 & -- & 1 & 1 & 3.0 & 1.4 & 2 & 4" in table
-    assert (
-        r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{4}{l}{1 (100.0)}"
-        r" & \multicolumn{4}{l}{1 (50.0)}" in table
+        r"Coauthor majority coverage, \(n\) (\%) & \multicolumn{5}{l@{\hspace{12pt}}}{1 (100.0)}"
+        r" & \multicolumn{5}{l}{1 (50.0)}" in table
     )
     assert "physics_share" not in table
     assert "Domestic mobility (years)" in table
     assert "International mobility (years)" in table
     assert "First publication year &" in table
     assert (
-        r"\quad Full Prof. & \multicolumn{4}{l}{1 (100.0)} & "
-        r"\multicolumn{4}{l}{1 (50.0)}" in table
+        r"\quad Full Prof. & \multicolumn{5}{l@{\hspace{12pt}}}{1 (100.0)} & "
+        r"\multicolumn{5}{l}{1 (50.0)}" in table
     )
-    assert r"\quad Ao.\ Prof. & \multicolumn{4}{l}{0 (0.0)} & \multicolumn{4}{l}{1 (50.0)}" in table
+    assert (
+        r"\quad Ao.\ Prof. & \multicolumn{5}{l@{\hspace{12pt}}}{0 (0.0)}"
+        r" & \multicolumn{5}{l}{1 (50.0)}" in table
+    )
     assert r"\textit{Notes.}" in table
     assert (
-        "Numerical variables are summarized by mean, standard deviation (SD), minimum, and maximum"
-        in table
+        "Numerical variables are summarized by the 25th percentile (P25), "
+        "50th percentile (P50; median), 75th percentile (P75), minimum, and maximum" in table
     )
     assert "mean weighted Hazen percentile rank (mwPR) is reported in percentile points" in table
     assert r"\textbf{Relative citation-impact indicators}" in table
     assert r"\textbf{Absolute publication-output indicators}" in table
-    assert "calculated before log transformation" in table
+    assert "log transformation" not in table
     assert "a coauthor core size of zero indicates" in table.casefold()
     assert (
         "fractional counts obtained by summing the corresponding "
@@ -1697,9 +1815,10 @@ def test_ols_estimates_match_original_implementation() -> None:
 
 
 def test_model_comparison_outcome_families_have_distinct_inference_notes() -> None:
-    assert "negative-binomial inference uses $z$-tests and HC3" in model_inference_note(
-        {"n_public": "nb"}
-    )
+    note = model_inference_note({"n_public": "nb"})
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in note
+    assert "two-sided $z$-tests" in note
+    assert "HC3" not in note
     assert "OLS uses conventional standard errors" in model_inference_note({"pp_top_10": "ols"})
 
 
@@ -1837,6 +1956,10 @@ def test_each_outcome_selects_only_its_configured_estimator(
     generated_ids = {model.model_id for model in result.models.values()}
     assert generated_ids.issubset(set(robustness_coefficients.model_id))
     assert generated_ids.issubset(set(robustness_statistics.model_id))
+    assert robustness_statistics.pseudo_r_squared.notna().all()
+    assert set(robustness_statistics.covariance_estimator) == {"HC0-type"}
+    assert set(robustness_coefficients.covariance_estimator) == {"HC0-type"}
+    assert set(robustness_statistics.pseudo_r_squared_method) == {"deviance"}
     assert primary_coefficients.empty
     assert {"effect_type", "effect_units", "covariance_estimator"}.issubset(
         robustness_coefficients.columns
@@ -1847,8 +1970,21 @@ def test_each_outcome_selects_only_its_configured_estimator(
     assert r"\textbf{AME}" in absolute_table
     assert "fractional logit" in relative_table
     assert "fractional publication-count units" in absolute_table
+    assert r"Deviance-based pseudo-$R^2$" in relative_table
+    assert r"Deviance-based pseudo-$R^2$" in absolute_table
     assert not list(outputs.latex_dir.glob("*frac*.tex"))
     assert not list(outputs.latex_dir.glob("*ppml*.tex"))
+    from acib.regression.latex import LatexModelColumn, table_estimator_note
+
+    note = table_estimator_note(
+        [
+            LatexModelColumn(outcome, result.models[(outcome, "m1")])
+            for outcome in ("hazen_perc_med", "P_top10")
+        ]
+    )
+    assert "average marginal effects (AMEs) from fractional logit" in note
+    assert "Poisson pseudo-maximum likelihood (PPML)" in note
+    assert "coefficients" not in note
 
 
 def test_mixed_estimator_performance_table_labels_each_outcome_correctly() -> None:
@@ -1898,7 +2034,10 @@ def test_mixed_estimator_performance_table_labels_each_outcome_correctly() -> No
     assert "Fraction uses fractional logit (AMEs)" in table
 
 
-def test_source_model10_full_specification_table_and_note_are_renderable() -> None:
+@pytest.mark.parametrize("vary_sample_sizes", [False, True])
+def test_source_model10_full_specification_table_and_note_are_renderable(
+    vary_sample_sizes: bool,
+) -> None:
     count = 400
     age = np.arange(count, dtype=float) + 1
     inbred = np.arange(count) % 2 == 0
@@ -1929,6 +2068,8 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
             "title": ["Ao. Prof.", "Full Prof."] * (count // 2),
         }
     )
+    if vary_sample_sizes:
+        data.loc[0, "pp_top_10"] = np.nan
     result = RegressionSuite(
         data=data,
         config=RegressionSuiteConfig(
@@ -1946,9 +2087,42 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
     ).fit()
     table = result.latex_tables["performance_without_international_mobility.tex"]
     assert r"\label{tab:without_international_mobility}" in table
+    assert table.count("*{4}{S[\n    table-format=-1.4,") == 2
+    assert r"@{}p{1.05cm}@{}" in table
+    assert "\\cmidrule(lr){2-5}\n\\cmidrule(lr){7-10}" in table
+    assert r"\textit{P}" in table
+    absolute = result.latex_tables["absolute_performance_m10.tex"]
+    publications_fit = result.models[("n_public", "m10")].fit_statistics["pseudo_r_squared"]
+    assert (
+        "\n".join(
+            [
+                r"Deviance-based pseudo-$R^2$",
+                rf"& \multicolumn{{3}}{{c}}{{{publications_fit:.2f}}}",
+                *(r"& \multicolumn{3}{c}{---}" for _ in outcomes[5:]),
+            ]
+        )
+        in absolute
+    )
+    assert absolute.index("Adjusted $R^2$") < absolute.index("Deviance-based pseudo-$R^2$")
+    assert "both deviances use the fitted negative binomial dispersion" in absolute
+    assert "pseudo-$R^2$" not in table
+    expected_r_squared = [
+        rf"\multicolumn{{3}}{{c}}{{{result.models[(outcome, 'm10')].fit.rsquared_adj:.2f}}}"
+        for outcome in outcomes[5:]
+    ]
+    assert (
+        "\n".join(
+            [
+                r"Adjusted $R^2$",
+                r"& \multicolumn{3}{c}{---}",
+                *(f"& {v}" for v in expected_r_squared),
+            ]
+        )
+        in absolute
+    )
     assert "research performance excluding international mobility" in table
     assert r"\textbf{Relative citation impact}" in table
-    assert r"\textbf{Absolute publication output}" in table
+    assert r"\textbf{Absolute research performance}" in table
     assert "All models include the explanatory variables of the full specification" in table
     assert "\nAcademic inbreeding\n" in table
     assert "Robust SE" in table
@@ -1958,13 +2132,19 @@ def test_source_model10_full_specification_table_and_note_are_renderable() -> No
     assert table.count(r"\multicolumn{1}{c}{NB}") == 1
     assert table.count(r"\multicolumn{1}{c}{Coef.}") == len(outcomes) - 1
     assert table.count(r"\multicolumn{1}{c}{AME}") == 1
-    assert r"\(n=400\)" in table
+    if vary_sample_sizes:
+        assert r"\(n=399\)–\(n=400\)" in table
+        assert r"\multicolumn{1}{c}{399}" in table
+    else:
+        assert r"\(n=400\)" in table
     assert "AMEs for Publications represent changes in the expected" in table
     assert "AMEs are average derivatives for continuous predictors" in table
     assert "average discrete differences for categorical predictors" in table
     assert "HC3 heteroskedasticity-robust standard errors (Robust SE)" in table
-    assert r"Table~\ref{tab:main_variables}" in table
-    assert r"Table~\ref{tab:covariates}" in table
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in table
+    assert "delta method" in table
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in table
+    assert "academic-title abbreviations are defined in Table~1" in table
 
 
 def test_source_model_comparison_tables_keep_all_specification_assertions(
@@ -2050,13 +2230,19 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
     assert table.index("AIC") > table.index(r"Adjusted $R^2$")
     assert table.index("BIC") > table.index("AIC")
     assert "effects are expressed in percentage points" in table
-    assert "M1–M10 denote different regression specifications" in table
+    assert "Table~4. M1–M10 denote different regression specifications" in table
     assert "AIC denotes the Akaike information criterion" in table
     assert "BIC denotes the Bayesian information criterion" in table
     assert "Lower AIC and BIC indicate a preferable balance" in table
-    assert r"Significance levels: $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$." in table
+    assert (
+        r"Significance levels: $^{*}0.005 \leq p < 0.05$ (suggestive evidence), "
+        r"$^{**}p < 0.005$ (statistically significant)."
+    ) in table
     assert '\\"' not in table
     assert "model_comparison_pp_top_1.tex" in result.latex_tables
+    assert "abbreviations are defined in Table~1." in table
+    assert r"\ref{tab:prof_titles}" not in table
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in table
     count_table = result.latex_tables["model_comparison_n_public.tex"]
     assert r"\textbf{M10}" in count_table
     assert "\nAcademic inbreeding &" in count_table
@@ -2079,6 +2265,8 @@ def test_source_model_comparison_tables_keep_all_specification_assertions(
         assert r"\textbf{M1}" in comparison and r"\textbf{M9}" in comparison
         assert "fractional publication-count units" in comparison
         assert "reported in percentage points" not in comparison
+        assert "The dependent variable" in comparison
+        assert "The dependent variables are" not in comparison
     from acib.regression.config import RegressionOutputs
 
     outputs = RegressionOutputs(directory=tmp_path / "regression")
@@ -2114,5 +2302,11 @@ def test_n_public_negative_binomial_comparison_uses_full_rows_without_adjusted_r
     assert r"Adjusted $R^2$" not in table
     assert "Publications AMEs are expressed in publication-count units" in table
     assert "average marginal effects (AMEs)" in table
-    assert "HC3 heteroskedasticity-robust standard errors (Robust SE)" in table
-    assert "p-values are based on $z$-tests" in table
+    assert "heteroskedasticity-robust sandwich covariance (HC0-type)" in table
+    assert "delta method" in table
+    assert "HC3" not in table
+    assert "P-values are based on two-sided $z$-tests" in table
+    assert "In M7, the model includes both linear and quadratic academic age" not in table
+    assert "pseudo-$R^2$" not in table
+    assert result.fit_statistics.pseudo_r_squared.notna().all()
+    assert "provided in Table~3, and those of the additional covariates in Table~4." in table

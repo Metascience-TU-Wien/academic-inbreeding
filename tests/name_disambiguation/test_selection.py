@@ -5,13 +5,13 @@ import json
 import pandas as pd
 import pytest
 
-from acib.name_disambiguation.current_affiliations import CurrentAffiliations
+from acib.name_disambiguation.affiliations.current import CurrentAffiliations
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
-from acib.name_disambiguation.scoring import (
+from acib.name_disambiguation.scoring.context import (
     ScoringContext,
     build_scoring_context,
-    score_pair,
 )
+from acib.name_disambiguation.scoring.pairs import score_pair
 from acib.name_disambiguation.service import (
     build_final_selection_scores,
     select_final_author,

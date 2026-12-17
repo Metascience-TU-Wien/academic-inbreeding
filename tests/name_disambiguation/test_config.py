@@ -38,6 +38,66 @@ def write_pipeline_config(path: Path, *, section_options: list[str] | None = Non
     )
 
 
+@pytest.mark.parametrize(
+    ("profile_text", "inline", "exception", "message"),
+    [
+        (None, "", FileNotFoundError, "scoring.toml"),
+        ("[weights]\n", "same_author_score_threshold = 6", ValueError, "inline settings"),
+        ("[weights]\nunknown = 2", "", ValueError, "Unknown disambiguation scoring weights"),
+        ("[weights]\ncurrent_affiliation_id_match = true", "", ValueError, "finite positive"),
+        ("[weights]\norcid_conflict = 0", "", ValueError, "finite negative"),
+        ("[weights]\npreferred_given_name_conflict = 15", "", ValueError, "finite negative"),
+        ("[weights]\nexact_transposed_name_match = -1", "", ValueError, "finite nonnegative"),
+        ("[weights]\nexact_transposed_name_match = inf", "", ValueError, "finite nonnegative"),
+        ("[weights]\nexact_transposed_name_match = true", "", ValueError, "finite nonnegative"),
+        ("[weights]\nco_citation = [2,3]", "", ValueError, "five positive score bins"),
+        ("[thresholds]\nsame_author_score_threshold = nan", "", ValueError, "must be finite"),
+        ("[thresholds]\nweighted_asjc_min_publications = 0", "", ValueError, "positive integer"),
+        ("[thresholds]\nunknown = 2", "", ValueError, "Unknown disambiguation thresholds"),
+        ("[thresholds]\npossible_author_score_threshold = 7", "", ValueError, "less than"),
+        ("[rules]\nunknown = false", "", ValueError, "Unknown disambiguation scoring rules"),
+        ("[rules]\nmax_publication_gap_years = 0", "", ValueError, "positive integer"),
+        ("[rules]\nmax_publication_gap_years = 26.0", "", ValueError, "positive integer"),
+        ("[rules]\nmax_publication_gap_years = true", "", ValueError, "positive integer"),
+        (
+            "[rules]\n",
+            "max_publication_gap_years = 30",
+            ValueError,
+            r"belongs in the scoring file's \[rules\]",
+        ),
+        (
+            '[rules]\nrequire_strong_anchor_for_initial_only_given_name_match = "false"',
+            "",
+            TypeError,
+            "must be a TOML boolean",
+        ),
+        (
+            "[rules]\n",
+            "require_strong_anchor_for_initial_only_given_name_match = false",
+            ValueError,
+            r"belongs in the scoring file's \[rules\]",
+        ),
+    ],
+)
+def test_invalid_profile_is_a_configuration_error(
+    tmp_path: Path,
+    profile_text: str | None,
+    inline: str,
+    exception: type[Exception],
+    message: str,
+) -> None:
+    """Reject invalid scoring settings without requiring any producer artifacts."""
+    profile = tmp_path / "scoring.toml"
+    if profile_text is not None:
+        profile.write_text(profile_text, encoding="utf-8")
+    config_path = tmp_path / "pipeline.toml"
+    write_pipeline_config(
+        config_path, section_options=[f'scoring_file = "{profile.as_posix()}"', inline]
+    )
+    with pytest.raises(exception, match=message):
+        load_name_disambiguation_config(config_path)
+
+
 def test_config_resolves_shared_inputs_and_six_output_paths(tmp_path: Path) -> None:
     config_path = tmp_path / "pipeline.toml"
     write_pipeline_config(

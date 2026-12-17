@@ -143,6 +143,10 @@ family. Supported identifiers:
 
 Nonlinear model parameters and reported AMEs are distinct. Continuous terms use
 average derivatives; categorical contrasts use average prediction differences.
+With Statsmodels 0.14.6, negative binomial, fractional logit, and PPML use
+heteroskedasticity-robust sandwich covariance (HC0-type), and their AME standard
+errors are calculated by the delta method. OLS-HC3 uses leverage-adjusted HC3;
+Huber regression uses H1. Regression exports report the estimator actually used.
 Estimator-specific response-domain and convergence rules apply. The regression
 configuration provides outcome metadata independently of statistical matching.
 
@@ -171,7 +175,7 @@ If absent, it builds regression input without fitting regression models.
 | `treatment_variable` | Nonempty string; `is_inbred` | Treatment column. |
 | `treated_value` | Boolean; `true` | Value identifying the treated group. |
 | `estimand` | Nonempty string; `ATT` | The implemented estimand is ATT; this observational estimand does not itself establish causal identification. |
-| `exclude_titles` | String array; `["FH-Ass. Prof."]` | Title values excluded before method analysis. |
+| `exclude_titles` | String array; `[]` | Title values explicitly excluded before method analysis. No titles are excluded by default. |
 | `balance_threshold` | Positive number; `0.10` | Diagnostic threshold on absolute standardized mean differences; exceeding it is not an automatic run failure. |
 | `covariance_type` | Nonempty string; `"HC3"` | Covariance estimator for outcome models. |
 | `drop_missing` | Boolean; `true` | Missing analysis values are dropped before method calculations. |

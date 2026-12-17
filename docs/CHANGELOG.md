@@ -2,6 +2,58 @@
 
 ## Unreleased
 
+Added
+
+- Configurable name-disambiguation scoring profiles and support for resolving
+  historical Scopus author IDs across pipeline stages.
+- An optional single-, first-, and last-author regression analysis, coauthor
+  core and majority-coverage controls, and opt-in M9 covariate-influence,
+  correlation, and collinearity diagnostics.
+- Notebook support for generating synthetic regression input on demand, and a
+  script to render the academic-inbreeding framework figure.
+
+Changed
+
+- Refined name matching and author selection, including structured name
+  evidence, Staff ASJC mappings, current affiliations, and manual review of
+  confirmed mixed profiles.
+- Distinguished research document types from the broader publication evidence
+  used for affiliation analysis, and added configurable log transformations
+  for regression outcomes and predictors. The aligned mobility-share
+  specification uses the same publication window for academic age and mobility
+  shares; M10 omits international mobility from M9.
+- Statistical Matching includes FH assistant professors by default. Explicit
+  title exclusions remain supported.
+- Updated LaTeX table notes and references, standardized significance reporting,
+  and reported estimator-specific fit statistics. The M7 Publications table
+  explains why no separate marginal effect is shown for squared academic age.
+- Updated the violin plot's normalization, labels, and count placement, and
+  refreshed the analysis notebooks.
+- Split stage implementations into focused modules and removed the unused
+  `toml` dependency.
+
+Fixed
+
+- Regression reports and exports identify the actual sandwich covariance
+  (HC0-type) used for negative binomial, fractional logit, and PPML in
+  Statsmodels 0.14.6. OLS-HC3 and Huber H1 labels are unchanged. This corrects
+  reporting only; estimates and standard errors are unchanged.
+- Mobility validates countries from the focal author's affiliations before
+  classifying domestic or international mobility. The publication-history
+  review safeguard also applies to the institution-share classification.
+- Regression input builds, including `build-regression-input`, reuse an existing
+  Mobility proxy without requiring the producer's upstream data. Regression's
+  own inputs are still required.
+- Statistical Matching validates only the shared and configured regression
+  fields, rather than requiring unused covariates.
+- Statistical-matching balance plots use the configured threshold in the
+  figure and legend. CEM-only runs no longer fit an unrelated propensity model;
+  they write header-only propensity tables and do not generate overlap plots.
+  Use a separate output directory to avoid confusing plots from earlier runs.
+- Matching CSV exports and their downstream readers preserve nullable affiliation
+  IDs as integers, including those outside the exact `Float64` integer range.
+  Readers still accept legacy IDs with a zero-only decimal suffix.
+
 [v0.11.0] – 2026-11-23
 
 Added
@@ -14,6 +66,11 @@ Fixed
 
 - Prevented duplicate mobility summaries by mapping selected author-ID aliases
   to one canonical profile ID.
+
+[v0.10.4] – 2026-11-19
+
+Fixed
+
 - Removed a test that required the user-configurable `config/pipeline_v2.toml`
   file to exist in CI.
 

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
+from acib.common.significance import significance_code
 from acib.statistical_matching.constants import PP_OUTCOMES
 
 
@@ -57,7 +58,6 @@ def estimate_outcome(
         float(np.ravel(test.pvalue)[0]),
     )
     scale = 100.0 if outcome in PP_OUTCOMES else 1.0
-    stars = "***" if p < 0.001 else "**" if p < 0.01 else "*" if p < 0.05 else ""
     row = {
         "method": method,
         "outcome": outcome,
@@ -75,7 +75,7 @@ def estimate_outcome(
         "conf_high_display": high * scale,
         "ci_lower_display": low * scale,
         "ci_upper_display": high * scale,
-        "stars": stars,
+        "stars": significance_code(p),
     }
     means = []
     for is_inbred, vector in ((False, [1.0, 0.0]), (True, [1.0, 1.0])):

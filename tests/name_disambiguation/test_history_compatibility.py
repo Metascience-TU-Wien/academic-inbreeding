@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
-from acib.name_disambiguation.scoring import score_pair
-from acib.name_disambiguation.scoring_context import build_scoring_context
+from acib.name_disambiguation.scoring.context import build_scoring_context
+from acib.name_disambiguation.scoring.pairs import score_pair
 from acib.name_disambiguation.service import select_final_author
 
 _FICTIONAL_AUTHOR = "9101"

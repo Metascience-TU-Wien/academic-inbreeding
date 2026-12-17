@@ -3,20 +3,91 @@
 """Behavioral tests for the statistical-matching suite."""
 
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
+from matplotlib.figure import Figure
 from pandera.errors import SchemaError
 
 from acib.regression.constants import N_COAUTHORS_50
+from acib.statistical_matching.config import (
+    StatisticalMatchingConfig,
+    StatisticalMatchingOutputs,
+)
 from acib.statistical_matching.constants import DEFAULT_METHODS
-from acib.statistical_matching.data import encoded_covariates
+from acib.statistical_matching.data import (
+    encoded_covariates,
+    prepare_matching_data,
+)
 from acib.statistical_matching.reporting import statistical_matching_console_table
+from acib.statistical_matching.reporting.latex import statistical_matching_latex_table
 from acib.statistical_matching.schemas import validate_matching_input, validate_output
 from acib.statistical_matching.strategies import fit_strategy
 from acib.statistical_matching.suite import StatisticalMatchingSuite, fit_suite
+from acib.statistical_matching.workflow import run_statistical_matching
 
 from .conftest import matching_config
+
+
+def test_default_config_retains_fh_assistant_professors(tmp_path: Path) -> None:
+    """Keep FH assistant professors unless the analysis explicitly excludes that title."""
+    data = pd.DataFrame({"title": ["FH-Ass. Prof.", "Full Prof."], "is_inbred": [True, False]})
+    config = StatisticalMatchingConfig(
+        input_path=tmp_path / "input.csv",
+        outputs=StatisticalMatchingOutputs(tmp_path / "outputs"),
+    )
+    prepared = prepare_matching_data(
+        data, treatment_variable=config.treatment_variable, exclude_titles=config.exclude_titles
+    )
+    assert prepared["title"].tolist() == ["FH-Ass. Prof.", "Full Prof."]
+
+
+def test_cem_only_does_not_fit_overlap_model_and_plots_configured_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep CEM results with collinear covariates and verify the actual plot labels."""
+    data = pd.DataFrame(
+        {
+            "is_inbred": [False, True] * 8,
+            "title": ["Full Prof."] * 16,
+            "age": [20] * 8 + [40] * 8,
+            "hazen_perc_med": [40 + i % 3 + 2 * (i % 2) for i in range(16)],
+        }
+    ).assign(age_duplicate=lambda frame: frame["age"])
+    threshold = 0.21
+    config = matching_config(
+        tmp_path,
+        outcomes=("hazen_perc_med",),
+        covariates=("age", "age_duplicate"),
+        methods=("CEM",),
+        balance_threshold=threshold,
+    )
+    data.to_csv(config.input_path, index=False)
+    original_savefig = Figure.savefig
+
+    def check_balance_figure(figure: Figure, path: Path, **kwargs: Any) -> None:
+        assert path.name == "covariate_balance.png"
+        lines = [line for line in figure.axes[0].lines if line.get_linestyle() == "--"]
+        assert len(lines) == 1
+        assert list(lines[0].get_xdata()) == [threshold, threshold]
+        labels = {text.get_text() for text in figure.legends[0].get_texts()}
+        assert "Balance threshold (0.21)" in labels
+        assert "Adjusted, |SMD| ≥ 0.21" in labels
+        original_savefig(figure, path, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", check_balance_figure)
+    result = run_statistical_matching(config)
+
+    assert len(result.balanced_samples["CEM"].data) == 16
+    assert len(result.outcome_effects) == 1
+    assert "balancing" not in result.formulas
+    assert result.propensity_scores.empty and result.propensity_scores_by_method.empty
+    assert pd.read_csv(config.outputs.propensity_scores).empty
+    assert pd.read_csv(config.outputs.propensity_scores_by_method).empty
+    assert [path.name for path in config.outputs.plots_dir.glob("*.png")] == [
+        "covariate_balance.png"
+    ]
 
 
 def test_suite_runs_all_methods_and_emits_complete_results(
@@ -195,6 +266,40 @@ def test_latex_and_console_reports_contain_dynamic_estimates(
     assert "mwPR ATT" in result.console_table and "PP(top 10%) ATT" in result.console_table
 
 
+@pytest.mark.parametrize("missing", [None, pd.NA, float("nan")])
+def test_matching_reports_reclassify_raw_p_values_with_legacy_stars(missing: object) -> None:
+    effects = pd.DataFrame(
+        {
+            "method": DEFAULT_METHODS,
+            "outcome": "hazen_perc_med",
+            "estimate_display": -3.0,
+            "std_error_display": 1.0,
+            "conf_low_display": -5.0,
+            "conf_high_display": -1.0,
+            "p_value": [0.005, 0.049999, 0.0008, missing],
+            "stars": ["**", "*", "***", ""],
+        }
+    )
+
+    console = statistical_matching_console_table(effects, covariance_type="HC3")
+    latex = statistical_matching_latex_table(effects, covariates=(), covariance_type="HC3")
+
+    console_rows = [line.split("|")[1:-1] for line in console.splitlines() if line.startswith("|")]
+    assert {row[0].strip(): row[-1].strip() for row in console_rows[1:]} == {
+        "PSM": "0.0050*",
+        "IPTW": "0.0500*",
+        "CEM": "0.0008**",
+        "EB": "",
+    }
+    p_row = latex.split(r"\quad \(P{>}|t|\)", 1)[1].split(r"\\", 1)[0]
+    assert [cell.strip() for cell in p_row.split("&")[1:]] == [
+        r"0.0050\textsuperscript{*}",
+        r"0.0500\textsuperscript{*}",
+        r"0.0008\textsuperscript{**}",
+        "",
+    ]
+
+
 def test_source_derived_scientific_golden_values(
     synthetic_matching_data: pd.DataFrame, tmp_path: Path
 ) -> None:
@@ -204,6 +309,8 @@ def test_source_derived_scientific_golden_values(
     assert row.std_error == pytest.approx(0.2029223250, abs=1e-8)
     assert row.ci_lower == pytest.approx(-3.4002700049, abs=1e-8)
     assert row.ci_upper == pytest.approx(-2.5997299951, abs=1e-8)
+    assert row.p_value < 0.005
+    assert row.stars == "**"
     for sample in result.balanced_samples.values():
         treated = sample.data.is_inbred.astype(bool)
         assert sample.weights.loc[treated].sum() == pytest.approx(96.0)
@@ -289,13 +396,18 @@ def test_psm_stops_after_controls_are_exhausted(tmp_path: Path) -> None:
 
 def test_matching_input_requires_producer_and_dynamic_fields(
     synthetic_matching_data: pd.DataFrame,
+    synthetic_regression_metadata: dict[str, int],
 ) -> None:
     producer = synthetic_matching_data.assign(
         sc_id=range(len(synthetic_matching_data)), producer_extra=1
     )
     assert len(validate_matching_input(producer, {"P_top10"})) == len(synthetic_matching_data)
+    legacy = producer.drop(columns=list(synthetic_regression_metadata))
+    pd.testing.assert_frame_equal(validate_matching_input(legacy, {"P_top10"}), legacy)
+    with pytest.raises(ValueError, match=N_COAUTHORS_50):
+        validate_matching_input(legacy, {N_COAUTHORS_50})
     with pytest.raises(SchemaError, match=N_COAUTHORS_50):
-        validate_matching_input(producer.drop(columns=N_COAUTHORS_50), {"P_top10"})
+        validate_matching_input(legacy.assign(**{N_COAUTHORS_50: "invalid"}), {N_COAUTHORS_50})
     with pytest.raises(ValueError, match="missing configured columns"):
         validate_matching_input(producer.drop(columns="P_top10"), {"P_top10"})
 

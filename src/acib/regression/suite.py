@@ -22,14 +22,16 @@ from acib.regression.constants import (
     RELATIVE_PERFORMANCE_OUTCOMES,
 )
 from acib.regression.data import (
+    add_zinb_inflation_columns,
     dependent_variable_descriptives,
     model_frame,
     prepare_regression_data,
-    required_columns_from_formula,
 )
 from acib.regression.descriptives import descriptive_statistics_latex_table
-from acib.regression.model import FittedRegressionModel
 from acib.regression.models import fit_regression_model, validate_mle_fit
+from acib.regression.models.fit_quality import PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD
+from acib.regression.models.fitted import FittedRegressionModel
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.output import write_regression_suite_outputs
 from acib.regression.plots.model9_inbreeding_predictions import (
     DEFAULT_OUTPUT_BASENAME as MODEL9_PREDICTION_OUTPUT_BASENAME,
@@ -40,13 +42,13 @@ from acib.regression.plots.professor_violin import (
     ProfessorImpactViolinPlot,
     ProfessorViolinPlotConfig,
 )
-from acib.regression.specs import RegressionModelSpec
 from acib.regression.tables import (
     aic_bic_table,
     best_models_by_metric,
     inbreeding_discipline_spec_comparison,
     ranked_aic_bic_table,
 )
+from acib.regression.transformations import transform_formula
 
 _logger = structlog.getLogger(__name__)
 
@@ -315,7 +317,9 @@ class RegressionSuiteResult:
         )
         write_regression_suite_outputs(
             coefficients=coefficients.loc[ols_mask].reset_index(drop=True),
-            fit_statistics=fit_statistics.loc[fit_ols_mask].reset_index(drop=True),
+            fit_statistics=fit_statistics.loc[fit_ols_mask]
+            .drop(columns=[PSEUDO_R_SQUARED, PSEUDO_R_SQUARED_METHOD], errors="ignore")
+            .reset_index(drop=True),
             robustness_coefficients=coefficients.loc[~ols_mask].reset_index(drop=True),
             robustness_fit_statistics=fit_statistics.loc[~fit_ols_mask].reset_index(drop=True),
             formulas=self.formulas,
@@ -451,7 +455,9 @@ class RegressionSuite:
         :param config: Analysis-domain settings.
         """
         self.config = config
-        self.data = prepare_regression_data(data, exclude_titles=config.exclude_titles)
+        self.data = prepare_regression_data(
+            data, exclude_titles=config.exclude_titles, transformations=config.transformations
+        )
 
     def fit(self, *, drop_missing_outcomes: bool = False) -> RegressionSuiteResult:
         """Fit each outcome/specification pair in configured order.
@@ -499,26 +505,25 @@ class RegressionSuite:
         :param drop_missing_outcome: Whether to remove rows without a response before fitting.
         :return: Fitted model, or no result if there are no usable rows.
         """
-        formula = spec.formula(dependent_variable, data=self.data)
+        transformations = self.config.transformations
+        formula = transform_formula(
+            spec.formula(dependent_variable, data=self.data), transformations
+        )
+        response = formula.split("~", maxsplit=1)[0].strip()
         data = (
-            self.data.dropna(subset=[dependent_variable])
+            self.data.dropna(subset=[response])
             if drop_missing_outcome and not self.config.drop_missing
             else self.data
         )
         frame = model_frame(data, formula=formula, drop_missing=self.config.drop_missing)
         if model_type == "zinb":
-            columns = required_columns_from_formula(inflation_formula)
-            missing = sorted(column for column in columns if column not in self.data)
-            if missing:
-                raise KeyError(
-                    "Missing regression input column(s) for ZINB inflation formula "
-                    f"{inflation_formula!r}: {missing}"
-                )
-            for column in columns:
-                if column not in frame:
-                    frame[column] = self.data.loc[frame.index, column]
-            if self.config.drop_missing:
-                frame = frame.dropna()
+            inflation_formula = transform_formula(inflation_formula, transformations)
+            frame = add_zinb_inflation_columns(
+                frame,
+                data=self.data,
+                inflation_formula=inflation_formula,
+                drop_missing=self.config.drop_missing,
+            )
         if frame.empty:
             _logger.warning("Skipping regression model with no complete rows", formula=formula)
             return None
@@ -557,4 +562,5 @@ class RegressionSuite:
             inflation_formula=inflation_formula if model_type == "zinb" else None,
             field_share_reference=spec.field_share_reference(data=self.data),
             share_control_type=spec.share_control_type(),
+            transformations=transformations,
         )

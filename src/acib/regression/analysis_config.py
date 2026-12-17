@@ -15,7 +15,7 @@ from acib.regression.constants import (
     REGRESSION_TITLE_EXCLUSIONS,
     RELATIVE_PERFORMANCE_OUTCOMES,
 )
-from acib.regression.specs import RegressionModelSpec, regression_model_specs
+from acib.regression.models.specs import RegressionModelSpec, regression_model_specs
 
 if TYPE_CHECKING:
     from acib.pipeline.config import RegressionConfig
@@ -27,6 +27,7 @@ class RegressionSuiteConfig:
 
     :param dependent_variables: Outcomes fitted by the suite, in fitting order.
     :param model_specs: Ordered model specifications.
+    :param transformations: Opt-in transformation names by original regression column.
     """
 
     dependent_variables: tuple[str, ...]
@@ -45,6 +46,7 @@ class RegressionSuiteConfig:
     covariance_type: str | None = None
     drop_missing: bool = True
     exclude_titles: tuple[str, ...] = REGRESSION_TITLE_EXCLUSIONS
+    transformations: Mapping[str, str] = field(default_factory=dict)
 
 
 def regression_suite_config_from_pipeline_config(
@@ -80,4 +82,5 @@ def regression_suite_config_from_pipeline_config(
         covariance_type=config.covariance_type,
         drop_missing=config.drop_missing,
         exclude_titles=tuple(config.exclude_titles),
+        transformations=dict(config.transformations),
     )

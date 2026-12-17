@@ -19,7 +19,7 @@ from acib.name_matching.config import NameMatchingConfig
 from acib.name_matching.constants import RESEARCHER_GIVEN_NAME, RESEARCHER_SURNAME
 from acib.pipeline.config import PROJECT_ROOT, load_name_disambiguation_config
 
-_DEFAULT_PROFILE = "config/name_disambiguation_scoring.toml"
+_DEFAULT_PROFILE = "tests/integration/fixtures/disambiguation_default_scoring.toml"
 
 
 @pytest.fixture
@@ -92,31 +92,18 @@ def _configure(config: Path, settings: str) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("override", "anchor", "expected_score", "expected_label"),
-    [
-        (None, False, 6.0, "same_author"),
-        (0.0, False, 5.0, "possible_same_author"),
-        (2.5, False, 7.5, "same_author"),
-        (None, True, 6.0, "possible_same_author"),
-    ],
-)
 def test_cli_configures_exact_single_initial_bonus(
     configured_pairs: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    override: float | None,
-    anchor: bool,
-    expected_score: float,
-    expected_label: str,
 ) -> None:
-    """Apply the configured bonus to abbreviated names while preserving the name safeguard."""
+    """Deliver a nondefault bonus from TOML to scoring and clustering."""
     profile = tmp_path / "scoring.toml"
-    extra = "" if override is None else f"shared_initials_one_exact_surname = {override}\n"
     profile.write_text(
-        f"[weights]\ncurrent_affiliation_id_match = 5.0\n{extra}"
+        "[weights]\ncurrent_affiliation_id_match = 5.0\n"
+        "shared_initials_one_exact_surname = 2.5\n"
         "[rules]\n"
-        f"require_strong_anchor_for_initial_only_given_name_match = {str(anchor).lower()}\n",
+        "require_strong_anchor_for_initial_only_given_name_match = false\n",
         encoding="utf-8",
     )
     _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"')
@@ -135,10 +122,10 @@ def test_cli_configures_exact_single_initial_bonus(
     main()
 
     decisions = pd.read_csv(config.outputs.pair_decisions)
-    assert decisions["raw_score"].tolist() == [expected_score] * 5
-    assert decisions["label"].tolist() == [expected_label] * 5
+    assert decisions["raw_score"].tolist() == [7.5] * 5
+    assert decisions["label"].tolist() == ["same_author"] * 5
     clusters = pd.read_csv(config.outputs.clusters)
-    assert clusters["cluster_size"].tolist() == [2 if expected_label == "same_author" else 1] * 10
+    assert clusters["cluster_size"].tolist() == [2] * 10
     assert config.matching_output.read_bytes() == upstream
 
 
@@ -382,7 +369,7 @@ def test_cli_preferred_given_name_variant_does_not_restore_exact_name_weight(
     assert config.matching_output.read_bytes() == upstream
 
 
-def test_default_profile_reproduces_legacy_artifacts(
+def test_explicit_default_profile_matches_implicit_defaults(
     configured_pairs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Load a root-relative profile from another CWD and preserve all artifacts."""
@@ -748,64 +735,6 @@ def test_cli_scores_original_current_ids_or_resolved_parents_once(
         ("502",): ["941"],
     }
     assert config.matching_output.read_bytes() == upstream
-
-
-@pytest.mark.parametrize(
-    ("profile_text", "inline", "exception", "message"),
-    [
-        (None, "", FileNotFoundError, "scoring.toml"),
-        ("[weights]\n", "same_author_score_threshold = 6", ValueError, "inline settings"),
-        ("[weights]\nunknown = 2", "", ValueError, "Unknown disambiguation scoring weights"),
-        ("[weights]\ncurrent_affiliation_id_match = true", "", ValueError, "finite positive"),
-        ("[weights]\norcid_conflict = 0", "", ValueError, "finite negative"),
-        ("[weights]\npreferred_given_name_conflict = 15", "", ValueError, "finite negative"),
-        ("[weights]\nexact_transposed_name_match = -1", "", ValueError, "finite nonnegative"),
-        ("[weights]\nexact_transposed_name_match = inf", "", ValueError, "finite nonnegative"),
-        ("[weights]\nexact_transposed_name_match = true", "", ValueError, "finite nonnegative"),
-        ("[weights]\nco_citation = [2,3]", "", ValueError, "five positive score bins"),
-        ("[thresholds]\nsame_author_score_threshold = nan", "", ValueError, "must be finite"),
-        ("[thresholds]\nweighted_asjc_min_publications = 0", "", ValueError, "positive integer"),
-        ("[thresholds]\nunknown = 2", "", ValueError, "Unknown disambiguation thresholds"),
-        ("[thresholds]\npossible_author_score_threshold = 7", "", ValueError, "less than"),
-        ("[rules]\nunknown = false", "", ValueError, "Unknown disambiguation scoring rules"),
-        ("[rules]\nmax_publication_gap_years = 0", "", ValueError, "positive integer"),
-        ("[rules]\nmax_publication_gap_years = 26.0", "", ValueError, "positive integer"),
-        ("[rules]\nmax_publication_gap_years = true", "", ValueError, "positive integer"),
-        (
-            "[rules]\n",
-            "max_publication_gap_years = 30",
-            ValueError,
-            r"belongs in the scoring file's \[rules\]",
-        ),
-        (
-            '[rules]\nrequire_strong_anchor_for_initial_only_given_name_match = "false"',
-            "",
-            TypeError,
-            "must be a TOML boolean",
-        ),
-        (
-            "[rules]\n",
-            "require_strong_anchor_for_initial_only_given_name_match = false",
-            ValueError,
-            r"belongs in the scoring file's \[rules\]",
-        ),
-    ],
-)
-def test_invalid_profile_is_a_configuration_error(
-    configured_pairs: Path,
-    tmp_path: Path,
-    profile_text: str | None,
-    inline: str,
-    exception: type[Exception],
-    message: str,
-) -> None:
-    """Reject missing, invalid, and duplicate scoring configuration."""
-    profile = tmp_path / "scoring.toml"
-    if profile_text is not None:
-        profile.write_text(profile_text, encoding="utf-8")
-    _configure(configured_pairs, f'scoring_file = "{profile.as_posix()}"\n{inline}')
-    with pytest.raises(exception, match=message):
-        load_name_disambiguation_config(configured_pairs)
 
 
 @pytest.mark.parametrize(

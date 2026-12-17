@@ -8,7 +8,7 @@ from acib.name_disambiguation.models import (
     BatchDisambiguationResult,
     FinalAuthorSelection,
 )
-from acib.name_disambiguation.output import (
+from acib.name_disambiguation.output.writing import (
     collect_clusters,
     collect_final_selection_scores,
     collect_final_selections,

@@ -17,8 +17,7 @@ directory = "data/output/synthetic/name_matching"
 
 [name_disambiguation]
 enable_reporting = false
-same_author_score_threshold = 6.0
-possible_author_score_threshold = 3.0
+scoring_file = "config/name_disambiguation_scoring.toml"
 max_workers = 1
 
 [name_disambiguation.outputs]
@@ -95,7 +94,7 @@ outcome_type = "absolute"
 alias = "Publications"
 
 [regression.outputs]
-directory = "data/output/synthetic/regression"
+directory = "data/test/synthetic/output/regression"
 
 [statistical_matching]
 outcomes = ["hazen_perc_med", "pp_top_10", "pp_top_5", "pp_top_1", "n_public", "P_top10", "P_top5", "P_top1"]
@@ -118,4 +117,4 @@ soc_hum_share = [0.0, 0.25, 0.5, 0.75, 1.0]
 multi_area_share = [0.0, 0.25, 0.5, 0.75, 1.0]
 
 [statistical_matching.outputs]
-directory = "data/output/synthetic/statistical_matching"
+directory = "data/test/synthetic/output/statistical_matching"

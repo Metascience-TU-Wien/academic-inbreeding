@@ -6,7 +6,7 @@ import pytest
 
 from acib.constants import GIVEN_NAME_PREFERRED, RESEARCHER_ID, SURNAME_PREFERRED
 from acib.name_disambiguation.parsing import author_from_row
-from acib.name_disambiguation.scoring import score_pair
+from acib.name_disambiguation.scoring.pairs import score_pair
 from acib.name_matching.constants import RESEARCHER_GIVEN_NAME, RESEARCHER_SURNAME
 
 _ALIGNMENT = "preferred_surname_field_alignment"

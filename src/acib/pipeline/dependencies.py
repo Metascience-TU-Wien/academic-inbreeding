@@ -137,7 +137,8 @@ def _ensure_regression(config_path: str | Path) -> None:
             ("[data].disruption_indicator_file_path", config.disruption_indicator_file_path),
         )
     )
-    _ensure_mobility(config_path)
+    if not config.mobility_author_proxy.is_file():
+        _ensure_mobility(config_path)
 
 
 def _ensure_statistical_matching(config_path: str | Path) -> None:
@@ -168,7 +169,8 @@ def _ensure_statistical_matching(config_path: str | Path) -> None:
         artifact=regression.outputs.regression_input,
         outputs=build_outputs,
     )
-    _ensure_mobility(config_path)
+    if not regression.mobility_author_proxy.is_file():
+        _ensure_mobility(config_path)
     _ensure_artifact(
         stage="regression input build",
         artifact=regression.outputs.regression_input,

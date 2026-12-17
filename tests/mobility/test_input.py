@@ -1124,7 +1124,18 @@ def test_min_publication_history_years_blocks_short_histories() -> None:
     assert row["inbreeding_detection_status"] == "not_classified_publication_history_too_short"
 
 
-def test_implausibly_long_publication_history_requires_manual_review() -> None:
+@pytest.mark.parametrize(
+    ("method", "last_year", "requires_review"),
+    [
+        ("existing", 2026, True),
+        ("institution_publication_share", 2026, True),
+        ("institution_publication_share", 2021, True),
+        ("institution_publication_share", 2020, False),
+    ],
+)
+def test_implausibly_long_publication_history_requires_manual_review(
+    method: str, last_year: int, requires_review: bool
+) -> None:
     article_author_df = pd.DataFrame(
         [
             {
@@ -1139,7 +1150,7 @@ def test_implausibly_long_publication_history_requires_manual_review() -> None:
                 "eid": "current",
                 "author_ids": 1001,
                 "author_afids": 60018163,
-                "cover_date": "2026-01-01",
+                "cover_date": f"{last_year}-01-01",
             },
         ]
     )
@@ -1148,7 +1159,7 @@ def test_implausibly_long_publication_history_requires_manual_review() -> None:
             {
                 "selected_disambiguated_cluster_id": 1001,
                 "sc_id": 1,
-                "researcher_name": "Muster, Max",
+                "researcher_name": "Pebblewick, Arden",
                 "university_name": "TU Wien",
             }
         ]
@@ -1162,14 +1173,20 @@ def test_implausibly_long_publication_history_requires_manual_review() -> None:
         enable_university_affiliation_inbreeding_detection=True,
         early_affiliation_method="first_n_years",
         first_affiliation_year_count=2,
+        inbreeding_detection_method=method,
     )
 
     row = author_summary.loc[0]
-    assert pd.isna(row["is_inbreeding_proxy"])
-    assert row["academic_age_years"] == 76
-    assert row["publication_history_years"] == 76
-    assert bool(row["inbreeding_manual_review_required"])
-    assert row["inbreeding_detection_status"] == "manual_review_publication_history_too_long"
+    assert row["academic_age_years"] == row["publication_history_years"] == last_year - 1950
+    expected_method = "university_first_publication_affiliation" if method == "existing" else method
+    assert row["inbreeding_detection_method"] == expected_method
+    assert bool(row["inbreeding_manual_review_required"]) == requires_review
+    if requires_review:
+        assert pd.isna(row["is_inbreeding_proxy"])
+        assert row["inbreeding_detection_status"] == "manual_review_publication_history_too_long"
+    else:
+        assert row["is_inbreeding_proxy"]
+        assert row["inbreeding_detection_status"] == "assigned"
 
 
 def test_first_n_publications_method_remains_selectable() -> None:

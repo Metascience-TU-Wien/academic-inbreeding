@@ -73,6 +73,28 @@ def test_absolute_regression_output_path_remains_absolute(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
+    ("title_setting", "expected"),
+    [
+        ("", ()),
+        ('exclude_titles = ["FH-Ass. Prof."]\n', ("FH-Ass. Prof.",)),
+    ],
+    ids=("defaults-to-no-exclusion", "preserves-explicit-exclusion"),
+)
+def test_title_exclusion_is_opt_in(
+    tmp_path: Path, title_setting: str, expected: tuple[str, ...]
+) -> None:
+    """Keep all titles by default and honor an explicit exclusion."""
+    config_path = tmp_path / "pipeline.toml"
+    _write_config(config_path)
+    text = config_path.read_text(encoding="utf-8").replace(
+        "[statistical_matching]\n", f"[statistical_matching]\n{title_setting}\n"
+    )
+    config_path.write_text(text, encoding="utf-8")
+
+    assert load_statistical_matching_config(config_path).exclude_titles == expected
+
+
+@pytest.mark.parametrize(
     ("duplicate", "error_message"),
     [
         ('input_path = "duplicate.csv"', "must not duplicate"),

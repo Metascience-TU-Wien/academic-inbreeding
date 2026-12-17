@@ -22,8 +22,8 @@ from acib.name_disambiguation.constants import (
     SHORTENED_PRIMARY_SURNAME_LABEL,
     SUBJECT_AREA_OVERLAP_LABEL,
 )
-from acib.name_disambiguation.input import prepare_name_disambiguation_inputs
-from acib.name_disambiguation.output import save_name_disambiguation_results
+from acib.name_disambiguation.input.loading import prepare_name_disambiguation_inputs
+from acib.name_disambiguation.output.writing import save_name_disambiguation_results
 from acib.name_disambiguation.workflow import (
     compute_name_disambiguation,
     run_name_disambiguation,

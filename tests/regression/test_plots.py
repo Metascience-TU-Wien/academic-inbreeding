@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from matplotlib import pyplot as plt
+from matplotlib.collections import PolyCollection
 
 from acib.regression.plots.model9_inbreeding_predictions import (
     Model9InbreedingPredictionPlot,
@@ -112,6 +114,76 @@ def test_professor_violin_writes_configured_png(tmp_path: Path) -> None:
     assert len(plot.axes) == 1
 
 
+def test_professor_violin_labels_existing_counts_just_above_the_axes() -> None:
+    """Keep distinct publication counts above the plot with the revised unit labels."""
+    plot = ProfessorImpactViolinPlot.from_dataframe(data=professor_plot_frame())
+    try:
+        (axis,) = plot.axes
+        assert axis.get_ylabel() == "wPR (percentile points)"
+        (legend,) = plot.figure.legends
+        assert [label.get_text() for label in legend.get_texts()] == [
+            "All",
+            "Non-inbred",
+            "Inbred",
+            "mwPR(F) (Non-inbred, All, Inbred)",
+        ]
+        plot.figure.canvas.draw()
+        counts = [text for text in axis.texts if text.get_text().startswith("$n$=")]
+        assert [text.get_text() for text in counts] == ["$n$=2", "$n$=1", "$n$=1"]
+        boxes = [text.get_window_extent() for text in counts]
+        assert all(0 < box.y0 - axis.bbox.y1 < 0.01 * axis.bbox.height for box in boxes)
+        assert not any(
+            box.overlaps(other) for i, box in enumerate(boxes) for other in boxes[i + 1 :]
+        )
+    finally:
+        plt.close(plot.figure)
+
+
+def test_professor_violin_halves_meet_and_share_an_area_scale() -> None:
+    """Check that the colored shapes meet and peak widths reflect KDE spread."""
+    data = pd.DataFrame(
+        [
+            {
+                "eid": f"{title}-{inbred}-{offset}",
+                "sc_id": i,
+                "title": title,
+                "is_inbred": inbred,
+                "hazen_perc_med": 50 + spread * offset,
+            }
+            for i, (title, inbred, spread) in enumerate(
+                [
+                    ("Full Prof.", False, 1),
+                    ("Full Prof.", True, 2),
+                    ("Ass. Prof.", False, 3),
+                    ("Ass. Prof.", True, 4),
+                ]
+            )
+            for offset in (-3, -1, 1, 3)
+        ]
+    )
+    plot = ProfessorImpactViolinPlot.from_dataframe(data=data)
+    try:
+        edges = {}
+        for collection in plot.axes[0].collections:
+            if isinstance(collection, PolyCollection) and collection.get_facecolor().size:
+                x = collection.get_paths()[0].vertices[:, 0]
+                left, right = x.min(), x.max()
+                center = round((left + right) / 2)
+                edges[center, left == pytest.approx(center)] = (left, right)
+
+        expected = {
+            (0, False): (-0.46, 0),
+            (0, True): (0, 0.46 / 2),
+            (1, False): (1 - 0.46 / 3, 1),
+            (1, True): (1, 1 + 0.46 / 4),
+        }
+        assert edges.keys() == expected.keys()
+        for key, bounds in expected.items():
+            assert edges[key] == pytest.approx(bounds)
+    finally:
+        plt.close(plot.figure)
+
+
 def test_model9_dataframe_plot_returns_eight_status_predictions(tmp_path: Path) -> None:
     plot = Model9InbreedingPredictionPlot.from_dataframe(
         data=regression_frame(),
@@ -146,7 +218,10 @@ def test_model9_plot_can_load_configured_csv_and_format(tmp_path: Path) -> None:
 
 def test_model9_predictions_from_fitted_suite_result() -> None:
     from acib.regression.analysis_config import RegressionSuiteConfig
-    from acib.regression.specs import PAPER_REGRESSION_MODEL_TERMS, RegressionModelSpec
+    from acib.regression.models.specs import (
+        PAPER_REGRESSION_MODEL_TERMS,
+        RegressionModelSpec,
+    )
     from acib.regression.suite import RegressionSuite
 
     outcomes = ("hazen_perc_med", "pp_top_10", "pp_top_5", "pp_top_1")

@@ -6,7 +6,8 @@ import pytest
 from acib.name_disambiguation.constants import SUBJECT_AREA_OVERLAP_LABEL
 from acib.name_disambiguation.models import AuthorRecord, PairwiseDecision
 from acib.name_disambiguation.parsing import author_from_row
-from acib.name_disambiguation.scoring import build_scoring_context, score_pair
+from acib.name_disambiguation.scoring.context import build_scoring_context
+from acib.name_disambiguation.scoring.pairs import score_pair
 
 _LEFT = "990000001"
 _RIGHT = "990000002"

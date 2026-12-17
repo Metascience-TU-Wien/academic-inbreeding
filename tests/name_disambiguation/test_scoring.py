@@ -8,6 +8,7 @@ import pytest
 from acib.common.geography import CityCountry
 from acib.common.names import compound_match
 from acib.constants import GIVEN_NAME_PREFERRED, SURNAME_PREFERRED
+from acib.name_disambiguation.affiliations.current import CurrentAffiliations
 from acib.name_disambiguation.constants import (
     EXACT_TRANSPOSED_NAME_MATCH_LABEL,
     PREFERRED_GIVEN_NAME_CONFLICT_LABEL,
@@ -15,7 +16,6 @@ from acib.name_disambiguation.constants import (
     SUBJECT_AREA_OVERLAP_LABEL,
     TRANSPOSED_NAME_FIELDS_LABEL,
 )
-from acib.name_disambiguation.current_affiliations import CurrentAffiliations
 from acib.name_disambiguation.models import (
     AuthorRecord,
     PairwiseDecision,
@@ -23,8 +23,9 @@ from acib.name_disambiguation.models import (
     StructuredProfileName,
 )
 from acib.name_disambiguation.parsing import author_from_row, parse_subject_areas
-from acib.name_disambiguation.scoring import build_scoring_context, score_pair
-from acib.name_disambiguation.scoring_common import surname_compatible
+from acib.name_disambiguation.scoring.common import surname_compatible
+from acib.name_disambiguation.scoring.context import build_scoring_context
+from acib.name_disambiguation.scoring.pairs import score_pair
 from acib.name_disambiguation.scoring_config import PairScoringWeights
 
 
@@ -67,6 +68,37 @@ def make_author(
             "subject_areas": "[]",
         }
     )
+
+
+@pytest.mark.parametrize(
+    ("bonus_override", "require_anchor", "expected_score", "expected_label"),
+    [
+        (None, False, 6.0, "same_author"),
+        (0.0, False, 5.0, "possible_same_author"),
+        (2.5, False, 7.5, "same_author"),
+        (None, True, 6.0, "possible_same_author"),
+    ],
+)
+def test_single_initial_bonus_and_anchor_at_merge_boundary(
+    bonus_override: float | None,
+    require_anchor: bool,
+    expected_score: float,
+    expected_label: str,
+) -> None:
+    """Vary the initial bonus and verify that it cannot bypass the anchor rule."""
+    left = make_author("101", "T.", "T", affiliation="901")
+    right = make_author("102", "Tavian", "T", affiliation="901")
+    weights = PairScoringWeights(current_affiliation_id_match=5.0)
+    if bonus_override is not None:
+        weights = replace(weights, shared_initials_one_exact_surname=bonus_override)
+    context = build_scoring_context(
+        scoring_weights=weights, require_initial_only_anchor=require_anchor
+    )
+
+    decision = score_pair(left, right, context=context)
+
+    assert decision.raw_score == expected_score
+    assert decision.label == expected_label
 
 
 def component_labels(decision: PairwiseDecision) -> set[str]:

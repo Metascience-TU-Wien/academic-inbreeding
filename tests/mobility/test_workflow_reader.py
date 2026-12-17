@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from acib.mobility.input import _read_mobility_dataframe
+from acib.mobility.input.loading import _read_mobility_dataframe
 
 
 def test_csv_reader_uses_stable_inference_and_preserves_identifier_strings(

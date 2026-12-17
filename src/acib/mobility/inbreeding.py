@@ -133,17 +133,8 @@ from acib.name_matching.constants import (  # noqa: F401
     SCOPUS_ID_MAPPING,
 )
 
-from . import classification as _classification_module
-from .article_summary import (  # noqa: F401
-    _joined_unique_ids,
-    article_general_asjc_subject_area_publication_counts,
-    article_general_asjc_subject_areas,
-    author_article_eids,
-    author_article_export,
-    coauthor_summary,
-    unique_mobility_article_export,
-)
-from .classification import (  # noqa: F401
+from .analysis import classification as _classification_module
+from .analysis.classification import (  # noqa: F401
     academic_age_years,
     first_value,
     normalized_bool,
@@ -151,7 +142,7 @@ from .classification import (  # noqa: F401
     scopus_affiliation_ids_for_universities,
     scopus_affiliation_ids_for_university,
 )
-from .early_affiliation import (  # noqa: F401
+from .analysis.early_affiliation import (  # noqa: F401
     affiliation_set_at_date,
     conservative_publication_event_keys,
     first_publication_affiliation_estimate,
@@ -167,6 +158,23 @@ from .early_affiliation import (  # noqa: F401
     publication_rows_for_early_affiliation,
     validate_early_affiliation_parameters,
 )
+from .analysis.spells import (  # noqa: F401
+    detect_publication_mobility_spell,
+    has_non_austrian_country,
+    normalized_country_set,
+    publication_country_column,
+    safe_ratio,
+    union_sets,
+)
+from .article_summary import (  # noqa: F401
+    _joined_unique_ids,
+    article_general_asjc_subject_area_publication_counts,
+    article_general_asjc_subject_areas,
+    author_article_eids,
+    author_article_export,
+    coauthor_summary,
+    unique_mobility_article_export,
+)
 from .models import InbreedingDetection, InbreedingResult
 from .output import (  # noqa: F401
     write_inbreeding_outputs,
@@ -177,14 +185,6 @@ from .preparation import (  # noqa: F401
     prepare_article_author_frame,
     prepare_author_publications,
     prepare_resolved_authors,
-)
-from .spells import (  # noqa: F401
-    detect_publication_mobility_spell,
-    has_non_austrian_country,
-    normalized_country_set,
-    publication_country_column,
-    safe_ratio,
-    union_sets,
 )
 from .summary import (  # noqa: F401
     build_author_affiliation_rows,

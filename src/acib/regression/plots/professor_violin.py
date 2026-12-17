@@ -318,6 +318,7 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
         frame = data.observations.dropna(subset=[metric.column]).copy()
         frame[_PLOT_VALUE_COLUMN] = frame[metric.column] * metric.scale
         frame[_STATUS_LABEL_COLUMN] = frame[config.inbreeding_column].map(INBREEDING_LABELS)
+        # Seaborn shares area normalization within each layer, not across the two calls.
         sns.violinplot(
             data=frame,
             x=config.title_column,
@@ -332,11 +333,12 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
             },
             split=True,
             inner="quart",
-            width=0.84,
+            width=0.92,
             cut=0,
-            density_norm="width",
+            density_norm="area",
+            common_norm=True,
             bw_adjust=0.8,
-            gap=0.08,
+            gap=0,
             linewidth=0.85,
             saturation=1.0,
             ax=axis,
@@ -351,8 +353,10 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
             color="#4A4A4A",
             width=0.92,
             cut=0,
-            density_norm="width",
+            density_norm="area",
+            common_norm=True,
             bw_adjust=0.8,
+            gap=0,
             linewidth=2.0,
             fill=False,
             ax=axis,
@@ -381,8 +385,9 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
                 if not pd.isna(count):
                     axis.text(
                         position + offset,
-                        7.0,
+                        1.005,
                         rf"$n$={int(count):,}",
+                        transform=axis.get_xaxis_transform(),
                         ha=alignment,
                         va="bottom",
                         fontsize=12.5,
@@ -401,7 +406,7 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
         axis.set_xlim(-0.65, len(data.title_order) - 0.35)
         axis.set_xticks(np.arange(len(data.title_order)))
         axis.set_xticklabels(data.title_order, fontsize=20)
-        axis.set_ylabel("wPR [%]", fontsize=20)
+        axis.set_ylabel("wPR (percentile points)", fontsize=20)
         axis.set_xlabel(cast(str, None))
         if len(config.metrics) > 1:
             axis.text(
@@ -435,7 +440,7 @@ def plot_professor_violin(data: ProfessorViolinPlotData) -> tuple[Figure, tuple[
             markerfacecolor="white",
             markeredgecolor="#111111",
             markersize=10,
-            label="mwPR(F) [%] (Non-Inbred, All, Inbred)",
+            label="mwPR(F) (Non-inbred, All, Inbred)",
         ),
     ]
     figure.subplots_adjust(left=0.075, right=0.995, top=0.98, bottom=0.20)

@@ -7,6 +7,7 @@ from ast import literal_eval
 from dataclasses import replace
 from json import loads
 from pathlib import Path
+from shutil import copyfile
 
 import geopandas as gpd
 import numpy as np
@@ -22,7 +23,7 @@ from acib.pipeline.config import (
 )
 from acib.regression import cli as regression_cli
 from acib.regression.analysis_config import RegressionSuiteConfig
-from acib.regression.authorship_outcomes import AUTHORSHIP_OUTCOMES
+from acib.regression.authorship.outcomes import AUTHORSHIP_OUTCOMES
 from acib.regression.build_cli import main as build_regression_main
 from acib.regression.config import (
     RegressionConfig,
@@ -30,7 +31,7 @@ from acib.regression.config import (
     RegressionOutputs,
 )
 from acib.regression.constants import AUTHORSHIP_POSITIONS
-from acib.regression.specs import RegressionModelSpec
+from acib.regression.models.specs import RegressionModelSpec
 from acib.regression.suite import RegressionSuite, RegressionSuiteResult
 from acib.regression.workflow import run_regression_suite
 
@@ -161,6 +162,65 @@ def test_configured_workflow_builds_inputs_and_writes_outputs(tmp_path: Path) ->
     assert regression_input["n_author_away_years_abroad_period"].tolist() == [1, 3, 2, 2, 4, 1]
 
 
+def test_aligned_mobility_shares_rebuild_and_reuse_the_published_span(tmp_path: Path) -> None:
+    """Carry the Mobility span into opt-in artifacts without replacing Research age."""
+    write_build_inputs(tmp_path)
+    proxy = tmp_path / "mobility_authors.csv"
+    mobility = pd.read_csv(proxy)
+    spans = [6, 1, 2, 3, 4, 7]
+    mobility = mobility.assign(
+        publication_history_years=spans,
+        academic_age_years=[0, 1, 2, 3, 4, 5],
+    )
+    mobility.iloc[::-1].to_csv(proxy, index=False)
+    config = replace(
+        pipeline_config(tmp_path, rebuild_input=True),
+        article_impact_file_path=tmp_path / "impact.csv",
+        model_specs=(
+            RegressionModelConfig(
+                "m9",
+                (
+                    "C(is_inbred)",
+                    "C(title)",
+                    "publication_history_years",
+                    "domestic_mobility_share",
+                    "international_mobility_share",
+                ),
+            ),
+        ),
+    )
+    rebuilt = run_regression_suite(config)
+    model = rebuilt.models[("pp_top_10", "m9")]
+    raw = pd.read_csv(config.outputs.regression_input)
+    expected = mobility.set_index("sc_id").loc[raw.sc_id]
+    pd.testing.assert_series_equal(
+        raw.publication_history_years, expected.publication_history_years.reset_index(drop=True)
+    )
+    np.testing.assert_array_equal(raw.academic_age, expected.academic_age_years)
+    np.testing.assert_allclose(
+        model.model_data.domestic_mobility_share,
+        expected.n_author_away_years_domestic / (expected.publication_history_years + 1),
+    )
+    assert "domestic_mobility_share" not in raw
+    descriptive_table = (config.outputs.latex_dir / "descriptive_statistics.tex").read_text()
+    assert descriptive_table.count("Academic age (years)") == 1
+    assert "Academic age (years)\n& 2 & 3 & 5 & 1 & 7\n& 3 & 4 & 5 & 2 & 6" in descriptive_table
+    assert "Domestic mobility share (\\%)\n& 0.0 & 0.0 & 37.5 & 0.0 & 75.0" in descriptive_table
+    assert r"International mobility share (\%)" in descriptive_table
+    reused = run_regression_suite(replace(config, rebuild_input=False), write_outputs=False)
+    pd.testing.assert_frame_equal(rebuilt.coefficients, reused.coefficients)
+
+    prior = replace(
+        pipeline_config(tmp_path, rebuild_input=True),
+        article_impact_file_path=config.article_impact_file_path,
+        outputs=outputs_under(tmp_path / "legacy"),
+    )
+    run_regression_suite(prior)
+    old_raw = pd.read_csv(prior.outputs.regression_input)
+    assert "publication_history_years" not in old_raw
+    pd.testing.assert_frame_equal(old_raw, raw.drop(columns="publication_history_years"))
+
+
 def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) -> None:
     config = pipeline_config(tmp_path, rebuild_input=False)
     config.outputs.regression_input.parent.mkdir(parents=True)
@@ -190,8 +250,9 @@ def test_configured_workflow_reuses_existing_regression_input(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("rebuild", [True, False])
+@pytest.mark.parametrize("log10", [True, False])
 def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
-    tmp_path: Path, rebuild: bool
+    tmp_path: Path, rebuild: bool, log10: bool
 ) -> None:
     """Same controls and formulas; separately persisted responses and fitted sample sizes."""
     write_build_inputs(tmp_path)
@@ -212,6 +273,7 @@ def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
         article_impact_file_path=impact_path,
         dependent_variables={"n_public": "ols", "hazen_perc_med": "ols", "P_top10": "ols"},
         drop_missing=False,
+        transformations={"P_top10": "log10"} if log10 else {},
     )
     base_result = run_regression_suite(config)
     outputs = config.outputs
@@ -231,6 +293,11 @@ def test_authorship_comparison_preserves_baseline_and_reports_model_samples(
     assert actual["hazen_perc_med"].isna().tolist() == [True, True, False, False, False, False]
     assert actual.loc[0, "P_top10"] == 0
     assert pd.isna(actual.loc[1, "P_top10"])
+    model = variant_result.models[("P_top10", "custom")]
+    expected = actual["P_top10"].dropna()
+    if log10:
+        expected = np.log10(1 + expected)
+    np.testing.assert_allclose(model.fit.model.endog, expected)
     assert variant.asjc_field_share_diagnostics.read_bytes() == (
         outputs.asjc_field_share_diagnostics.read_bytes()
     )
@@ -280,11 +347,19 @@ def test_explicit_regression_builder_consumes_mobility_history(
     config_path = tmp_path / "pipeline.toml"
     candidate_path = tmp_path / "candidates.csv"
     article_path = tmp_path / "articles.csv"
+    reference_path = tmp_path / "references.csv"
     affiliation_path = tmp_path / "affiliations.gpkg"
     contents = (PROJECT_ROOT / "config/pipeline_synthetic.toml").read_text(encoding="utf-8")
-    for stage in ("name_matching", "name_disambiguation", "mobility", "regression"):
+    for stage in ("name_matching", "name_disambiguation", "mobility"):
         contents = contents.replace(f"data/output/synthetic/{stage}", (tmp_path / stage).as_posix())
+    contents = contents.replace(
+        "data/test/synthetic/output/regression", (tmp_path / "regression").as_posix()
+    )
     contents = contents.replace("data/test/synthetic/article_authors.csv", article_path.as_posix())
+    contents = contents.replace(
+        "data/test/synthetic/article_references.csv", reference_path.as_posix()
+    )
+    copyfile(fixture_dir / "article_references.csv", reference_path)
     contents = contents.replace("data/test/synthetic/scopus_authors.csv", candidate_path.as_posix())
     contents = contents.replace(
         "data/test/synthetic/author_affiliations.gpkg", affiliation_path.as_posix()
@@ -327,7 +402,9 @@ def test_explicit_regression_builder_consumes_mobility_history(
         .replace("rebuild_input = false", "rebuild_input = true")
         .replace("print_model_summaries = true", "print_model_summaries = false")
         .replace('n_public = "nb"', 'n_public = "ols"')
-        + '\n[[regression.model_specs]]\nmodel_id = "custom"\nterms = ["1"]\n',
+        + '\n[regression.transformations]\nmedian_coauthors_per_publication = "log10"\n'
+        + '\n[[regression.model_specs]]\nmodel_id = "custom"\n'
+        + 'terms = ["median_coauthors_per_publication", "publication_history_years"]\n',
         encoding="utf-8",
     )
     variant_argv = ["--config", str(variant_config), "--validate-paths", "--single-first-last"]
@@ -338,7 +415,7 @@ def test_explicit_regression_builder_consumes_mobility_history(
         regression_cli.main(variant_argv)
     assert not regression_config.mobility_author_proxy.exists()
     assert not regression_config.outputs.regression_input.exists()
-    articles = pd.read_csv(fixture_dir / "article_authors.csv").assign(subtype="ar")
+    articles = pd.read_csv(fixture_dir / "article_authors.csv")
     affiliation = str(affiliation)
     extra = pd.DataFrame(
         [
@@ -359,6 +436,14 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert not regression_config.outputs.regression_input.exists()
     assert not regression_config.outputs.professor_article_input.exists()
     variant_output = regression_config.outputs.single_first_last
+    assert "log10_1p_median_coauthors_per_publication" in variant_output.model_formulas.read_text()
+    variant_input = pd.read_csv(variant_output.regression_input)
+    assert "median_coauthors_per_publication" in variant_input
+    assert "log10_1p_median_coauthors_per_publication" not in variant_input
+    proxy_spans = pd.read_csv(regression_config.mobility_author_proxy).set_index("sc_id")
+    assert variant_input["publication_history_years"].tolist() == (
+        proxy_spans.loc[variant_input["sc_id"], "publication_history_years"].tolist()
+    )
     variant_articles = pd.read_parquet(variant_output.professor_article_input)
     variant_pair = variant_articles[variant_articles["eid"].isin(extra["eid"])]
     assert variant_pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]
@@ -377,14 +462,19 @@ def test_explicit_regression_builder_consumes_mobility_history(
     assert pair["author_ids"].tolist() == ["990000005", "990000005"]
     assert pair[AUTHORSHIP_POSITIONS].map(loads).tolist() == [["single"], ["first", "last"]]
     result = pd.read_csv(regression_config.outputs.regression_input).set_index("sc_id")
+    assert "publication_history_years" not in result
     assert result.loc[990004, "first_year"] == 2008
     assert result.loc[990004, "n_public"] == mobility_authors.loc[990004, "n_unique"] == 6
     assert not regression_config.outputs.latex_dir.exists()
     proxy_timestamp = proxy.stat().st_mtime_ns
+    expected_input = regression_config.outputs.regression_input.read_bytes()
+    reference_path.unlink()
+    regression_config.outputs.regression_input.unlink()
 
     build_regression_main(argv)
 
     assert proxy.stat().st_mtime_ns == proxy_timestamp
+    assert regression_config.outputs.regression_input.read_bytes() == expected_input
     proxy.write_text("wrong_column\nvalue\n", encoding="utf-8")
     with pytest.raises(SchemaErrors, match="RegressionMobilityAuthorInputSchema"):
         build_regression_main(argv)
@@ -428,7 +518,7 @@ def test_configured_performance_latex_outputs_are_written_to_configured_director
     assert "research_performance_m1.tex" in tables
     assert "absolute_performance_m1.tex" in tables
     assert "Publications" in absolute and r"P(top 10\%)" in absolute
-    assert r"\textbf{$P$}" in absolute
+    assert r"\textbf{\textit{P}}" in absolute
     assert r"P{>}|t|" not in absolute
     assert "regression coefficients (Coef.) from ordinary least squares (OLS)" in absolute
     assert "model-based standard errors (SE)" in absolute
@@ -485,7 +575,7 @@ def test_model10_full_specification_latex_is_written_to_configured_directory(
     table = result.latex_tables["performance_without_international_mobility.tex"]
     assert r"\label{tab:without_international_mobility}" in table
     assert r"\textbf{Relative citation impact}" in table
-    assert r"\textbf{Absolute publication output}" in table
+    assert r"\textbf{Absolute research performance}" in table
     assert "full specification except international mobility" in table
 
     outputs = outputs_under(tmp_path)

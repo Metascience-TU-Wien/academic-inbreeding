@@ -9,17 +9,17 @@ import pytest
 from structlog.testing import capture_logs
 
 from acib.constants import SURNAME_PREFERRED
-from acib.name_disambiguation.author_addresses import coauthor_address_pairs
+from acib.name_disambiguation.affiliations.addresses import coauthor_address_pairs
 from acib.name_disambiguation.config import (
     NameDisambiguationConfig,
     NameDisambiguationOutputs,
 )
-from acib.name_disambiguation.history import (
+from acib.name_disambiguation.input.history import (
     canonicalize_candidates,
     scopus_aliases_from_profiles,
 )
-from acib.name_disambiguation.input import prepare_name_disambiguation_inputs
-from acib.name_disambiguation.scoring_context import build_publication_evidence_index
+from acib.name_disambiguation.input.loading import prepare_name_disambiguation_inputs
+from acib.name_disambiguation.scoring.context import build_publication_evidence_index
 from acib.name_disambiguation.workflow import compute_name_disambiguation
 
 
